@@ -23,16 +23,21 @@ def test_tank_refills_consumption_and_warning(tmp_path):
     assert "EMPTY IN 2.0 DAYS" in tanks.warnings(m)[0] and "LEVEL LOW" in tanks.warnings(m)[1]
 
 
-def test_o2_drift_and_offset(tmp_path):
-    sensors = [dict(station="CB", sensor="A", channel="VAC_CB_O2_A"), dict(station="CB", sensor="B", channel="VAC_CB_O2_B"),
-               dict(station="CB", sensor="C", channel="VAC_CB_O2_C")]
+def test_o2_ageing(tmp_path):
+    mk = lambda n, **k: dict(station="CB", sensor=n, channel="VAC_CB_O2_" + n, installed=k.get("installed", ""))
+    sensors = [mk("A", installed="1971-01-01"), mk("B"), mk("C"), mk("D")]
     con = o2watch.open_db(tmp_path)
-    days = np.arange(0, 364, 7)
-    o2watch.save(con, {"VAC_CB_O2_A": {int(d): 20.9 for d in days}, "VAC_CB_O2_B": {int(d): 20.9 - 0.8 * d / 365.25 for d in days},
-                       "VAC_CB_O2_C": {int(d): 20.9 for d in days[-3:]}})
-    got = {a["sensor"]: a for a in o2watch.ageing(con, sensors, 400)}
-    assert abs(got["A"]["drift"]) < 0.01 and abs(got["B"]["drift"] + 0.8) < 0.01 and got["C"]["drift"] is None
-    assert abs(got["B"]["offset"] + 0.78) < 0.03
+    days = np.arange(0, 700, 7)
+    step = lambda d: 20.3 if d < 350 else 20.9 - 2.0 * (d - 350) / 365.25         # calibrated on day 350, then loses 2 % a year
+    o2watch.save(con, {"VAC_CB_O2_A": {int(d): 20.9 for d in days}, "VAC_CB_O2_B": {int(d): step(d) for d in days},
+                       "VAC_CB_O2_C": {int(d): 20.9 for d in days[-3:]}, "VAC_CB_O2_D": {int(d): 28.3 for d in days}})
+    got = {a["sensor"]: a for a in o2watch.ageing(con, sensors, 700)}
+    assert got["A"]["since"] is None and abs(got["A"]["drift"]) < 0.01 and got["A"]["age"] == 700 - 365
+    assert got["B"]["since"] == 350 and abs(got["B"]["drift"] + 2.0) < 0.01 and got["C"]["drift"] is None
+    text = o2watch.section(type("S", (), {"read_minutes": lambda *a: {"t": [], "mean": np.zeros((0, 0)), "min": np.zeros((0, 0)), "max": np.zeros((0, 0))}})(),
+                           con, sensors, 700 * 86400.0, 7)
+    assert "on 1 of 4 sensors" in text and "D (28.3 %): READING NOT PLAUSIBLE" in text and "B (19.0 %): lost 1.9 % in 343 days (2.0 % per year)" in text
+    assert "no sensor older than 14 months" in text and "3 without a date" in text
     t = 60.0 * np.arange(1440)
     med = o2watch.daily_medians(t, ["X", "Y"], np.column_stack([np.full(1440, 20.5), np.zeros(1440)]))
     assert med == {"X": {0: 20.5}, "Y": {}}

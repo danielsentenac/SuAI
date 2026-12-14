@@ -9,6 +9,7 @@ Run:  python3 -m suai.o2watch seed --archive FOLDER [FOLDER ...] --data /var/lib
       python3 -m suai.o2watch status --data /var/lib/suai
 """
 import argparse
+import calendar
 import csv
 import pathlib
 import sqlite3
@@ -22,9 +23,14 @@ BUILDINGS = (("CB", "Central Building"), ("NE", "North End building"), ("WE", "W
 SYSTEM = (("ALARM", "alarm"), ("GSS_ALRM_ST", "gas-system alarm"), ("GSS_FAIL_ST", "gas-system fault"), ("SIREN_ST", "siren"))
 AIR = 20.9                    # % of oxygen in air
 LOW = 19.5                    # % below which a reading is reported (the usual first alarm level)
-DRIFT = -0.3                  # % of oxygen per year: a sensor losing more than this is reported as ageing
+LIFE_DAYS = 548               # a sensor lasts about a year and a half
+OLD = 0.8                     # fraction of that life after which a sensor is listed as near its end
+DRIFT = -1.0                  # % of oxygen per year: a sensor losing more than this since its last step is reported
 OFFSET = 0.6                  # % of oxygen away from the other sensors of the building: reported
-MIN_DAYS, MIN_SPAN = 8, 60    # daily values, and days between the first and the last, needed to judge a drift
+STEP = 0.25                   # % of oxygen between two successive daily values: a calibration or a replacement
+PLAUSIBLE = (19.0, 22.5)      # a daily value outside this is a sensor that no longer measures (seen at the end of life:
+                              # the reading goes to 27-32 %, sticks there, then collapses)
+MIN_DAYS, MIN_SPAN = 5, 28    # daily values, and days between the first and the last, needed to judge a drift
 MIN_MINUTES = 240
 
 SCHEMA = "CREATE TABLE IF NOT EXISTS daily(channel TEXT, day INTEGER, median REAL, PRIMARY KEY(channel, day));"
@@ -63,6 +69,12 @@ def drift(days, values):
     return float(np.median((values[j] - values[i]) / (days[j] - days[i])) * 365.25)
 
 
+def last_step(days, values):
+    """Index where the present stretch starts: after the last jump of STEP or more (calibration or replacement)."""
+    jumps = np.flatnonzero(np.abs(np.diff(np.asarray(values, float))) >= STEP)
+    return int(jumps[-1]) + 1 if len(jumps) else 0
+
+
 def open_db(data):
     con = sqlite3.connect(str(pathlib.Path(data) / "o2.sqlite"), timeout=30)
     con.executescript(SCHEMA)
@@ -80,18 +92,27 @@ def save(con, medians):
 
 
 def ageing(con, sensors, last_day):
-    """Per sensor: last daily value, drift per year (None if unknown), offset from the median of its building."""
+    """Per sensor: last daily value; start of the present stretch (since: day of the last step, None if no step is in
+    the history); drift per year and loss over that stretch; offset from the median of its building; age in days when
+    the installation date is given."""
     last = {}
     for s in sensors:
         rows = con.execute("SELECT day, median FROM daily WHERE channel=? AND day<=? ORDER BY day", (s["channel"], last_day)).fetchall()
         if rows:
-            last[s["channel"]] = (rows[-1][1], drift([r[0] for r in rows], [r[1] for r in rows]), len(rows), rows[-1][0] - rows[0][0])
+            days, vals = [r[0] for r in rows], [r[1] for r in rows]
+            k = last_step(days, vals)
+            last[s["channel"]] = dict(value=vals[-1], since=days[k] if k else None, first=days[0], drift=drift(days[k:], vals[k:]),
+                                      loss=vals[k] - vals[-1], span=days[-1] - days[k])
     out = []
     for s in sensors:
         if s["channel"] in last:
-            v, slope, n, span = last[s["channel"]]
-            peers = [last[x["channel"]][0] for x in sensors if x["station"] == s["station"] and x["channel"] in last]
-            out.append(dict(s, value=v, drift=slope, days=n, span=span, offset=v - float(np.median(peers))))
+            a = last[s["channel"]]
+            peers = [last[x["channel"]]["value"] for x in sensors if x["station"] == s["station"] and x["channel"] in last
+                     and PLAUSIBLE[0] <= last[x["channel"]]["value"] <= PLAUSIBLE[1]]
+            age = None
+            if (s.get("installed") or "").strip():
+                age = last_day - calendar.timegm(time.strptime(s["installed"].strip(), "%Y-%m-%d")) // 86400
+            out.append(dict(s, offset=a["value"] - float(np.median(peers)) if peers else 0.0, age=age, **a))
     return out
 
 
@@ -137,25 +158,45 @@ def section(store, con, sensors, now, days):
             usual = max(set(codes.values()), key=list(codes.values()).count)
             odd = ["%s = %d" % (k, v) for k, v in codes.items() if v != usual]
             out.append("  sensor statuses: %d read %d%s" % (len(codes) - len(odd), usual, "; DIFFERENT: " + ", ".join(odd) if odd else ", none different"))
-        old = []
-        known = 0
-        for s in mine:
-            a = aged.get(s["channel"])
-            if not a:
-                continue
-            known += a["drift"] is not None
-            why = []
-            if a["drift"] is not None and a["drift"] <= DRIFT:
-                why.append("losing %.1f %% per year" % -a["drift"])
-            if abs(a["offset"]) >= OFFSET:
-                why.append("%+.1f %% from the other sensors" % a["offset"])
-            if why:
-                old.append("%s (%.1f %%): %s" % (s["sensor"], a["value"], ", ".join(why)))
-        if not aged:
+        mine_aged = [aged[s["channel"]] for s in mine if s["channel"] in aged]
+        if not mine_aged:
             out.append("  ageing: no history yet")
+            continue
+        date = lambda d: time.strftime("%d %b %Y", time.gmtime(d * 86400)).lstrip("0")
+        steps = [a["since"] for a in mine_aged if a["since"] is not None and PLAUSIBLE[0] <= a["value"] <= PLAUSIBLE[1]]
+        if steps:
+            out.append("  last calibration or replacement seen in the readings: %s%s, on %d of %d sensors" % (
+                date(min(steps)), "" if max(steps) - min(steps) < 1 else " to " + date(max(steps)), len(steps), len(mine_aged)))
         else:
-            out.append("  ageing: %s%s" % ("; ".join(old) if old else "no sensor drifting or away from the others",
-                                           "" if known else "   (history too short to measure a drift)"))
+            out.append("  no calibration or replacement seen in the readings since %s" % date(min(a["first"] for a in mine_aged)))
+        ages = [a for a in mine_aged if a["age"] is not None]
+        if not ages:
+            out.append("  age: installation dates not given (column 'installed' of the sensor list); a sensor lasts about %d months" % round(LIFE_DAYS / 30.4))
+        else:
+            near = ["%s %d months" % (a["sensor"], round(a["age"] / 30.4)) for a in ages if a["age"] >= OLD * LIFE_DAYS]
+            out.append("  age: %s (a sensor lasts about %d months)%s" % (
+                "NEAR OR PAST END OF LIFE: " + ", ".join(near) if near else "no sensor older than %d months" % round(OLD * LIFE_DAYS / 30.4),
+                round(LIFE_DAYS / 30.4), "" if len(ages) == len(mine_aged) else "; %d without a date" % (len(mine_aged) - len(ages))))
+        old = []
+        for a in mine_aged:
+            why = []
+            if not PLAUSIBLE[0] <= a["value"] <= PLAUSIBLE[1]:
+                why.append("READING NOT PLAUSIBLE, sensor to replace")
+            else:
+                if a["drift"] is not None and a["drift"] <= DRIFT:
+                    text = "lost %.1f %% in %d days (%.1f %% per year)" % (a["loss"], a["span"], -a["drift"])
+                    if a["value"] > LOW:
+                        text += ", would read %.1f %% around %s" % (LOW, time.strftime("%b %Y", time.gmtime(now + (a["value"] - LOW) / -a["drift"] * 365.25 * 86400)))
+                    why.append(text)
+                if abs(a["offset"]) >= OFFSET:
+                    why.append("%+.1f %% from the other sensors" % a["offset"])
+            if why:
+                old.append("%s (%.1f %%): %s" % (a["sensor"], a["value"], "; ".join(why)))
+        if old:
+            out.append("  ageing:")
+            out += ["    " + x for x in old]
+        else:
+            out.append("  ageing: no sensor drifting, away from the others or out of range")
     return "\n".join(out) + "\n"
 
 
