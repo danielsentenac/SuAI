@@ -1,4 +1,6 @@
-"""Two report pages drawn from the supervisor's data: the vacuum system and the O2 sensors with the nitrogen tanks.
+"""Two report pages (Virgo only: the 1500 N lab and the experiments at 1500 W are left out, see config/not_virgo.txt).
+
+Two report pages drawn from the supervisor's data: the vacuum system and the O2 sensors with the nitrogen tanks.
 
 Each page: one schematic per building (not to scale), icons on the instruments, a legend, the anomalies sorted.
 
@@ -168,7 +170,7 @@ PLACES = (
     (r"VAC_CRYOLINK_?DET_", lambda m: "SR-DET"), (r"VAC_CRYOLINK_?IB_", lambda m: "IB-PR"),
     (r"VAC_TUBEMC_", lambda m: "MC"),
     (r"VAC_(?:VALVECENTRAL|CRYOLINK|LINK|SAFE_CENTRAL)_", lambda m: "CB"),
-    (r"VAC_LAB1500N_(\d)_", lambda m: "LAB" + m.group(1)), (r"VAC_(?:RGA1500N|RG1500N)_", lambda m: "LABRGA"),
+    (r"VAC_LAB1500N_", lambda m: IGNORED),                       # the 1500 N lab is not Virgo
 )
 NAMES = {"BS": "BS tower", "PR": "PR tower", "NI": "NI tower", "WI": "WI tower", "SR": "SR tower", "IB": "IB tower", "DET": "DET tower",
          "MC": "MC tower", "NE": "NE tower", "WE": "WE tower", "CRYONI": "NI cryotrap", "CRYOWI": "WI cryotrap", "CRYONE": "NE cryotrap",
@@ -290,7 +292,6 @@ def vacuum(args):
 
     # RGAs
     rga_place = {"VAC_TOWERBS_RGAGd4": "BS", "VAC_LINK_DET_RGAGc4": "SR-DET", "VAC_LINK_PR_RGAGe4": "PR-BS",
-                 "VAC_RGA1500N_RGAGc4": "LABRGA", "VAC_RGA1500N_RGAGe4": "LABRGA",
                  "VAC_TUBE1200W_RGAGa5": "T1200W", "VAC_TUBE1200N_RGAGa5": "T1200N", "VAC_RGA1500W_RGAGe4": "T1500W"}
     leaks = []
     if (pathlib.Path(args.data) / "leak.sqlite").exists():
@@ -428,8 +429,7 @@ def vacuum(args):
             out += badges(p, x, y + 44, cols=2)
         return out
     tun = tunnel(70, "N", (300, 600, 900, 1200, 1800, 2400, 3000), "North End", "CRYONE") + tunnel(250, "W", (0, 300, 600, 1200, 1500, 1800, 2400, 3000), "West End", "CRYOWE")
-    tun += txt(110 + 1500 * 840 / 3000.0, 55, "1500 m: lab, below", 10.5, "middle", False, "var(--muted)")
-    # --- 1500 N lab: the control units as the channels name them
+        # --- 1500 N lab: the control units as the channels name them
     units = sorted({p for p, _ in groups if p.startswith("LAB") and p != "LABRGA"})
     what = {"LAB1": "gauges, bake-out", "LAB2": "gauges, turbo pump", "LAB3": "turbo pump", "LAB4": "ion pumps, gauges", "LAB5": "gauges, bake-out"}
     lab = ""
@@ -512,14 +512,12 @@ def vacuum(args):
     body += '<div class="pair"><figure><h2>North End building</h2>%s</figure><figure><h2>West End building</h2>%s</figure></div>' % (
         svg(480, 450, "Vacuum volumes, separation valves and instruments of the North End building", ne),
         svg(480, 270, "Vacuum volumes, separation valves and instruments of the West End building", we))
-    body += '<figure><h2>North and West tunnels</h2>%s<figcaption>The 3 km tubes with their pumping stations, by distance from the Central Building. Under each station: the hot-cathode reading (Ga4) in mbar when it measures, otherwise the lowest cold cathode, then its instruments. At 1500 m West only the RGA on the main tube is shown; the cryogenic and small-tube experiments there, and the squeezing line along the North tunnel, are left out.</figcaption></figure>' % (
+    body += '<figure><h2>North and West tunnels</h2>%s<figcaption>The 3 km tubes with their pumping stations, by distance from the Central Building. Under each station: the hot-cathode reading (Ga4) in mbar when it measures, otherwise the lowest cold cathode, then its instruments. At 1500 m West only the RGA on the main tube is shown; the cryogenic and small-tube experiments there, the 1500 N lab and the squeezing line along the North tunnel are left out.</figcaption></figure>' % (
         svg(1060, 400, "Pumping stations of the North and West tunnels with their pressures and instrument statuses", tun))
-    body += '<figure><h2>1500 N lab</h2>%s<figcaption>The lab is shown by control unit, as the channels name them; the description under each unit is read from its channel list, and the physical layout is not known to the supervisor.</figcaption></figure>' % (
-        svg(lab_w, lab_h, "Control units of the 1500 N lab and their instrument statuses", lab))
     body += '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend
     body += anomalies_card(items, period, (LEAK, PRES, VALV, INST, COMM) + (("Elsewhere",) if elsewhere else ()))
     lead = "State on %s UTC; anomalies of the period %s. Read-only watch by the SuAI supervisor." % (stamp(now), period)
-    return page("Vacuum system: buildings, tunnels and 1500 N lab", lead, body)
+    return page("Vacuum system: buildings and tunnels", lead, body)
 
 
 # ------------------------------------------------------------------------------------------------ O2 sensors and tanks

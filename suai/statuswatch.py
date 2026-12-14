@@ -255,6 +255,16 @@ def task_report(events, sections, now, days=7, known_days=21, full=False, first_
     return "".join(out)
 
 
+def not_virgo(path="config/not_virgo.txt"):
+    """Test telling whether a channel belongs to equipment left out of the reports (see the file)."""
+    import pathlib
+    import re
+    f = pathlib.Path(path)
+    pats = [l.strip() for l in f.read_text().splitlines() if l.strip() and not l.startswith("#")] if f.exists() else []
+    rx = re.compile("|".join("(?:%s)" % x for x in pats)) if pats else None
+    return lambda channel: bool(rx and rx.match(channel))
+
+
 def report(args):
     tracker = Tracker(pathlib.Path(args.data) / "status.sqlite")
     now = tracker.last_poll or time.time()
@@ -269,7 +279,8 @@ def report(args):
         "NITROGEN TANKS": [("Tanks", tanks.report_section(args.data, now, days))],
         "POWER SUPPLIES (UPS)": [("Measurements", ups.report_section(args.data, args.channels, now, days, args.monthly))],
     }
-    text = task_report(tracker.events(), sections, now, days=days, known_days=args.known_days, full=args.monthly,
+    out = not_virgo()
+    text = task_report([e for e in tracker.events() if not out(e["channel"])], sections, now, days=days, known_days=args.known_days, full=args.monthly,
                        first_poll=tracker.first_poll)
     from . import siteevents
     major = siteevents.report_section(args.data, now - days * 86400, now)

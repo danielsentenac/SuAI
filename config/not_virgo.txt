@@ -1,0 +1,5 @@
+# Channels left out of every report: equipment on the site that is not part of the Virgo interferometer.
+# One regular expression per line, matched at the start of the channel name.
+VAC_LAB1500N_
+VAC_CRYO1500W_
+VAC_TUBE1500W_
