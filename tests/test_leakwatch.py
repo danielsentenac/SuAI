@@ -99,3 +99,15 @@ def test_full_buffer_day_without_clean_value_removes_the_day(tmp_path):
     assert w.source(P, 50) == "archive"       # buffer saw only part of the day: keep the archive value
     w.update({P: {}}, {P: {50: 1440}}, 50, 50)
     assert w.source(P, 50) is None
+
+
+def test_mass_14_is_stored_when_recorded(tmp_path):
+    t, mean, lo, hi = minutes(100, 2)
+    names = NAMES + [P + "_014"]
+    col = np.full((len(t), 1), 7e-11)
+    values, _, _ = lw.daily_values(t, names, np.hstack([mean, col]), np.hstack([lo, col]), np.hstack([hi, col]))
+    assert values[P][100][4] == 7e-11 and lw.daily_values(t, NAMES, mean, lo, hi)[0][P][100][4] is None
+    w = lw.Watch(tmp_path / "leak.sqlite")
+    w.seed(values); w.seed({P: {90: (1.0, 1.0, 1.0, 300)}})
+    d, m28, m32, m18, m14 = w.series(P, 101)
+    assert list(d) == [90, 100, 101] and np.isnan(m14[0]) and m14[1] == 7e-11

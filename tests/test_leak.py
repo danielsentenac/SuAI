@@ -61,3 +61,17 @@ def test_stuck_readings_are_flagged_and_do_not_alarm():
     same = np.full(60, 1.55e-11)
     assert stuck(same, same, same).all()
     assert detect_trend(days, same, same, same)[1] == []
+
+
+def test_mass_14_alone_rising_is_seen_and_missing_days_do_not_matter():
+    days = np.arange(60.0)
+    rng = np.random.default_rng(3)
+    base = lambda v: v * (1 + 0.01 * rng.standard_normal(60))
+    m28, m32, m18 = base(1e-9), base(2e-10), base(5e-9)
+    m14 = base(7e-11) * (1 + 0.012 * np.maximum(days - 30, 0))       # nitrogen fragment growing from day 30
+    assert detect_trend(days, m28, m32, m18)[1] == []
+    rows, alarms = detect_trend(days, m28, m32, m18, m14)
+    assert len(alarms) == 1 and rows[-1]["ev"][14]["high"] and not rows[-1]["ev"][28]["high"]
+    part = m14.copy(); part[:50] = np.nan                            # recorded only on the last 10 days
+    rows, alarms = detect_trend(days, m28, m32, m18, part)
+    assert alarms == [] and rows[-1]["ev"][14]["reason"] == "not enough clean positive data"

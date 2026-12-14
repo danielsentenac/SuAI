@@ -1,6 +1,7 @@
 """Daily air-leak watch: one value per RGA and per day, then the trend detector of suai.leak.
 
-Each day gives, for every RGA, the median of masses 28, 32 and 18 over the clean minutes:
+Each day gives, for every RGA, the median of masses 28, 32, 18 and 14 over the clean minutes
+(14 is nitrogen too: it rising with 28 points to air; it is used when the RGA records it):
 RGA running, outside the logged interventions, all volume-separating valves open, and outside a window
 (1 h before, 12 h after) around every state change of such a valve. The detector then looks at the last weeks.
 
@@ -28,7 +29,8 @@ RGAS = [("VAC_TOWERBS_RGAGd4", "BS tower"), ("VAC_LINK_DET_RGAGc4", "DET link"),
 VOLUME_VALVES = (["VAC_CRYO%s_VCRYOST" % x for x in ("NI", "NE", "WI", "WE")]
                  + ["VAC_VALVEBIG%s_ST" % x for x in ("NI", "NE", "WI", "WE")]
                  + ["VAC_VALVECENTRAL_" + v for v in ("VLIST", "VNSST", "VPSST", "VSSST", "VWSST")])
-MASSES = (28, 32, 18)
+MASSES = (28, 32, 18)                           # needed for a daily value
+EXTRA = (14,)                                   # taken when recorded: nitrogen, confirms an air leak
 DAY0 = calendar.timegm((2025, 1, 1, 0, 0, 0))   # day numbers count from here (UTC)
 GPS_TO_UNIX = 315964800 - 18
 BEFORE, AFTER = 3600, 12 * 3600                 # mask around interventions and valve changes
@@ -49,7 +51,7 @@ def channels():
     """Every channel the watch may use (mass, running state with either naming, valves)."""
     out = []
     for prefix, _ in RGAS:
-        out += [rga.mass_channel(prefix, m) for m in MASSES] + [prefix + "_RUNNING", prefix + "_Control"]
+        out += [rga.mass_channel(prefix, m) for m in MASSES + EXTRA] + [prefix + "_RUNNING", prefix + "_Control"]
     return out + VOLUME_VALVES
 
 
@@ -95,7 +97,7 @@ def daily_values(t, names, mean, lo, hi, interventions=()):
     """Daily medians per RGA from per-minute data.
 
     t: minute starts (unix s); mean, lo, hi: arrays (len(t), len(names)).
-    Returns ({prefix: {day: (m28, m32, m18, clean minutes)}}, {prefix: {day: minutes with data}}, valve changes).
+    Returns ({prefix: {day: (m28, m32, m18, clean minutes, m14 or None)}}, {prefix: {day: minutes with data}}, valve changes).
     """
     bad = np.zeros(len(t), bool)
     for a, b in interventions:
@@ -122,6 +124,8 @@ def daily_values(t, names, mean, lo, hi, interventions=()):
         r = names.index(run_ch)
         want = 1 if run_ch.endswith("_RUNNING") else 2
         y = [mean[:, names.index(c)] for c in cols]
+        c14 = rga.mass_channel(prefix, 14)
+        y14 = mean[:, names.index(c14)] if c14 in names else np.full(len(t), np.nan)
         seen = np.isfinite(lo[:, r])
         ok = seen & (lo[:, r] == want) & (hi[:, r] == want) & ~bad
         for v in y:
@@ -130,7 +134,9 @@ def daily_values(t, names, mean, lo, hi, interventions=()):
             present[prefix][int(d)] = int((seen & (day == d)).sum())
             sel = ok & (day == d)
             if sel.sum() >= MIN_MINUTES:
-                values[prefix][int(d)] = tuple(float(np.median(v[sel])) for v in y) + (int(sel.sum()),)
+                s14 = sel & np.isfinite(y14)
+                m14 = float(np.median(y14[s14])) if s14.sum() >= MIN_MINUTES else None
+                values[prefix][int(d)] = tuple(float(np.median(v[sel])) for v in y) + (int(sel.sum()), m14)
     return values, present, sorted(changes)
 
 
@@ -150,9 +156,13 @@ class Watch:
     def __init__(self, path):
         self.con = sqlite3.connect(str(path), timeout=30)
         self.con.executescript(SCHEMA)
+        if "m14" not in [r[1] for r in self.con.execute("PRAGMA table_info(daily)")]:
+            self.con.execute("ALTER TABLE daily ADD COLUMN m14 REAL")
 
     def put(self, prefix, day, vals, source):
-        self.con.execute("INSERT OR REPLACE INTO daily VALUES (?,?,?,?,?,?,?)", (prefix, day) + tuple(vals) + (source,))
+        vals = tuple(vals) + (None,) * (5 - len(vals))            # (m28, m32, m18, n, m14); m14 may be missing
+        self.con.execute("INSERT OR REPLACE INTO daily(rga, day, m28, m32, m18, n, source, m14) VALUES (?,?,?,?,?,?,?,?)",
+                         (prefix, day) + vals[:4] + (source, vals[4]))
 
     def source(self, prefix, day):
         row = self.con.execute("SELECT source FROM daily WHERE rga=? AND day=?", (prefix, day)).fetchone()
@@ -189,27 +199,27 @@ class Watch:
         return n
 
     def series(self, prefix, last_day):
-        rows = self.con.execute("SELECT day, m28, m32, m18 FROM daily WHERE rga=? AND day>? AND day<=? ORDER BY day",
+        rows = self.con.execute("SELECT day, m28, m32, m18, m14 FROM daily WHERE rga=? AND day>? AND day<=? ORDER BY day",
                                 (prefix, last_day - HISTORY, last_day)).fetchall()
-        return [np.array([r[k] for r in rows], float) for k in range(4)]
+        return [np.array([np.nan if r[k] is None else r[k] for r in rows], float) for k in range(5)]
 
     def evaluate(self, last_day):
         """State of every RGA on last_day. Returns a list of dicts (prefix, label, status, text, since)."""
         out = []
         for prefix, label in RGAS:
-            d, m28, m32, m18 = self.series(prefix, last_day)
+            d, m28, m32, m18, m14 = self.series(prefix, last_day)
             res = {"prefix": prefix, "label": label, "since": None}
             if len(d) == 0:
                 res.update(status="silent", text="no data")
             elif last_day - d[-1] >= STALE:
                 res.update(status="silent", text="no clean data since %s" % day_text(d[-1]))
             else:
-                rows, alarms = leak.detect_trend(d + 0.5, m28, m32, m18)
+                rows, alarms = leak.detect_trend(d + 0.5, m28, m32, m18, m14)
                 last = rows[-1]
                 change = "   ".join("%d: %+.0f %%" % (m, 100 * e["growth"]) for m, e in last["ev"].items()
                                     if np.isfinite(e["growth"]))
                 change = ("   3-week change  " + change) if change else ""
-                reasons = sorted({e["reason"] for e in last["ev"].values() if e["reason"]})
+                reasons = sorted({e["reason"] for m, e in last["ev"].items() if e["reason"] and m != 14})
                 nstuck = sum(r["stuck"] for r in rows if r["day"] > last_day - leak.WINDOW)
                 if last["stuck"] or 2 * nstuck >= leak.WINDOW:
                     res.update(status="stuck", text="NO SPECTRUM: masses 28, 32 and 18 read alike or zero on %d of the last %d days (filament?)" % (nstuck, leak.WINDOW))
@@ -224,7 +234,7 @@ class Watch:
                             break
                         n += 1
                     res.update(status="rising", text="rising, day %d of %d before an alarm%s" % (n, leak.N_START, change))
-                elif last["ev"] and all(e["reason"] for e in last["ev"].values()):
+                elif last["ev"] and all(e["reason"] for m, e in last["ev"].items() if m != 14):
                     res.update(status="skipped", text="not evaluated: %s" % ", ".join(reasons))
                 else:
                     res.update(status="quiet", text="quiet%s" % change)
@@ -258,7 +268,7 @@ class Watch:
 
 def summary(results, last_day, events=()):
     labels = dict(RGAS)
-    out = ["AIR-LEAK WATCH  (RGA air peaks 28 and 32 against water 18, trend over %d days, up to %s)"
+    out = ["AIR-LEAK WATCH  (RGA air peaks 28, 32 and 14 against water 18, trend over %d days, up to %s)"
            % (leak.WINDOW, day_text(last_day))]
     for r in results:
         out.append("  %-24s %s" % (r["label"], r["text"]))

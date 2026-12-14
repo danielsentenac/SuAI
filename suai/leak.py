@@ -144,10 +144,13 @@ def trend_day(x, m_air, m_water, water_slope_before=None):
     return out
 
 
-def detect_trend(days, m28, m32, m18):
-    """Same interface as `detect`. Rows carry the per-mass evaluation; alarms carry the largest growth seen."""
+def detect_trend(days, m28, m32, m18, m14=None):
+    """Same interface as `detect`. Rows carry the per-mass evaluation; alarms carry the largest growth seen.
+    m14 (nitrogen, optional, NaN on the days it was not recorded) is judged like 28 and 32."""
     days = np.asarray(days, float)
     air = {28: np.asarray(m28, float), 32: np.asarray(m32, float)}
+    if m14 is not None and np.isfinite(np.asarray(m14, float)).any():
+        air[14] = np.asarray(m14, float)
     w = np.asarray(m18, float)
     ok = ~stuck(m28, m32, m18)
     rows, alarms = [], []
@@ -156,7 +159,10 @@ def detect_trend(days, m28, m32, m18):
         sel = ok & (days > d - WINDOW) & (days <= d)
         prev = ok & (days > d - 2 * WINDOW) & (days <= d - WINDOW)
         before = _fit(days[prev], np.log(w[prev]))[0] if prev.sum() >= WINDOW_MIN and np.all(w[prev] > 0) else None
-        ev = {mass: trend_day(days[sel], y[sel], w[sel], before) for mass, y in air.items()} if ok[i] else {}
+        ev = {}
+        for mass, y in (air.items() if ok[i] else ()):
+            s = sel & np.isfinite(y)                             # mass 14 may be missing on some days
+            ev[mass] = trend_day(days[s], y[s], w[s], before)
         high = any(e["high"] for e in ev.values())
         if high:
             run_high, run_low = run_high + 1, 0
