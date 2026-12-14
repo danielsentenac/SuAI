@@ -929,7 +929,7 @@ HVAC_PLACE = {"NEB": "North End building", "WEB": "West End building", "CEB": "C
 HVAC_SERVER = {"INJ": "BACnet", "DET": "BACnet", "FCEB": "Eurotherm 2", "FCIB": "Eurotherm 2"}
 T_TOPIC, P_TOPIC, H_TOPIC, L_TOPIC, N_TOPIC = "Temperatures", "Pressures and air flow", "Humidity", "Alarms and regulation at its limit", "No data"
 LIMIT, SHARE = 99.0, 0.05       # output (%) counted as at its limit; share of the period outside tolerance worth a line
-UNIT = {"degC": "°C", "rH%": "% RH", "Pa": "Pa", "m/s": "m/s", "": ""}
+UNIT = {"degC": "°C", "rH%": "%RH", "Pa": "Pa", "m/s": "m/s", "": ""}
 
 
 class ArchiveData(Data):
@@ -1077,7 +1077,7 @@ def hvac(args):
         ("bad", "alarm of the controller"), ("none", "no data")))
     body = major_card(args.data, t0, now) + figure + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul>' \
         '<p class="small" style="margin-top:10px">Distances reported: 0.5 °C on temperatures (0.2 °C on the TCS chillers, 1 °C on saturation temperatures), 5 Pa on room pressures, ' \
-        '25 Pa on the supply pressure, 10 %% RH, 0.3 m/s. These are choices of the supervisor, to be adjusted in <code>config/hvac.csv</code>.</p></section>' % legend
+        '25 Pa on the supply pressure, 10 %%RH, 0.3 m/s. These are choices of the supervisor, to be adjusted in <code>config/hvac.csv</code>.</p></section>' % legend
     body += anomalies_card(items, "%s to %s" % (day(t0), day(now)), (T_TOPIC, P_TOPIC, H_TOPIC, L_TOPIC, N_TOPIC))
     num = lambda v, u="degC": "–" if v is None else fmt(v, u)
     trs = ""
