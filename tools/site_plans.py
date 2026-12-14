@@ -1041,7 +1041,7 @@ def hvac(args):
     at = {}
     for u, r in zip(loops, res):
         at.setdefault(u["place"], []).append((u, r))
-    W, H, AX, AY = 1200, 1020, 1090, 620
+    W, H, AX, AY = 1200, 1020, 760, 620
 
     def box(x, y, w, pl, cols=1, sub=""):
         us = at.get(pl, [])
@@ -1055,13 +1055,13 @@ def hvac(args):
             o += txt(x + 10, y + 46, "controller not read by the server", 10.5, "start", False, "var(--muted)")
         return o
     g = '<line x1="%d" y1="90" x2="%d" y2="%d" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AX, AX, AY - 40)
-    g += '<line x1="200" y1="%d" x2="850" y2="%d" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AY, AY)
-    g += '<line x1="%d" y1="240" x2="%d" y2="%d" stroke="var(--pipe)" stroke-width="4" stroke-linecap="round"/>' % (AX - 70, AX - 70, AY - 40)
-    g += txt(AX + 14, 150, "North arm", 12, "start", True, "var(--muted)") + txt(220, AY - 14, "West arm", 12, "start", True, "var(--muted)")
-    g += txt(AX - 84, 572, "filter cavity (squeezing line)", 11, "end", True, "var(--muted)")
-    g += box(1000, 14, 190, "NEB", sub="Eurotherm") + box(14, AY - 55, 190, "WEB", sub="Eurotherm")
-    g += box(650, 220, 350, "FCEB", 2, sub="Eurotherm 2") + box(650, 395, 350, "FCIB", 2, sub="Eurotherm 2")
-    g += box(850, AY - 40, 340, "CEB", 2, sub="Eurotherm") + box(734, 780, 350, "MCB", 2, sub="Eurotherm")
+    g += '<line x1="200" y1="%d" x2="520" y2="%d" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AY, AY)
+    g += '<line x1="%d" y1="240" x2="%d" y2="%d" stroke="var(--pipe)" stroke-width="4" stroke-linecap="round"/>' % (AX + 26, AX + 26, AY - 40)
+    g += txt(AX - 14, 150, "North arm", 12, "end", True, "var(--muted)") + txt(220, AY - 14, "West arm", 12, "start", True, "var(--muted)")
+    g += txt(AX + 44, 572, "filter cavity (squeezing line)", 11, "start", True, "var(--muted)")
+    g += box(AX - 95, 14, 190, "NEB", sub="Eurotherm") + box(14, AY - 55, 190, "WEB", sub="Eurotherm")
+    g += box(AX + 44, 220, 350, "FCEB", 2, sub="Eurotherm 2") + box(AX + 44, 395, 350, "FCIB", 2, sub="Eurotherm 2")
+    g += box(AX - 240, AY - 40, 340, "CEB", 2, sub="Eurotherm") + box(734, 780, 350, "MCB", 2, sub="Eurotherm")
     g += box(14, 780, 350, "INJ", 2, sub="BACnet") + box(374, 780, 350, "DET", 2, sub="BACnet")
     g += box(734, 892, 190, "OPT", sub="Eurotherm") + box(934, 892, 250, "COB", sub="Eurotherm")
     g = g.replace(">Filter cavity end building<", ">Filter cavity end<").replace(">Filter cavity input building<", ">Filter cavity input<").replace(">Mode Cleaner building<", ">Mode Cleaner<")
