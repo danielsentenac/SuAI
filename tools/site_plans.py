@@ -861,17 +861,18 @@ def power(args):
     g = '<line x1="%d" y1="50" x2="%d" y2="545" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AX, AX)
     g += '<line x1="45" y1="%d" x2="880" y2="%d" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AY, AY)
     g += txt(AX + 16, 26, "North arm", 12.5, "start", True, "var(--muted)") + txt(160, AY - 28, "West arm", 12.5, "start", True, "var(--muted)")
-    g += '<line x1="%d" y1="306" x2="%d" y2="524" stroke="var(--pipe)" stroke-width="4" stroke-linecap="round"/>' % (AX - 62, AX - 62)
-    g += txt(AX - 76, 538, "Squeezing line, 300 m, beside the North tube", 11.5, "end", True, "var(--muted)")
+    g += '<line x1="%d" y1="306" x2="%d" y2="524" stroke="var(--pipe)" stroke-width="4" stroke-linecap="round"/>' % (AX + 62, AX + 62)
+    g += txt(AX + 76, 296, "Squeezing line, 300 m", 11.5, "start", True, "var(--muted)")
     north = ["NE", "N2400", "N1800", "N1500", "N1200", "N900", "N600", "N330", "N230", "N180", "N130", "N65", "N50"]
     for i, pl in enumerate(north):
         y = 50 + 38 * i
-        sx = AX - 62 if pl in SQZ_LINE else AX                  # the squeezing line runs beside the tube
+        sx = AX + 62 if pl in SQZ_LINE else AX                  # the squeezing line runs beside the tube
         g += '<circle cx="%d" cy="%d" r="%d" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.6"/>' % (sx, y, 5 if pl in SQZ_LINE else 6)
-        g += txt(sx + 12 if pl in SQZ_LINE else AX + 16, y + 4, "North End, 3000 m" if pl == "NE" else pl[1:] + " m", 10.5 if pl in SQZ_LINE else 11.5, "start", pl == "NE")
+        g += txt(sx - 10 if pl in SQZ_LINE else AX + 16, y + 4, "North End, 3000 m" if pl == "NE" else pl[1:] + " m", 10.5 if pl in SQZ_LINE else 11.5,
+                 "end" if pl in SQZ_LINE else "start", pl == "NE")
         us = at.get(pl, [])
         for j, u in enumerate(us):
-            g += chip(sx - 22 - 118 * (len(us) - j), y, u, rows[u["name"]])
+            g += chip(sx + 14 + 118 * j, y, u, rows[u["name"]]) if pl in SQZ_LINE else chip(sx - 22 - 118 * (len(us) - j), y, u, rows[u["name"]])
     west = ["WE", "W2400", "W2100", "W1800", "W1500", "W1200", "W600"]
     for i, pl in enumerate(west):
         x = 45 + 118 * i
@@ -892,7 +893,7 @@ def power(args):
         return o
     g += box(880, 545, 256, 96, "CB", 2)
     g += box(690, 690, 132, 96, "MC") + box(836, 690, 132, 96, "TB") + box(982, 690, 132, 96, "COB")
-    g += box(1012, 330, 140, 64, "MAIN") + box(1012, 410, 140, 64, "RCP")
+    g += box(33, 716, 140, 64, "MAIN") + box(187, 716, 140, 64, "RCP")
     g = g.replace("Main Building (offices)</text>", "Main Building</text>").replace("Mode Cleaner building</text>", "Mode Cleaner</text>")
     figure = '<figure><h2>UPS on the site</h2>%s<figcaption>Schematic, not to scale: the two arms with their stations, the squeezing line beside the start of the North arm, the Central Building at the corner, the other buildings as squares beside it. ' \
              'Each battery is one UPS: filled to its charge, with the remaining battery time it announces. State on %s UTC.</figcaption></figure>' % (svg(W, H, "UPS on the Virgo site", g), stamp(now))
