@@ -53,7 +53,7 @@ def test_operator_report_slots_and_cross_check():
     slots = cw.cross_check(ev, ROOMS, items)
     assert ev[0]["logbook"] and "injection lab" in ev[0]["logbook"][0] and ev[1]["logbook"] == []
     assert [len(seen) for _, _, seen in slots] == [0, 1]
-    assert "no logbook mention" in cw.describe(ev[1])
+    assert "logbook, not at that time" in cw.describe(ev[1])      # the area is named that day, at other hours
 
 
 def test_hall_below_outside():
@@ -119,5 +119,18 @@ def test_anomalies_are_sorted_by_severity_then_time():
     assert [g[0] for g in got] == [1, 1, 1, 1, 2, 3]
     text = " | ".join(g[2] for g in got)
     assert "Main Hall below outside pressure on 1 of 1 days" in text and "SAS has no overpressure" in text
-    assert "overpressure lost for 20 min" in text and "PC6 0.3" in text and "Logbook: #1 10:51 clean room" in text
+    assert "overpressure lost for 20 min" in text and "PC6 0.3" in text and "Logbook at that time: #1 10:51 clean room" in text
     assert "1 particle rises with no pressure dip" in text and text.count("door opening") == 1
+
+
+def test_logbook_is_read_until_two_days_after_the_event():
+    rooms = [dict(room="Detection Lab", deltap="VAC_DELTAP2_PRESSURE", counters="3+5", logbook="detection lab")]
+    day = 1.8e9 // 86400 * 86400
+    ev = [dict(room="Detection Lab", kind="particles alone", start=day + 68000, end=0, seconds=0, level=0, lowest=0, particles={"PC3": {"0.5": (0.0, 2123.0)}})]
+    items = [dict(id=1, start=day + 30000, end=None, text="work in Detection Lab"),                                   # same day, hours before
+             dict(id=2, start=day + 86400 + 30000, end=None, text="Bench alignment", body="we entered the Detection Lab yesterday evening", entry=True),
+             dict(id=3, start=day + 4 * 86400, end=None, text="Detection Lab again", body="", entry=True)]              # too late
+    cw.cross_check(ev, rooms, items)
+    assert ev[0]["logbook"] == [] and [x.split()[0] for x in ev[0]["later"]] == ["#1", "#2"]
+    assert "Nothing in the logbook at that time; the area is named in: #1" in cw.anomalies(ev, [], [], rooms)[0][2]
+    assert "logbook, not at that time" in cw.describe(ev[0])

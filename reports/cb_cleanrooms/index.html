@@ -18,7 +18,7 @@
   --clean: #dff0ee;      /* clean-room fill */
   --dp: #b4530a;         /* differential-pressure sensors */
   --pc: #1d5fa8;         /* particle counters */
-  --crit: #b3261e; --warn: #8a5a00; --note: #5b6a79;   /* severity, separate from the accents */
+  --crit: #b3261e; --warn: #8a5a00; --note: #5b6a79; --good: #1e7a46;   /* severity, separate from the accents */
   --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
   --body: "IBM Plex Sans", "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
@@ -26,12 +26,12 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --ground: #121a23; --panel: #19232e; --ink: #e6ecf2; --muted: #9aa9b8; --line: #3a4856;
-    --clean: #1d3a3a; --dp: #f0a35a; --pc: #7db4ee; --crit: #ff8a80; --warn: #e6b450; --note: #9aa9b8; color-scheme: dark;
+    --clean: #1d3a3a; --dp: #f0a35a; --pc: #7db4ee; --crit: #ff8a80; --warn: #e6b450; --note: #9aa9b8; --good: #7fd6a2; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --ground: #121a23; --panel: #19232e; --ink: #e6ecf2; --muted: #9aa9b8; --line: #3a4856;
-  --clean: #1d3a3a; --dp: #f0a35a; --pc: #7db4ee; --crit: #ff8a80; --warn: #e6b450; --note: #9aa9b8; color-scheme: dark;
+  --clean: #1d3a3a; --dp: #f0a35a; --pc: #7db4ee; --crit: #ff8a80; --warn: #e6b450; --note: #9aa9b8; --good: #7fd6a2; color-scheme: dark;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 var(--body); }
@@ -60,6 +60,9 @@ ul.anomalies { list-style: none; padding: 0; max-width: none; display: flex; fle
 ul.anomalies li { display: grid; grid-template-columns: 68px 1fr; gap: 12px; align-items: baseline; margin: 0; font-size: 14px; }
 .sev { font: 600 11.5px var(--body); text-transform: uppercase; letter-spacing: .04em; text-align: center; padding: 2px 0; border-radius: 3px; border: 1.5px solid; }
 .sev.crit { color: var(--crit); } .sev.warn { color: var(--warn); } .sev.note { color: var(--note); }
+.sev.good { color: var(--good); } .sev.wide { display: inline-block; padding: 2px 8px; white-space: nowrap; }
+.tables { grid-template-columns: minmax(280px, 2fr) minmax(360px, 3fr); }
+@media (max-width: 760px) { .tables { grid-template-columns: 1fr; } }
 ul { margin: 0; padding-left: 18px; max-width: 72ch; }
 li + li { margin-top: 4px; }
 .small { font-size: 13px; color: var(--muted); }
@@ -215,37 +218,35 @@ li + li { margin-top: 4px; }
       <h2>Differential-pressure sensors</h2>
       <div class="scroll">
       <table>
-        <thead><tr><th>Sensor</th><th>Main Hall against</th><th>Channel</th><th class="num">Median</th></tr></thead>
+        <thead><tr><th>Sensor</th><th>Main Hall against</th><th>Status</th><th></th></tr></thead>
         <tbody>
-          <tr><td><span class="tag dp">P1</span></td><td>outside the building</td><td><code>VAC_DELTAP1_PRESSURE</code></td><td class="num">−33 Pa</td></tr>
-          <tr><td><span class="tag dp">P2</span></td><td>Detection Lab</td><td><code>VAC_DELTAP2_PRESSURE</code></td><td class="num">+125 Pa</td></tr>
-          <tr><td><span class="tag dp">P3</span></td><td>Personnel SAS, clean-room entry</td><td><code>VAC_DELTAP3_PRESSURE</code></td><td class="num">−1 Pa</td></tr>
-          <tr><td><span class="tag dp">P4</span></td><td>Payload Assembly Lab</td><td><code>VAC_DELTAP4_PRESSURE</code></td><td class="num">+137 Pa</td></tr>
-          <tr><td><span class="tag dp">P5</span></td><td>Laser Lab (injection)</td><td><code>VAC_DELTAP5_PRESSURE</code></td><td class="num">+114 Pa</td></tr>
+          <tr><td><span class="tag dp">P1</span></td><td>outside the building</td><td><span class="sev good wide">OK</span></td><td class="small"></td></tr>
+          <tr><td><span class="tag dp">P2</span></td><td>Detection Lab</td><td><span class="sev good wide">OK</span></td><td class="small"></td></tr>
+          <tr><td><span class="tag dp">P3</span></td><td>Personnel SAS, clean-room entry</td><td><span class="sev good wide">OK</span></td><td class="small"></td></tr>
+          <tr><td><span class="tag dp">P4</span></td><td>Payload Assembly Lab</td><td><span class="sev good wide">OK</span></td><td class="small"></td></tr>
+          <tr><td><span class="tag dp">P5</span></td><td>Laser Lab (injection)</td><td><span class="sev good wide">OK</span></td><td class="small"></td></tr>
         </tbody>
       </table>
       </div>
-      <p class="small" style="margin-top:10px">Channels are in kPa; values here are converted to Pa. Range of each sensor: ±1 kPa.</p>
     </section>
 
     <section class="card">
       <h2>Particle counters</h2>
       <div class="scroll">
       <table>
-        <thead><tr><th>Counter</th><th>Location</th><th>Channels</th><th class="num" style="text-transform:none">≥ 0.3 µm</th></tr></thead>
+        <thead><tr><th>Counter</th><th>Location</th><th>Status</th><th>Acquisition</th><th>Changes in the period</th></tr></thead>
         <tbody>
-          <tr><td><span class="tag pc">PC1</span></td><td>Laser Lab (injection)</td><td><code>VAC_PCOUNTERCB_PC1_UM*</code></td><td class="num">5</td></tr>
-          <tr><td><span class="tag pc">PC2</span></td><td>Base Room, under the towers</td><td><code>…_PC2_UM*</code></td><td class="num">33</td></tr>
-          <tr><td><span class="tag pc">PC3</span></td><td>Detection SAS</td><td><code>…_PC3_UM*</code></td><td class="num">0</td></tr>
-          <tr><td><span class="tag pc">PC4</span></td><td>Main Hall</td><td><code>…_PC4_UM*</code></td><td class="num">31 787</td></tr>
-          <tr><td><span class="tag pc">PC5</span></td><td>Detection Lab</td><td><code>…_PC5_UM*</code></td><td class="num">no flow</td></tr>
-          <tr><td><span class="tag pc">PC6</span></td><td>SAS: drawn in the Personnel SAS</td><td><code>…_PC6_UM*</code></td><td class="num">0</td></tr>
-          <tr><td><span class="tag pc">PC7</span></td><td>Payload Assembly Lab</td><td><code>…_PC7_UM*</code></td><td class="num">0</td></tr>
-          <tr><td><span class="tag pc">PC8</span></td><td>Mirror Lab</td><td><code>…_PC8_UM*</code></td><td class="num">0</td></tr>
+          <tr><td><span class="tag pc">PC1</span></td><td>Laser Lab (injection)</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 680 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC2</span></td><td>Base Room, under the towers</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 679 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC3</span></td><td>Detection SAS</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 680 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC4</span></td><td>Main Hall</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 680 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC5</span></td><td>Detection Lab</td><td><span class="sev warn wide">not running</span><div class="small">air flow present 30 % of the period</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC6</span></td><td>SAS</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 679 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC7</span></td><td>Payload Assembly Lab</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 678 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC8</span></td><td>Mirror Lab</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 680 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
         </tbody>
       </table>
       </div>
-      <p class="small" style="margin-top:10px">One reading on 14 December 2026, 09:30 UTC. Each counter samples for 300 s, then holds 60 s. Sizes: 0.3, 0.5, 1, 2.5, 5 and 10 µm.</p>
     </section>
   </div>
 
@@ -254,16 +255,17 @@ li + li { margin-top: 4px; }
     <ul class="anomalies">
       <li><span class="sev crit">High</span><span>Main Hall below outside pressure on 7 of 7 days (daily medians -45 to -26 Pa). It should be above; air conditioning to check.</span></li>
       <li><span class="sev crit">High</span><span>SAS: overpressure changed from +26 to +1 Pa on 7 Dec (daily median).</span></li>
-      <li><span class="sev crit">High</span><span>7 Dec 10:55 UTC, SAS: overpressure lost for 35 min (+25 → -651 Pa); particles rose: PC6 0.5 µm 0 → 184, PC7 0.5 µm 0 → 44, PC8 0.5 µm 0 → 197. Logbook: #70300 10:51-12:00 activities in Clean Room to carry spare mirrors (a Compensation Plate and two Input test Masses) that will be…</span></li>
-      <li><span class="sev crit">High</span><span>10 Dec 16:21 UTC, Laser Lab (INJ): overpressure lost for 14 min (+113 → +66 Pa); particles rose: PC1 0.5 µm 0 → 524. No logbook mention.</span></li>
+      <li><span class="sev crit">High</span><span>7 Dec 10:55 UTC, SAS: overpressure lost for 35 min (+25 → -651 Pa); particles rose: PC6 0.5 µm 0 → 184, PC7 0.5 µm 0 → 44, PC8 0.5 µm 0 → 197. Logbook at that time: #70300 10:51-12:00 activities in Clean Room to carry spare mirrors (a Compensation Plate and two Input test Masses) that will be…</span></li>
+      <li><span class="sev crit">High</span><span>10 Dec 16:21 UTC, Laser Lab (INJ): overpressure lost for 14 min (+113 → +66 Pa); particles rose: PC1 0.5 µm 0 → 524. Nothing in the logbook at that time; the area is named in: #70336 11 Dec 15:25 entry Reverberation time of INJ Lab, DET Lab, and CEB Hall…</span></li>
       <li><span class="sev crit">High</span><span>SAS has no overpressure: -2 Pa against the Main Hall on the last day. It should be above.</span></li>
-      <li><span class="sev warn">Medium</span><span>7 Dec 05:49 UTC, Detection Lab: door opening (+124 → +104 Pa) followed by particles: PC3 0.5 µm 0 → 164. No logbook mention.</span></li>
-      <li><span class="sev warn">Medium</span><span>7 Dec 11:00 UTC, Payload clean room: door opening (+141 → -34 Pa) followed by particles: PC7 0.5 µm 0 → 44. Logbook: #70300 10:51-12:00 activities in Clean Room to carry spare mirrors (a Compensation Plate and two Input test Masses) that will be…</span></li>
-      <li><span class="sev warn">Medium</span><span>7 Dec 11:45 UTC, SAS: door opening (+0 → -820 Pa) followed by particles: PC2 0.3 µm 16 → 63. Logbook: #70300 10:51-12:00 activities in Clean Room to carry spare mirrors (a Compensation Plate and two Input test Masses) that will be…</span></li>
-      <li><span class="sev warn">Medium</span><span>10 Dec 15:40 UTC, Laser Lab (INJ): overpressure lost for 17 min (+113 → -113 Pa), no particle rise. No logbook mention.</span></li>
-      <li><span class="sev note">Low</span><span>Detection Lab: 30 particle rises with no pressure dip; the largest on 13 Dec 18:57 UTC (PC3 0.5 µm 0 → 2,123).</span></li>
-      <li><span class="sev note">Low</span><span>SAS: 7 particle rises with no pressure dip; the largest on 10 Dec 12:25 UTC (PC2 0.5 µm 0 → 73).</span></li>
-      <li><span class="sev note">Low</span><span>Laser Lab (INJ): 2 particle rises with no pressure dip; the largest on 13 Dec 19:59 UTC (PC1 0.5 µm 0 → 41).</span></li>
+      <li><span class="sev warn">Medium</span><span>7 Dec 05:49 UTC, Detection Lab: door opening (+124 → +104 Pa) followed by particles: PC3 0.5 µm 0 → 164. Nothing in the logbook at that time; the area is named in: #70328 9 Dec 13:57 entry On-call intervention…</span></li>
+      <li><span class="sev warn">Medium</span><span>7 Dec 11:00 UTC, Payload clean room: door opening (+141 → -34 Pa) followed by particles: PC7 0.5 µm 0 → 44. Logbook at that time: #70300 10:51-12:00 activities in Clean Room to carry spare mirrors (a Compensation Plate and two Input test Masses) that will be…</span></li>
+      <li><span class="sev warn">Medium</span><span>7 Dec 11:45 UTC, SAS: door opening (+0 → -820 Pa) followed by particles: PC2 0.3 µm 16 → 63. Logbook at that time: #70300 10:51-12:00 activities in Clean Room to carry spare mirrors (a Compensation Plate and two Input test Masses) that will be…</span></li>
+      <li><span class="sev warn">Medium</span><span>All eight particle counters read no air flow together for 678 min in 9 periods, the first on 7 Dec 23:27 UTC. A common cause (rack, readout), not the counters one by one.</span></li>
+      <li><span class="sev warn">Medium</span><span>10 Dec 15:40 UTC, Laser Lab (INJ): overpressure lost for 17 min (+113 → -113 Pa), no particle rise. Nothing in the logbook at that time; the area is named in: #70336 11 Dec 15:25 entry Reverberation time of INJ Lab, DET Lab, and CEB Hall…</span></li>
+      <li><span class="sev note">Low</span><span>Detection Lab: 30 particle rises with no pressure dip, 22 of them with a logbook mention of the area that day or the 2 days after; the largest on 13 Dec 18:57 UTC (PC3 0.5 µm 0 → 2,123). No logbook mention of the area that day or the 2 days after.</span></li>
+      <li><span class="sev note">Low</span><span>SAS: 7 particle rises with no pressure dip, 0 of them with a logbook mention of the area that day or the 2 days after; the largest on 10 Dec 12:25 UTC (PC2 0.5 µm 0 → 73). No logbook mention of the area that day or the 2 days after.</span></li>
+      <li><span class="sev note">Low</span><span>Laser Lab (INJ): 2 particle rises with no pressure dip, 1 of them with a logbook mention of the area that day or the 2 days after; the largest on 13 Dec 19:59 UTC (PC1 0.5 µm 0 → 41). No logbook mention of the area that day or the 2 days after.</span></li>
     </ul>
   </section>
 </main>

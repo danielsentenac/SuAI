@@ -14,6 +14,7 @@ from suai.store import Store  # noqa: E402
 
 ap = argparse.ArgumentParser(description="Clean-room plan with the pressures and particle counts of one period (default: the last 7 full days).")
 ap.add_argument("--data", default="/var/lib/suai", help="store with the per-minute values")
+ap.add_argument("--status-data", help="store holding the status and acquisition-setting channels, if not the same")
 ap.add_argument("--end", help="first day after the period, YYYY-MM-DD (default: today, UTC)")
 ap.add_argument("--days", type=int, default=7)
 ap.add_argument("--out", default=str(pathlib.Path(__file__).resolve().parent.parent / "reports/cb_cleanrooms/index.html"))
@@ -183,6 +184,9 @@ a, b = s.index("<svg"), s.index("</svg>") + 6
 s = s[:a] + svg + s[b:]
 
 # ---- anomalies of the period, sorted, in place of the notes under the tables
+# minutes when all eight counters read no flow together: a common cause, not one counter failing
+all_flow = np.array([col("VAC_PCOUNTERCB_PC%d_FLOW" % j)[week] for j in range(1, 9)]) if len(tm) else np.zeros((8, 0))
+together = (all_flow <= 1000).all(axis=0)
 import html
 import sqlite3
 store = Store(args.data)
@@ -191,8 +195,14 @@ events = cleanwatch.analyse(store, rooms_cfg, t0, t1, TRAINED)
 db = pathlib.Path(args.data) / "cleanroom.sqlite"
 if db.exists():                                               # logbook entries already fetched by the watch
     con = cleanwatch.open_db(db)
+    cleanwatch.fetch_logbook(con, t0, t1 + cleanwatch.LATER * 86400)   # also the days after: work is often reported later
     cleanwatch.cross_check(events, rooms_cfg, cleanwatch.logbook_items(con, t0, t1))
 found = cleanwatch.anomalies(events, cleanwatch.hall_from_store(store, t0, t1), cleanwatch.room_levels(store, rooms_cfg, t0 - 86400, t1), rooms_cfg)   # one day more, to see a change on the first day
+if together.sum() > 30:
+    k = np.flatnonzero(together)
+    runs = 1 + int((np.diff(k) > 1).sum())
+    found.append((2, float(tm[week][k[0]]), "All eight particle counters read no air flow together for %d min in %d periods, the first on %s UTC. A common cause (rack, readout), not the counters one by one."
+                  % (together.sum(), runs, time.strftime("%d %b %H:%M", time.gmtime(tm[week][k[0]])).lstrip("0"))))
 for i in range(1, 9):
     if count(i, "UM03") == "no flow":
         found.append((2, t0, "PC%d has no flow: it counted nothing in this period." % i))
@@ -208,6 +218,102 @@ else:
 b = s.index("</section>", a) + len("</section>")
 s = s[:a] + block + s[b:]
 print(len(found), "anomalies listed")
+
+# ---- status tables: sensors OK or not, counters running or not, acquisition settings and their changes
+st_names = (["VAC_DELTAP%d_ST" % i for i in range(1, 6)]
+            + ["VAC_PCOUNTERCB_PC%d_%s" % (i, c) for i in range(1, 9) for c in ("COMST", "FLOW", "SAMPLING", "HOLDING")])
+sm = Store(args.status_data or args.data).read_minutes(st_names, t0, t1)
+st_t = np.asarray(sm["t"], float)
+scol = lambda n, key="mean": sm[key][:, st_names.index(n)] if len(st_t) else np.array([])
+stamp = lambda x: time.strftime("%d %b %H:%M", time.gmtime(x)).lstrip("0")
+pill = lambda kind, text: '<span class="sev %s wide">%s</span>' % (kind, text)
+
+
+def sensor_status(i):
+    """OK when the sensor reported its OK flag (status 1) for the whole period."""
+    y = scol("VAC_DELTAP%d_ST" % i, "min")
+    hi = scol("VAC_DELTAP%d_ST" % i, "max")
+    ok = np.isfinite(y)
+    if not ok.any():
+        return pill("note", "no data"), ""
+    bad = ok & ((y != 1) | (hi != 1))
+    if not bad.any():
+        return pill("good", "OK"), ""
+    return pill("crit", "not OK"), "status other than OK for %d min, first on %s UTC" % (bad.sum(), stamp(st_t[bad][0]))
+
+
+def counter_status(i):
+    """Connected = communication status 0; running = air flow present (above 1000 in the counter's unit)."""
+    com = scol("VAC_PCOUNTERCB_PC%d_COMST" % i, "max")
+    flow = col("VAC_PCOUNTERCB_PC%d_FLOW" % i)[week] if len(tm) else np.array([])
+    seen, flowing = np.isfinite(com), np.isfinite(flow)
+    if not seen.any() and not flowing.any():
+        return pill("crit", "not connected"), "no data in this period"
+    connected = 100.0 * (com[seen] == 0).mean() if seen.any() else 100.0
+    if connected < 50:
+        return pill("crit", "not connected"), "connected %.0f %% of the period" % connected
+    if not flowing.any():
+        return pill("warn", "not running"), "no flow reading in this period"
+    share = 100.0 * (flow[flowing] > 1000).mean()
+    if share >= 99:
+        return pill("good", "normal running"), ""
+    if share < 50:
+        return pill("warn", "not running"), "air flow present %.0f %% of the period" % share   # most of the time stopped
+    stopped = flowing & (flow <= 1000)
+    alone = (stopped & ~together).sum()
+    return pill("warn", "running %.0f %%" % share), ("no air flow for %d min, all counters together" % stopped.sum() if alone <= 5      # a minute at the edges is not "alone"
+                                                     else "no air flow for %d min, %d of them alone" % (stopped.sum(), alone))
+
+
+def settings(i):
+    """Sampling and holding time (s) at the end of the period, and every change during it."""
+    out, changes = [], []
+    for label, c in (("sampling", "SAMPLING"), ("holding", "HOLDING")):
+        y = scol("VAC_PCOUNTERCB_PC%d_%s" % (i, c), "max")
+        ok = np.isfinite(y)
+        if not ok.any():
+            out.append("%s no data" % label)
+            continue
+        v, tt = y[ok], st_t[ok]
+        out.append("%s %d s" % (label, v[-1]))
+        for k in np.flatnonzero(np.diff(v) != 0):
+            changes.append((tt[k + 1], "%s %d \u2192 %d s on %s UTC" % (label, v[k], v[k + 1], stamp(tt[k + 1]))))
+    return ", ".join(out), "; ".join(text for _, text in sorted(changes)) or "no change"
+
+
+dp_rooms = ("outside the building", "Detection Lab", "Personnel SAS, clean-room entry", "Payload Assembly Lab", "Laser Lab (injection)")
+pc_rooms = ("Laser Lab (injection)", "Base Room, under the towers", "Detection SAS", "Main Hall", "Detection Lab", "SAS", "Payload Assembly Lab", "Mirror Lab")
+dp_rows = "".join('          <tr><td><span class="tag dp">P%d</span></td><td>%s</td><td>%s</td><td class="small">%s</td></tr>\n'
+                  % ((i, dp_rooms[i - 1]) + sensor_status(i)) for i in range(1, 6))
+pc_rows = "".join('          <tr><td><span class="tag pc">PC%d</span></td><td>%s</td><td>%s<div class="small">%s</div></td><td>%s</td><td class="small">%s</td></tr>\n'
+                  % ((i, pc_rooms[i - 1]) + counter_status(i) + settings(i)) for i in range(1, 9))
+tables = '''<div class="tables">
+    <section class="card">
+      <h2>Differential-pressure sensors</h2>
+      <div class="scroll">
+      <table>
+        <thead><tr><th>Sensor</th><th>Main Hall against</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+%s        </tbody>
+      </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Particle counters</h2>
+      <div class="scroll">
+      <table>
+        <thead><tr><th>Counter</th><th>Location</th><th>Status</th><th>Acquisition</th><th>Changes in the period</th></tr></thead>
+        <tbody>
+%s        </tbody>
+      </table>
+      </div>
+    </section>
+  </div>
+
+  ''' % (dp_rows, pc_rows)
+a, b = s.index('<div class="tables">'), s.index('<section class="card" id="anomalies">')
+s = s[:a] + tables + s[b:]
 a, b = s.index("Pressures a"), s.index("</figcaption>")
 s = s[:a] + "Pressures and particle counts are means over %s; a counter is only counted while it has flow. A dip is a downward excursion of the pressure from its level of the hour before, as a door opening makes; a peak is an upward one. Only those larger than the size trained for each sensor are counted." % period + s[b:]
 p.write_text(s)

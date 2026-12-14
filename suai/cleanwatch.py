@@ -35,6 +35,7 @@ SIZES = (("UM03", "0.3"), ("UM05", "0.5"), ("UM1", "1"), ("UM5", "5"))
 HALL = "VAC_DELTAP1_PRESSURE"     # Main Hall minus outside: should be positive
 HALL_MIN = 600                   # minutes of data needed to judge a day
 ITEM_BEFORE, ITEM_AFTER, ITEM_LEN = 15 * 60, 30 * 60, 2 * 3600   # window around a logbook time slot
+LATER = 2                            # days after an event during which the logbook is still read for it
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS logbook(id INTEGER PRIMARY KEY, t REAL, section TEXT, title TEXT, body TEXT);
@@ -220,13 +221,13 @@ def report_items(entry):
 
 
 def logbook_items(con, t0, t1):
-    rows = con.execute("SELECT id, t, section, title, body FROM logbook WHERE t>=? AND t<=? ORDER BY t", (t0, t1 + 86400))
+    rows = con.execute("SELECT id, t, section, title, body FROM logbook WHERE t>=? AND t<=? ORDER BY t", (t0 // 86400 * 86400, t1 + (LATER + 1) * 86400))
     items = []
     for i, t, section, title, body in rows:
         if "Operator Report" in title:
             items += report_items({"id": i, "t": t, "body": body})
         else:                                                 # any other entry: its title, at the time it was written
-            items.append({"id": i, "start": float(t), "end": None, "text": title, "entry": True})
+            items.append({"id": i, "start": float(t), "end": None, "text": title, "body": body or "", "entry": True})
     return items
 
 
@@ -236,9 +237,13 @@ def window(item):
     return item["start"] - ITEM_BEFORE, (item["end"] if item["end"] else item["start"] + ITEM_LEN) + ITEM_AFTER
 
 
-def cite(item, n=110):
+def cite(item, n=110, day=False):
     span = time.strftime("%H:%M", time.gmtime(item["start"])) + (time.strftime("-%H:%M", time.gmtime(item["end"])) if item["end"] else "")
-    return "#%d %s %s" % (item["id"], "entry" if item.get("entry") else span, item["text"][:n])
+    if day:                                                   # a mention away from the event: say when
+        span = time.strftime("%d %b ", time.gmtime(item["start"])).lstrip("0") + span + (" entry" if item.get("entry") else "")
+    elif item.get("entry"):
+        span = "entry"
+    return "#%d %s %s" % (item["id"], span, item["text"][:n])
 
 
 def cross_check(events, rooms, items):
@@ -246,9 +251,16 @@ def cross_check(events, rooms, items):
     area, each with what the sensors saw: (room, item, events inside its window)."""
     words = {r["room"]: re.compile(r["logbook"], re.I) for r in rooms if r.get("logbook")}
     named = [(room, it) for it in items for room, rx in words.items() if rx.search(it["text"])]
+    told = [(room, it) for it in items if it.get("entry") for room, rx in words.items()
+            if not rx.search(it["text"]) and rx.search(it["body"])]            # the area is named in the text only
     for e in events:
-        e["logbook"] = [cite(it) for room, it in named
-                        if room == e["room"] and window(it)[0] <= e["start"] <= window(it)[1]]
+        at = [it for room, it in named if room == e["room"] and window(it)[0] <= e["start"] <= window(it)[1]]
+        e["logbook"] = [cite(it) for it in at]
+        # the rest of that day and the LATER days after: work is often reported afterwards, or at another hour
+        day0 = e["start"] // 86400 * 86400
+        seen = set(id(it) for it in at)
+        e["later"] = [cite(it, day=True) for room, it in named + told
+                      if room == e["room"] and id(it) not in seen and day0 <= it["start"] < day0 + (LATER + 1) * 86400]
     return [(room, it, [e for e in events if e["room"] == room and window(it)[0] <= e["start"] <= window(it)[1]])
             for room, it in named if not it.get("entry")]
 
@@ -353,7 +365,9 @@ def _particles(p):
 
 
 def describe(e):
-    log = "   logbook: " + " | ".join(e["logbook"][:2]) if e.get("logbook") else "   no logbook mention of this area"
+    log = ("   logbook: " + " | ".join(e["logbook"][:2]) if e.get("logbook")
+           else "   logbook, not at that time: " + " | ".join(e["later"][:2]) if e.get("later")
+           else "   no logbook mention of this area that day or the %d days after" % LATER)
     room = e["room"].split(" (PC6")[0]
     if e["kind"] == "particles alone":
         return "%s  %-26s particles rise with no pressure dip: %s%s" % (when(e["start"]), room, _particles(e["particles"]), log)
@@ -369,6 +383,15 @@ def _short(particles):
         size = "0.5" if "0.5" in sizes else next(iter(sizes))
         out.append("%s %s \u00b5m %d \u2192 %s" % (pc, size, sizes[size][0], "{:,.0f}".format(sizes[size][1])))
     return ", ".join(out)
+
+
+def _log(e):
+    """What the logbook says about an event: at that time, else later that day or in the LATER days after."""
+    if e.get("logbook"):
+        return " Logbook at that time: %s\u2026" % e["logbook"][0].rstrip()
+    if e.get("later"):
+        return " Nothing in the logbook at that time; the area is named in: %s\u2026" % " | ".join(x.rstrip() for x in e["later"][:2])
+    return " No logbook mention of the area that day or the %d days after." % LATER
 
 
 def anomalies(events, hall, levels, rooms):
@@ -394,7 +417,7 @@ def anomalies(events, hall, levels, rooms):
                     % (name(room), a, b, time.strftime("%d %b", time.gmtime(day * 86400)).lstrip("0"))))
     alone = {}
     for e in events:
-        log = " Logbook: %s\u2026" % e["logbook"][0].rstrip() if e.get("logbook") else " No logbook mention."
+        log = _log(e)
         stamp = when(e["start"]).lstrip("0")
         if e["kind"] == "particles alone":
             alone.setdefault(e["room"], []).append(e)
@@ -407,8 +430,9 @@ def anomalies(events, hall, levels, rooms):
                         % (stamp, name(e["room"]), e["level"], e["lowest"], _short(e["particles"]), log)))
     for room, ev in alone.items():
         top = max(ev, key=lambda e: max(v[1] for sizes in e["particles"].values() for v in sizes.values()))
-        out.append((3, ev[0]["start"], "%s: %d particle rises with no pressure dip; the largest on %s UTC (%s)."
-                    % (name(room), len(ev), when(top["start"]).lstrip("0"), _short(top["particles"]))))
+        out.append((3, ev[0]["start"], "%s: %d particle rises with no pressure dip, %d of them with a logbook mention of the area that day or the %d days after; the largest on %s UTC (%s).%s"
+                    % (name(room), len(ev), sum(bool(e.get("logbook") or e.get("later")) for e in ev), LATER,
+                       when(top["start"]).lstrip("0"), _short(top["particles"]), _log(top))))
     return sorted(out, key=lambda x: (x[0], x[1]))
 
 
@@ -416,7 +440,7 @@ def save(con, events):
     for e in events:
         con.execute("INSERT OR REPLACE INTO events VALUES (?,?,?,?,?,?,?,?,?)",
                     (e["room"], e["kind"], e["start"], e["end"], e["seconds"], e["level"], e["lowest"],
-                     json.dumps(e["particles"]), json.dumps(e.get("logbook", []))))
+                     json.dumps(e["particles"]), json.dumps(e.get("logbook", []) + ["later: " + x for x in e.get("later", [])])))
     con.commit()
 
 
@@ -432,9 +456,23 @@ def stored_hall(con, t0):
 
 
 def stored(con, t0):
-    return [dict(room=r[0], kind=r[1], start=r[2], end=r[3], seconds=r[4], level=r[5], lowest=r[6],
-                 particles=json.loads(r[7]), logbook=json.loads(r[8]))
-            for r in con.execute("SELECT * FROM events WHERE start>=? ORDER BY start", (t0,))]
+    out = []
+    for r in con.execute("SELECT * FROM events WHERE start>=? ORDER BY start", (t0,)):
+        log = json.loads(r[8])
+        out.append(dict(room=r[0], kind=r[1], start=r[2], end=r[3], seconds=r[4], level=r[5], lowest=r[6], particles=json.loads(r[7]),
+                        logbook=[x for x in log if not x.startswith("later: ")], later=[x[7:] for x in log if x.startswith("later: ")]))
+    return out
+
+
+def recheck(con, rooms, now, logbook=True):
+    """Read the logbook again for the events of the last LATER days: reports written after an event are found here."""
+    t0 = (now // 86400 - LATER - 1) * 86400
+    if logbook:
+        fetch_logbook(con, t0, now)
+    events = stored(con, t0)
+    cross_check(events, rooms, logbook_items(con, t0, now))
+    save(con, events)
+    return events
 
 
 def section(events, rooms, days, full=False, hall=(), slots=(), levels=()):
@@ -501,7 +539,7 @@ def open_db(path):
 def run(store, con, rooms, t0, t1, logbook=True, thresholds=None):
     events = analyse(store, rooms, t0, t1, thresholds)
     if logbook:
-        fetch_logbook(con, t0, t1)
+        fetch_logbook(con, t0, t1 + LATER * 86400)
     slots = cross_check(events, rooms, logbook_items(con, t0, t1))
     hall = hall_from_store(store, t0, t1)
     return events, hall, slots, room_levels(store, rooms, t0, t1)
@@ -515,6 +553,7 @@ def daily(args):
     events, hall, slots, levels = run(Store(args.data), con, rooms, t0, now, not args.no_logbook, load_thresholds(pathlib.Path(args.config).with_name("cleanroom_thresholds.csv")))
     hall = [h for h in hall if h["day"] < now // 86400]        # only finished days are judged
     save(con, events)
+    recheck(con, rooms, now, not args.no_logbook)
     save_hall(con, hall)
     levels = [x for x in levels if x[0] < now // 86400]
     con.executemany("INSERT OR REPLACE INTO levels VALUES (?,?,?)", levels)
@@ -563,6 +602,22 @@ def show(args):
     con = open_db(pathlib.Path(args.data) / "cleanroom.sqlite")
     events, hall, slots, levels = run(Store(args.data), con, rooms, now - args.hours * 3600, now, not args.no_logbook, load_thresholds(pathlib.Path(args.config).with_name("cleanroom_thresholds.csv")))
     print(section(events, rooms, max(1, int(args.hours / 24)), True, hall, slots, levels), end="")
+
+
+def archive_to_store(store, folders):
+    """Load every channel of the archive day files in these folders into a store (used for replays)."""
+    import glob
+    n = 0
+    for f in sorted(g for folder in folders for g in glob.glob(folder + "/trend_*.npz")):
+        z = np.load(f)
+        names = [str(x) for x in z["names"]]
+        t = z["gps"] + 315964800 - 18
+        for k in range(len(t)):
+            if np.isfinite(z["vmean"][k]).any():
+                store.add_minute(float(t[k]), names, z["vmin"][k], z["vmean"][k], z["vmax"][k], np.ones(len(names)))
+        store.commit()
+        n += 1
+    return n
 
 
 def replay(args):
