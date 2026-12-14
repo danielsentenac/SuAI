@@ -25,13 +25,18 @@ laptop holds the code and deploys it with one script.
 
 ## What it watches
 
-| Watch | Module | What it looks for |
-|---|---|---|
-| Status | `suai/statuswatch.py`, `suai/status.py` | Any status channel leaving its normal value, from the rules in `config/status_rules.csv`: racks, instrument communication, pumps, valves, compressors, heating, UPS. |
-| UPS | `suai/ups.py` | Battery charge, remaining time, minutes on battery, for each UPS. |
-| Air leak | `suai/leakwatch.py`, `suai/leak.py`, `suai/rga.py` | Slow rise of the air peaks (masses 28 and 32) against water (mass 18) on each residual gas analyser, from daily medians. Also flags an analyser that gives no real spectrum. |
-| UHV pressure | `suai/pressurewatch.py` | Any abnormal rise on a UHV gauge, set against the state of the separation valves and the logbook. Pays special attention to a closed valve with one side vented: a rise on the vacuum side points to a leak through the valve. |
-| Clean rooms | `suai/cleanwatch.py` | Door openings seen as dips of the differential pressure between each clean room and the main hall, set against the particle counters inside and the operator reports. Also checks that the hall stays above outside pressure. |
+The work is organised by task; the weekly and monthly reports follow the same order.
+
+| Task | Sub-task | Module | What it looks for |
+|---|---|---|---|
+| 1. Vacuum | Leaks | `suai/leakwatch.py`, `suai/leak.py`, `suai/rga.py` | Slow rise of the air peaks (masses 28, 32 and 14) against water (mass 18) on each residual gas analyser, from daily medians. Also flags an analyser that gives no real spectrum. |
+| | Pressures | `suai/pressurewatch.py` | Any abnormal rise on a UHV gauge, set against the state of the separation valves and the logbook. A closed valve with one side vented gets special attention. |
+| | Valves, instrument statuses, communication statuses | `suai/statuswatch.py`, `suai/status.py` | Any status channel leaving its normal value, from the rules in `config/status_rules.csv`, grouped by sub-task. |
+| 2. Clean rooms | Central building | `suai/cleanwatch.py` | Door openings seen as dips of the differential pressure between each clean room and the main hall, set against the particle counters, the logbook and the wind. Checks that the hall stays above outside pressure. |
+| | Every building | `suai/cleanwatch.py` | Mean and highest particle counts and the instrument status of each fixed counter; mobile counters when in use. |
+| 3. O2 sensors | | `suai/o2watch.py` | Alarms and system statuses per building, lowest reading, sensors whose status differs, and ageing: a sensor drifting down or away from its neighbours. |
+| 4. Nitrogen tanks | | `suai/tanks.py` | Level, refills, consumption between refills and days left; a warning when a tank runs low. |
+| 5. Power supplies | | `suai/ups.py` | Battery charge, remaining time, minutes on battery, for each UPS. |
 
 Every finding is compared with what people wrote in the logbook at that time, so a
 report says either which intervention explains it or that nothing does.
