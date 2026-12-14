@@ -17,6 +17,8 @@ ap.add_argument("--data", default="/var/lib/suai", help="store with the per-minu
 ap.add_argument("--status-data", help="store holding the status and acquisition-setting channels, if not the same")
 ap.add_argument("--weather-data", help="store holding the weather channels (taken from the archive), if not the same")
 ap.add_argument("--end", help="first day after the period, YYYY-MM-DD (default: today, UTC)")
+ap.add_argument("--status-archive", help="trend files holding the differential-pressure status channels, when the store does not have the period")
+ap.add_argument("--counter-archive", help="trend files holding the counter status and programme channels, when the store does not have the period")
 ap.add_argument("--days", type=int, default=7)
 ap.add_argument("--out", default=str(pathlib.Path(__file__).resolve().parent.parent / "reports/cb_cleanrooms/index.html"))
 args = ap.parse_args()
@@ -265,6 +267,19 @@ st_names = (["VAC_DELTAP%d_ST" % i for i in range(1, 6)]
 sm = Store(args.status_data or args.data).read_minutes(st_names, t0, t1)
 st_t = np.asarray(sm["t"], float)
 scol = lambda n, key="mean": sm[key][:, st_names.index(n)] if len(st_t) else np.array([])
+if args.status_archive:                                       # the days before the supervisor followed these channels
+    from suai import leakwatch as _lw
+    _t, _n, _mean, _lo, _hi = _lw.load_archive(args.status_archive)
+    _k = (_t >= t0) & (_t < t1)
+    _cols = {"mean": _mean, "min": _lo, "max": _hi}
+    _own = scol
+    def scol(n, key="mean"):
+        y = _own(n, key)
+        if n in _n and not np.isfinite(y).any():
+            global st_t
+            st_t = _t[_k]
+            return _cols[key][_k, _n.index(n)]
+        return y
 pill = lambda kind, text: '<span class="sev %s wide">%s</span>' % (kind, text)
 
 
@@ -281,51 +296,132 @@ def sensor_status(i):
     return pill("crit", "not OK"), "status other than OK for %d min, first on %s UTC" % (bad.sum(), stamp(st_t[bad][0]))
 
 
-def counter_status(i):
-    """Connected = communication status 0; running = air flow present (above 1000 in the counter's unit)."""
-    com = scol("VAC_PCOUNTERCB_PC%d_COMST" % i, "max")
-    flow = col("VAC_PCOUNTERCB_PC%d_FLOW" % i)[week] if len(tm) else np.array([])
-    seen, flowing = np.isfinite(com), np.isfinite(flow)
-    if not seen.any() and not flowing.any():
-        return pill("crit", "not connected"), "no data in this period"
-    connected = 100.0 * (com[seen] == 0).mean() if seen.any() else 100.0
-    if connected < 50:
-        return pill("crit", "not connected"), "connected %.0f %% of the period" % connected
-    if not flowing.any():
-        return pill("warn", "not running"), "no flow reading in this period"
-    share = 100.0 * (flow[flowing] > 1000).mean()
-    if share >= 99:
-        return pill("good", "normal running"), ""
-    if share < 50:
-        return pill("warn", "not running"), "air flow present %.0f %% of the period" % share   # most of the time stopped
-    stopped = flowing & (flow <= 1000)
-    alone = (stopped & ~together).sum()
-    return pill("warn", "running %.0f %%" % share), ("no air flow for %d min, all counters together" % stopped.sum() if alone <= 5      # a minute at the edges is not "alone"
-                                                     else "no air flow for %d min, %d of them alone" % (stopped.sum(), alone))
+# ---- particle counters: settings, and acquisitions done against those the station programme plans
+# The station starts all its counters for ACQTIME seconds, then waits TIMEINTER seconds (rack module M3). A counter has
+# done an acquisition when its status went to Sampling (6) with no flow, laser or internal error (bits 1, 2, 8).
+from suai import leakwatch  # noqa: E402
+STATIONS = (("CB", "Central Building", range(1, 9)), ("NE", "North End", (3, 4)), ("WE", "West End", (3, 4)), ("1500W", "1500 W building", (1, 2, 3, 4)))
+PC_ROOM = {(r.split(";")[0], int(r.split(";")[1])): r.split(";")[2].strip() for r in
+           (pathlib.Path(__file__).resolve().parent.parent / "config/particle_counters.csv").read_text().splitlines()[2:] if r.strip()}
+pc_suffix = ("ST", "INSTRST", "COMST", "SAMPLING", "HOLDING", "CYCLE")
+pc_names = [n for st, _, pcs in STATIONS for n in
+            ["VAC_PCOUNTER%s_PC%d_%s" % (st, i, x) for i in pcs for x in pc_suffix] + ["VAC_PCOUNTER%s_%s" % (st, x) for x in ("M3_ACQTIME", "M3_TIMEINTER", "M3_COMST", "RackStatus")]]
+if args.counter_archive:
+    at, an, amean, alo, ahi = leakwatch.load_archive(args.counter_archive)
+    keep = (at >= t0) & (at < t1)
+    pc_t = at[keep]
+    pick = lambda arr: np.column_stack([arr[keep, an.index(n)] if n in an else np.full(keep.sum(), np.nan) for n in pc_names])
+    pc_m = {"mean": pick(amean), "min": pick(alo), "max": pick(ahi)}
+else:
+    got = Store(args.status_data or args.data).read_minutes(pc_names, t0, t1)
+    pc_t, pc_m = np.asarray(got["t"], float), got
+pcc = lambda n, key="mean": pc_m[key][:, pc_names.index(n)] if len(pc_t) else np.array([])
+last = lambda y: (y[np.isfinite(y)][-1] if np.isfinite(y).any() else None)
 
 
-def settings(i):
-    """Sampling and holding time (s) at the end of the period, and every change during it."""
-    out, changes = [], []
-    for label, c in (("sampling", "SAMPLING"), ("holding", "HOLDING")):
-        y = scol("VAC_PCOUNTERCB_PC%d_%s" % (i, c), "max")
-        ok = np.isfinite(y)
-        if not ok.any():
-            out.append("%s no data" % label)
-            continue
-        v, tt = y[ok], st_t[ok]
-        out.append("%s %d s" % (label, v[-1]))
-        for k in np.flatnonzero(np.diff(v) != 0):
-            changes.append((tt[k + 1], "%s %d \u2192 %d s on %s UTC" % (label, v[k], v[k + 1], stamp(tt[k + 1]))))
-    return ", ".join(out), "; ".join(text for _, text in sorted(changes)) or "no change"
+def programme(st):
+    """Acquisition time and interval (s) at the end of the period, acquisitions planned in the period, changes."""
+    acq, inter = pcc("VAC_PCOUNTER%s_M3_ACQTIME" % st, "max"), pcc("VAC_PCOUNTER%s_M3_TIMEINTER" % st, "max")
+    ok = np.isfinite(acq) & np.isfinite(inter) & (acq > 0) & (inter > 0)
+    planned = float((60.0 / (acq[ok] + inter[ok])).sum()) if ok.any() else 0.0
+    values = sorted({(int(a), int(i)) for a, i in zip(acq[ok], inter[ok])}, key=lambda v: -int(((acq == v[0]) & (inter == v[1])).sum()))
+    idle = int((np.isfinite(acq) & (acq == 0)).sum())
+    return last(acq), last(inter), planned, values, idle
+
+
+def runs(st, i):
+    """Acquisitions of one counter in the period: (done, with an error), from its status minute by minute."""
+    top = pcc("VAC_PCOUNTER%s_PC%d_ST" % (st, i), "max")
+    err = pcc("VAC_PCOUNTER%s_PC%d_INSTRST" % (st, i), "min")
+    samp = np.isfinite(top) & (top == 6)
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], samp.astype(int), [0]])))
+    good = bad = 0
+    for a, b in zip(edges[::2], edges[1::2]):
+        e = err[a:b]
+        e = e[np.isfinite(e)].astype(int)
+        if len(e) and (e & 11).any():
+            bad += 1
+        else:
+            good += 1
+    return good, bad
+
+
+def counter_row(st, i):
+    name = "VAC_PCOUNTER%s_PC%d_" % (st, i)
+    com = pcc(name + "COMST", "max")
+    seen = np.isfinite(com)
+    sett = [last(pcc(name + x, "max")) for x in ("SAMPLING", "HOLDING", "CYCLE")]
+    setting = "no data" if sett[0] is None else "sampling %d s, holding %d s, %s" % (sett[0], sett[1] or 0, "cycles %d" % sett[2] if sett[2] else "no cycle limit")
+    changes = []
+    for label, x in (("sampling", "SAMPLING"), ("holding", "HOLDING")):
+        y = pcc(name + x, "max")
+        ok = np.isfinite(y) & (y > 0)
+        for k in np.flatnonzero(np.diff(y[ok]) != 0):
+            changes.append("%s %d → %d s on %s UTC" % (label, y[ok][k], y[ok][k + 1], stamp(pc_t[ok][k + 1])))
+    _, _, planned, _, _ = programme(st)
+    good, bad = runs(st, i)
+    notes = []
+    if not seen.any():
+        return pill("note", "no data"), setting, "–", "–", "–", "no data in this period"
+    connected = 100.0 * (com[seen] == 0).mean()
+    if connected < 99:
+        notes.append("connected %.0f %% of the period" % connected)
+    if planned < 1:
+        share = "–"
+        state = pill("note", "no programme")
+    else:
+        pct = min(100.0, 100.0 * good / planned)
+        share = "%.0f %%" % pct
+        state = pill("good", "as planned") if pct >= 95 else pill("warn", "partly") if pct >= 50 else pill("crit", "not as planned")
+    if bad:
+        notes.append("%d acquisitions with a flow, laser or internal error" % bad)
+    top = pcc(name + "ST", "max")
+    acq = last(pcc("VAC_PCOUNTER%s_M3_ACQTIME" % st, "max")) or 0
+    sampling_min, planned_min = int((np.isfinite(top) & (top == 6)).sum()), planned * max(acq, 60) / 60.0
+    if planned >= 1 and sampling_min > 3 * planned_min + 60:        # it kept sampling instead of stopping with the station
+        notes.append("in sampling for %.0f h against %.0f h planned: it did not stop with the station" % (sampling_min / 60.0, planned_min / 60.0))
+    elif planned >= 1 and good + bad < 0.95 * planned:
+        notes.append("did not go to sampling in %d of the planned acquisitions" % round(planned - good - bad))
+    if len(changes) > 3:
+        changes = changes[:3] + ["%d more changes" % (len(changes) - 3)]
+    return state, setting, "%.0f" % planned if planned >= 1 else "–", "%d" % good, share, "; ".join(notes + changes)
+
+
+def station_row(st, label, pcs):
+    acq, inter, planned, values, idle = programme(st)
+    rack_lo, rack_hi = pcc("VAC_PCOUNTER%s_RackStatus" % st, "min"), pcc("VAC_PCOUNTER%s_RackStatus" % st, "max")
+    seen = np.isfinite(rack_hi)
+    if not seen.any():
+        return label, pill("note", "no data"), "–", "–", "%d" % len(pcs), ""
+    rack = pcc("VAC_PCOUNTER%s_RackStatus" % st)              # a minute counts as normal when most of its seconds are
+    rack_ok = 100.0 * (np.abs(rack[np.isfinite(rack)]) < 0.5).mean()
+    m3 = pcc("VAC_PCOUNTER%s_M3_COMST" % st)
+    m3_ok = 100.0 * (m3[np.isfinite(m3)] < 0.5).mean() if np.isfinite(m3).any() else float("nan")
+    state = pill("good", "OK") if rack_ok >= 99 and m3_ok >= 99 else pill("warn", "interrupted") if rack_ok >= 50 else pill("crit", "not OK")
+    prog = "not running" if not acq or not inter else "%d s every %d s" % (acq, acq + inter)
+    notes = []
+    if rack_ok < 99:
+        notes.append("rack status normal %.1f %% of the period" % rack_ok)
+    if m3_ok < 99:
+        notes.append("control module (M3) communication status normal %.0f %% of the period" % m3_ok)
+    if len(values) > 1:
+        notes.append("programme changed in the period (%s)" % ", ".join("%d s every %d s" % (a, a + i) for a, i in values[:3]))
+    if idle > 5:
+        notes.append("no programme for %d min" % idle)
+    return label, state, prog, "%.0f" % planned, "%d" % len(pcs), "; ".join(notes)
 
 
 dp_rooms = ("outside the building", "Detection Lab", "Personnel SAS, clean-room entry", "Payload Assembly Lab", "Laser Lab (injection)")
 pc_rooms = ("Laser Lab (injection)", "Base Room, under the towers", "Detection SAS", "Main Hall", "Detection Lab", "SAS", "Payload Assembly Lab", "Mirror Lab")
 dp_rows = "".join('          <tr><td><span class="tag dp">P%d</span></td><td>%s</td><td>%s</td><td class="small">%s</td></tr>\n'
                   % ((i, dp_rooms[i - 1]) + sensor_status(i)) for i in range(1, 6))
-pc_rows = "".join('          <tr><td><span class="tag pc">PC%d</span></td><td>%s</td><td>%s<div class="small">%s</div></td><td>%s</td><td class="small">%s</td></tr>\n'
-                  % ((i, pc_rooms[i - 1]) + counter_status(i) + settings(i)) for i in range(1, 9))
+pc_rows = ""
+for st, label, pcs in STATIONS:
+    pc_rows += '          <tr><th colspan="7" style="text-align:left;padding-top:14px">%s</th></tr>\n' % label
+    for i in pcs:
+        pc_rows += ('          <tr><td><span class="tag pc">PC%d</span></td><td>%s</td><td class="small">%s</td><td class="num">%s</td><td class="num">%s</td><td>%s <span class="small">%s</span></td><td class="small">%s</td></tr>\n'
+                    % ((i, PC_ROOM.get((st, i), "")) + (lambda r: (r[1], r[2], r[3], r[0], r[4], r[5]))(counter_row(st, i))))
+st_rows = "".join('          <tr><td>%s</td><td>%s</td><td>%s</td><td class="num">%s</td><td class="num">%s</td><td class="small">%s</td></tr>\n' % station_row(*x) for x in STATIONS)
 tables = '''<div class="tables">
     <section class="card">
       <h2>Differential-pressure sensors</h2>
@@ -338,11 +434,23 @@ tables = '''<div class="tables">
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" style="grid-column:1/-1">
       <h2>Particle counters</h2>
+      <p class="small">Each station starts its counters for a set time, then waits a set interval. Planned = acquisitions the programme of the station asks for in the period; done = times the counter went to sampling without a flow, laser or internal error.</p>
       <div class="scroll">
       <table>
-        <thead><tr><th>Counter</th><th>Location</th><th>Status</th><th>Acquisition</th><th>Changes in the period</th></tr></thead>
+        <thead><tr><th>Counter</th><th>Location</th><th>Settings</th><th class="num">Planned</th><th class="num">Done</th><th>Ran as planned</th><th></th></tr></thead>
+        <tbody>
+%s        </tbody>
+      </table>
+      </div>
+    </section>
+
+    <section class="card" style="grid-column:1/-1">
+      <h2>Counter stations (racks)</h2>
+      <div class="scroll">
+      <table>
+        <thead><tr><th>Station</th><th>Rack and control module</th><th>Programme</th><th class="num">Acquisitions planned</th><th class="num">Counters</th><th></th></tr></thead>
         <tbody>
 %s        </tbody>
       </table>
@@ -350,7 +458,7 @@ tables = '''<div class="tables">
     </section>
   </div>
 
-  ''' % (dp_rows, pc_rows)
+  ''' % (dp_rows, pc_rows, st_rows)
 # weather of the period and what it did to the hall pressure
 if wx is not None:
     k1 = names.index("VAC_DELTAP1_PRESSURE")
