@@ -101,3 +101,15 @@ def test_general_power_outage_is_recognised_from_the_logbook(tmp_path):
     late = siteevents.report_section(tmp_path, t(14), t(21))
     assert "before this period" in late and "Operator report #1" in late
     assert siteevents.report_section(tmp_path, calendar.timegm((2026, 12, 7, 0, 0, 0)), calendar.timegm((2026, 12, 14, 0, 0, 0))) == ""
+
+
+def test_gauge_trend_keeps_one_median_a_day_of_valid_minutes(tmp_path):
+    import numpy as np
+    from suai import gaugetrend
+    g = [dict(channel="P", label="x", status="P_ST", ok="0", sensor="P_SST", on="2")]
+    t = np.arange(0, 2 * 86400, 60.0)
+    mean = np.column_stack([np.where(t < 86400, 1e-8, 5e-4), np.where(t < 86400, 0, 5), np.full(len(t), 2.0)])
+    found = gaugetrend.daily_medians(t, ["P", "P_ST", "P_SST"], mean, g)
+    assert [r[0] for r in found["P"]] == [0] and abs(found["P"][0][1] - 1e-8) < 1e-12        # the day the gauge was off is left out
+    con = gaugetrend.open_db(tmp_path)
+    assert gaugetrend.save(con, found) == 1 and gaugetrend.series(con, "P", 0, 5)[0][0] == 0

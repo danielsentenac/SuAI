@@ -21,7 +21,7 @@ import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from suai import leakwatch, o2watch, pressurewatch, site, siteevents, tanks  # noqa: E402
+from suai import gaugetrend, leakwatch, o2watch, pressurewatch, site, siteevents, tanks  # noqa: E402
 from suai.store import Store  # noqa: E402
 
 esc = html.escape
@@ -58,7 +58,11 @@ h3 { font:600 15px/1.2 var(--display); margin:18px 0 8px; padding-top:12px; bord
 .sev { font:600 11.5px var(--body); text-transform:uppercase; letter-spacing:.04em; text-align:center; padding:2px 0; border-radius:3px; border:1.5px solid; }
 .sev.crit { color:var(--crit); } .sev.warn { color:var(--warn); } .sev.note { color:var(--note); }
 a { color:inherit; text-decoration-thickness:1px; text-underline-offset:2px; }
+table.list { border-collapse:collapse; width:100%; font-size:13.5px; } table.list th, table.list td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+table.list th { font-weight:600; color:var(--muted); } table.list .n { text-align:right; font-variant-numeric:tabular-nums; }
 code { font:12.5px var(--mono); } .small { font-size:13px; color:var(--muted); }
+:root { --s1:#257de0; --s2:#f47230; } :root[data-theme="dark"] { --s1:#338ced; --s2:#e76624; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --s1:#338ced; --s2:#e76624; } }
 """
 COLOR = {"ok": "var(--good)", "bad": "var(--crit)", "warn": "var(--warn)", "none": "var(--note)"}
 
@@ -90,6 +94,64 @@ def anomalies_card(items, period, topics):
         out += '<h3>%s <span class="count">%s</span></h3><ul class="anomalies">%s</ul>' % (
             esc(topic), "%d" % len(mine) if mine else "none", rows or '<li><span class="sev note">None</span><span>Nothing to report.</span></li>')
     return '<section class="card" id="anomalies"><h2>Anomalies, %s</h2>%s</section>' % (period, out)
+
+
+def sci(v):
+    m, e = ("%.1e" % v).split("e")
+    return "%s×10%s" % (m, str(int(e)).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")))
+
+
+def trend_chart(lines, day0, day1, unit="mbar"):
+    """Daily medians on a logarithmic axis. lines: (label, [(day, median, lo, hi)]); at most two series."""
+    W, H, L, R, T, B = 1000, 300, 70, 170, 14, 30
+    vals = [r[1] for _, rows in lines for r in rows]
+    if not vals:
+        return ""
+    e0, e1 = int(np.floor(np.log10(min(vals) * 0.8))), int(np.ceil(np.log10(max(vals) * 1.2)))
+    X = lambda d: L + (W - L - R) * (d - day0) / float(max(1, day1 - day0))
+    Y = lambda v: T + (H - T - B) * (e1 - np.log10(v)) / float(e1 - e0)
+    g = ""
+    for e in range(e0, e1 + 1):
+        g += '<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="var(--line)" stroke-width="1"/>' % (L, Y(10.0 ** e), W - R, Y(10.0 ** e))
+        g += txt(L - 8, Y(10.0 ** e) + 4, sci(10.0 ** e).replace("1.0×", ""), 11, "end", False, "var(--muted)")
+        for k in (2, 5):
+            if e < e1:
+                g += '<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="var(--line)" stroke-width="1" stroke-dasharray="2 4"/>' % (L, Y(k * 10.0 ** e), W - R, Y(k * 10.0 ** e))
+    for d in range(day0, day1 + 1):
+        tm = time.gmtime(d * 86400)
+        if tm.tm_mday in (1, 15):
+            g += '<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="var(--line)" stroke-width="1"/>' % (X(d), H - B, X(d), H - B + 5)
+            g += txt(X(d), H - B + 19, time.strftime("%d %b", tm).lstrip("0"), 11, "middle", False, "var(--muted)")
+    g += txt(L + 6, T + 13, unit, 11, "start", False, "var(--muted)")
+    ends = []
+    for i, (label, rows) in enumerate(lines):
+        c = "var(--s%d)" % (i + 1)
+        seg = []
+        for j, r in enumerate(rows):
+            if j and r[0] - rows[j - 1][0] > 2:                # a gap of days is left open
+                g += '<polyline points="%s" fill="none" stroke="%s" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' % (" ".join(seg), c)
+                seg = []
+            seg.append("%.1f,%.1f" % (X(r[0]), Y(r[1])))
+        g += '<polyline points="%s" fill="none" stroke="%s" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' % (" ".join(seg), c)
+        if rows:
+            g += '<circle cx="%.1f" cy="%.1f" r="4.5" fill="%s" stroke="var(--panel)" stroke-width="2"/>' % (X(rows[-1][0]), Y(rows[-1][1]), c)
+            ends.append([Y(rows[-1][1]), X(rows[-1][0]), label, rows[-1][1], c])
+    ends.sort()
+    for a, b in zip(ends, ends[1:]):                          # labels at the ends, kept apart
+        if b[0] - a[0] < 16:
+            mid = (a[0] + b[0]) / 2.0
+            a[0], b[0] = mid - 8, mid + 8
+    for y, x, label, v, c in ends:
+        g += '<rect x="%.1f" y="%.1f" width="9" height="9" rx="2" fill="%s"/>' % (x + 12, y - 5, c) + txt(x + 26, y + 4, "%s  %s" % (label, sci(v)), 11.5)
+    by_day = {}
+    for label, rows in lines:
+        for r in rows:
+            by_day.setdefault(r[0], []).append("%s %s" % (label, sci(r[1])))
+    w = (W - L - R) / float(max(1, day1 - day0))
+    for d, found in by_day.items():                           # one hover target a day
+        g += '<rect x="%.1f" y="%d" width="%.1f" height="%d" fill="transparent"><title>%s: %s %s</title></rect>' % (
+            X(d) - w / 2, T, w, H - T - B, time.strftime("%d %b %Y", time.gmtime(d * 86400)).lstrip("0"), "; ".join(found), unit)
+    return svg(W, H, "Daily median pressure of " + " and ".join(l for l, _ in lines), g)
 
 
 def txt(x, y, s, size=11.5, anchor="start", bold=False, fill="currentColor"):
@@ -514,6 +576,19 @@ def vacuum(args):
         svg(480, 270, "Vacuum volumes, separation valves and instruments of the West End building", we))
     body += '<figure><h2>North and West tunnels</h2>%s<figcaption>The 3 km tubes with their pumping stations, by distance from the Central Building. Under each station: the hot-cathode reading (Ga4) in mbar when it measures, otherwise the lowest cold cathode, then its instruments. At 1500 m West only the RGA on the main tube is shown; the cryogenic and small-tube experiments there, the 1500 N lab and the squeezing line along the North tunnel are left out.</figcaption></figure>' % (
         svg(1060, 400, "Pumping stations of the North and West tunnels with their pressures and instrument statuses", tun))
+    tfile = pathlib.Path(args.data) / "gaugetrend.sqlite"
+    if tfile.exists():                                          # evolution of the link gauges over three months
+        gcon, today = gaugetrend.open_db(args.data), int(now // 86400)
+        lines = [(g["label"], gaugetrend.series(gcon, g["channel"], today - 90, today)) for g in gaugetrend.load(ROOT / "config" / "trend_gauges.csv")]
+        chart = trend_chart(lines, today - 90, today)
+        if chart:
+            notes = []
+            for label, rows in lines:
+                if len(rows) >= 14:
+                    a0, a1 = np.median([r[1] for r in rows[:7]]), np.median([r[1] for r in rows[-7:]])
+                    notes.append("%s: %s in the first week, %s in the last (%+.0f %%), %d days with a measurement" % (label, sci(a0), sci(a1), 100 * (a1 - a0) / a0, len(rows)))
+            body += '<figure><h2>PR and SR links: G21 pressure over 90 days</h2>%s<figcaption>One median a day of the cold-cathode gauge G21 of each link, kept only while the gauge says it is measuring; ' \
+                    'logarithmic scale; a break in a line is a stretch of days without a valid measurement. %s.</figcaption></figure>' % (chart, ". ".join(notes))
     body += '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend
     body += anomalies_card(items, period, (LEAK, PRES, VALV, INST, COMM) + (("Elsewhere",) if elsewhere else ()))
     lead = "State on %s UTC; anomalies of the period %s. Read-only watch by the SuAI supervisor." % (stamp(now), period)
@@ -685,16 +760,170 @@ def safety(args):
     return page("O2 sensors and nitrogen tanks: Central, North End and West End buildings", lead, body)
 
 
+# ------------------------------------------------------------------------------------------------ power (UPS)
+UPS_FLAGS = (("BATTERY_WORK_ST", 1, 1, "running on battery"), ("INPUT_MAIN_ST", 0, 1, "input mains absent"), ("BATTERY_LOW_ST", 1, 1, "battery low"),
+             ("UPS_FAILURE_ST", 1, 1, "UPS failure"), ("UPS_LOCKED_ST", 1, 1, "UPS locked"), ("OUTPUT_POWER_ST", 0, 1, "no output power"),
+             ("ALRM_OVERLOAD_ST", 1, 2, "overload alarm"), ("ALRM_TEMP_ST", 1, 2, "temperature alarm"), ("BYPASS_ON_ST", 1, 2, "on bypass"),
+             ("BYPASS_ERR", 1, 2, "bypass error"), ("NORMAL_FUNC_ST", 0, 2, "not in normal function"))     # suffix, bad value, severity, words
+MAINS, FAULT, COMM_UPS, AUTONOMY = "Mains and battery", "Faults and alarms", "Communication", "Battery autonomy"
+PLACE_NAME = {"CB": "Central Building", "NE": "North End", "WE": "West End", "MC": "Mode Cleaner building", "TB": "Technical Building",
+              "COB": "Control Building", "MAIN": "Main Building (offices)", "RCP": "Reception"}
+
+
+def load_ups(path=ROOT / "config" / "ups.csv"):
+    rows = [l.rstrip("\n").split(";") for l in open(path) if l.strip() and not l.startswith("#")]
+    return [dict(zip(rows[0], r)) for r in rows[1:]]
+
+
+def ups_short(u):
+    """Short name inside its place: 'UPS2 vacuum', 'RGA', 'gauge rack' ..."""
+    m = re.search(r"UPS(\d?)$", u["name"])
+    lead = {"RGA": "RGA", "XGS": "gauge rack", "PC": "counters"}.get(u["name"].split("_")[0])
+    if lead:
+        return lead
+    return ("UPS" + m.group(1) + (" " + u["serves"].split()[0].replace("cryogenic", "cryo") if u["serves"] and not u["serves"].startswith("SQZ") else "")).strip()
+
+
+def chip(x, y, u, r):
+    """One UPS at (x, y): battery outline filled to its charge, two lines of text. r: state, charge, rbt, tip."""
+    c = COLOR[r["state"]]
+    dash = ' stroke-dasharray="2.5 2"' if r["state"] == "none" else ""
+    level = 0 if r["charge"] is None else max(0.0, min(1.0, r["charge"] / 100.0))
+    out = '<rect x="%d" y="%d" width="24" height="13" rx="2" fill="none" stroke="%s" stroke-width="1.6"%s/>' % (x, y - 7, c, dash)
+    out += '<rect x="%d" y="%d" width="3" height="6" fill="%s"/>' % (x + 24, y - 3.5, c)
+    if level:
+        out += '<rect x="%.1f" y="%.1f" width="%.1f" height="9" fill="%s"/>' % (x + 2, y - 5, 20 * level, c)
+    out += txt(x + 32, y - 2, ups_short(u), 10.5, "start", True)
+    out += txt(x + 32, y + 10, "no data" if r["charge"] is None else "%.0f %% · %.0f min" % (r["charge"], r["rbt"] or 0), 10, "start", False,
+               "var(--muted)" if r["state"] in ("ok", "none") else c)
+    return "<g>%s<title>%s</title></g>" % (out, esc(r["tip"]))
+
+
+def power(args):
+    now, days = args.now, args.days
+    t0 = now - days * 86400
+    units = load_ups()
+    suffixes = ["UBCL", "RBT", "COM_ST"] + [f[0] for f in UPS_FLAGS]
+    d = Data(Store(args.data), ["INF_%s_%s" % (u["name"], s) for u in units for s in suffixes], now, days)
+    items, rows = [], {}
+    for u in units:
+        ch = lambda s: "INF_%s_%s" % (u["name"], s)
+        where = "%s, %s" % (PLACE_NAME.get(u["place"], "%s arm %s m" % ("North" if u["place"][0] == "N" else "West", u["place"][1:])), ups_short(u))
+        charge, rbt, com = d.last(ch("UBCL")), d.last(ch("RBT")), d.last(ch("COM_ST"))
+        why = []
+        for suffix, bad, sev, words in UPS_FLAGS:
+            v = d.last(ch(suffix))
+            if v is not None and charge is not None and round(v) == bad:
+                why.append((sev, words))
+                items.append((sev, now, "%s: %s now (%s = %d)." % (where, words, ch(suffix), bad), MAINS if suffix in ("BATTERY_WORK_ST", "INPUT_MAIN_ST", "BATTERY_LOW_ST") else FAULT))
+        # the week: minutes on battery, without mains, lowest charge, change of the remaining time
+        onb = int((d.col(ch("BATTERY_WORK_ST"), "max") == 1).sum())
+        nom = int((d.col(ch("INPUT_MAIN_ST"), "min") == 0).sum())
+        cmin = d.col(ch("UBCL"), "min")
+        cmin = float(np.nanmin(cmin)) if np.isfinite(cmin).any() else None
+        y = d.col(ch("RBT"))
+        ok = np.isfinite(y) & (y > 0)
+        rbt0 = float(np.median(y[ok][:360])) if ok.sum() > 720 else None
+        rbt1 = float(np.median(y[ok][-360:])) if ok.sum() > 720 else None
+        if onb or nom:
+            k = np.where((d.col(ch("BATTERY_WORK_ST"), "max") == 1) | (d.col(ch("INPUT_MAIN_ST"), "min") == 0))[0]
+            items.append((1, d.t[k[-1]], "%s: %d min on battery, %d min without input mains in the period, last on %s UTC%s." % (
+                where, onb, nom, stamp(d.t[k[-1]]), "; charge went down to %.0f %%" % cmin if cmin is not None and cmin < 99.5 else ""), MAINS))
+        elif cmin is not None and cmin < 97:                      # a point or two is the reading, not a discharge
+            items.append((2, now, "%s: charge went down to %.0f %% in the period, without the UPS saying it was on battery." % (where, cmin), MAINS))
+        if rbt0 and rbt1 and abs(rbt1 - rbt0) / rbt0 >= 0.15:
+            items.append((2 if rbt1 < rbt0 else 3, now, "%s: remaining battery time went from %.0f to %.0f min in the period (%+.0f %%)." % (
+                where, rbt0, rbt1, 100 * (rbt1 - rbt0) / rbt0), AUTONOMY))
+        if charge is None or (com is not None and round(com) != 0):
+            since = ""
+            c = d.col(ch("COM_ST"))
+            good = np.where(np.isfinite(c) & (c == 0))[0]
+            if len(good):
+                since = ", last answer on %s UTC" % stamp(d.t[good[-1]])
+            elif np.isfinite(c).any():
+                since = ", since the supervisor follows it (%s)" % day(d.t[np.isfinite(c)][0])
+            items.append((2, now, "%s: the UPS does not answer the server (%s = %s)%s." % (where, ch("COM_ST"), "%d" % com if com is not None else "no data", since), COMM_UPS))
+            state, charge, rbt = "none", None, None
+        else:
+            state = "bad" if any(sev == 1 for sev, _ in why) else "warn" if why else "ok"
+        tip = "%s (%s%s): %s" % (where, u["name"], ", " + u["label"] if u["label"] else "",
+                                 "no answer" if charge is None else "charge %.0f %%, remaining %.0f min%s" % (charge, rbt or 0, "".join("; " + w for _, w in why)))
+        rows[u["name"]] = {"state": state, "charge": charge, "rbt": rbt, "tip": tip, "where": where, "onb": onb, "nom": nom, "cmin": cmin, "rbt0": rbt0, "rbt1": rbt1}
+
+    at = {}
+    for u in units:
+        at.setdefault(u["place"], []).append(u)
+    W, H, AX, AY = 1160, 800, 930, 592
+    g = '<line x1="%d" y1="50" x2="%d" y2="545" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AX, AX)
+    g += '<line x1="45" y1="%d" x2="880" y2="%d" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AY, AY)
+    g += txt(AX + 16, 26, "North arm", 12.5, "start", True, "var(--muted)") + txt(160, AY - 28, "West arm", 12.5, "start", True, "var(--muted)")
+    north = ["NE", "N2400", "N1800", "N1500", "N1200", "N900", "N600", "N330", "N230", "N180", "N130", "N65", "N50"]
+    for i, pl in enumerate(north):
+        y = 50 + 38 * i
+        g += '<circle cx="%d" cy="%d" r="6" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.6"/>' % (AX, y)
+        g += txt(AX + 16, y + 4, "North End, 3000 m" if pl == "NE" else pl[1:] + " m", 11.5, "start", pl == "NE")
+        us = at.get(pl, [])
+        for j, u in enumerate(us):
+            g += chip(AX - 22 - 118 * (len(us) - j), y, u, rows[u["name"]])
+    west = ["WE", "W2400", "W2100", "W1800", "W1500", "W1200", "W600"]
+    for i, pl in enumerate(west):
+        x = 45 + 118 * i
+        g += '<circle cx="%d" cy="%d" r="6" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.6"/>' % (x, AY)
+        g += txt(x - 8, AY - 28, "West End", 11.5, "start", True) if pl == "WE" else ""
+        g += txt(x - 8 if pl == "WE" else x, AY - 14, "3000 m" if pl == "WE" else pl[1:] + " m", 11.5, "start" if pl == "WE" else "middle")
+        for j, u in enumerate(at.get(pl, [])):
+            g += chip(x - 12, AY + 26 + 32 * j, u, rows[u["name"]])
+
+    def box(x, y, w, h, pl, cols=1):
+        o = '<rect x="%d" y="%d" width="%d" height="%d" rx="4" fill="var(--vol)" stroke="var(--line)" stroke-width="1.4"/>' % (x, y, w, h)
+        o += txt(x + 10, y + 18, PLACE_NAME[pl], 12, "start", True)
+        us = at.get(pl, [])
+        for j, u in enumerate(us):
+            o += chip(x + 10 + 118 * (j % cols), y + 40 + 32 * (j // cols), u, rows[u["name"]])
+        if not us:
+            o += txt(x + 10, y + 42, "no UPS on the server", 10.5, "start", False, "var(--muted)")
+        return o
+    g += box(880, 545, 256, 96, "CB", 2)
+    g += box(690, 690, 132, 96, "MC") + box(836, 690, 132, 96, "TB") + box(982, 690, 132, 96, "COB")
+    g += box(1012, 330, 140, 64, "MAIN") + box(1012, 410, 140, 64, "RCP")
+    g = g.replace("Main Building (offices)</text>", "Main Building</text>").replace("Mode Cleaner building</text>", "Mode Cleaner</text>")
+    figure = '<figure><h2>UPS on the site</h2>%s<figcaption>Schematic, not to scale: the two arms with their stations, the Central Building at the corner, the other buildings as squares beside it. ' \
+             'Each battery is one UPS: filled to its charge, with the remaining battery time it announces. State on %s UTC.</figcaption></figure>' % (svg(W, H, "UPS on the Virgo site", g), stamp(now))
+
+    def icon(state, charge):
+        return '<svg width="64" height="24" viewBox="0 0 64 24">%s</svg>' % chip(2, 12, {"name": "X_UPS", "serves": ""}, {"state": state, "charge": charge, "rbt": 0, "tip": ""}).split("<text")[0] + "</g>"
+    legend = "".join("<li>%s<span>%s</span></li>" % (icon(st, ch), words) for st, ch, words in (
+        ("ok", 100, "on mains, no alarm; filling = battery charge"), ("bad", 60, "on battery, mains absent, battery low, failure or no output"),
+        ("warn", 100, "alarm (overload, temperature), bypass, or not in normal function"), ("none", None, "the UPS does not answer the server")))
+    legend = legend.replace('<svg width="64"', '<svg width="34"').replace('viewBox="0 0 64 24"', 'viewBox="0 0 34 24"')
+    body = major_card(args.data, t0, now) + figure + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend
+    body += anomalies_card(items, "%s to %s" % (day(t0), day(now)), (MAINS, FAULT, COMM_UPS, AUTONOMY))
+    num = lambda v, f="%.0f": "–" if v is None else f % v
+    trs = ""
+    for u in units:
+        r = rows[u["name"]]
+        trs += "<tr><td>%s</td><td><code>%s</code></td><td>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td>%s</td></tr>" % (
+            esc(r["where"]), u["name"], esc(u["label"]), num(r["charge"]), num(r["cmin"]), num(r["rbt"]), num(r["rbt0"]), r["onb"] or "–", esc(u["interlock"]) or "–")
+    body += '<section class="card"><h2>All UPS</h2><div class="scroll"><table class="list"><thead><tr><th>Place</th><th>Name</th><th>Unit</th><th class=n>Charge, %</th><th class=n>Lowest, %</th>' \
+            '<th class=n>Remaining, min</th><th class=n>Start of period, min</th><th class=n>On battery, min</th><th>Switched off at 20 % charge</th></tr></thead><tbody>' + trs + '</tbody></table></div>' \
+            '<p class="small" style="margin-top:10px">Last column: what the UPS server itself puts in a safe state when the charge of that UPS falls to 20 % (pump, valve and gauge of the station; the RGAs stop ' \
+            'operating at 15 %). The supervisor only reads. The server also holds these interlocks for the 3000 m stations of both arms, for which it follows no UPS.</p></section>'
+    first = d.t[0] if len(d.t) else now
+    lead = "Uninterruptible power supplies followed by the UPS server: %d units. State on %s UTC and the %d days before%s." % (
+        len(units), stamp(now), days, " (the supervisor has followed them since %s only)" % stamp(first) if first > t0 + 86400 else "")
+    return page("Electrical system: UPS on the site", lead, body)
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=("vacuum", "safety"))
+    p.add_argument("what", choices=("vacuum", "safety", "power"))
     p.add_argument("--data", default="/var/lib/suai")
     p.add_argument("--days", type=float, default=7)
     p.add_argument("--now", type=float, default=None)
     p.add_argument("--out", required=True)
     a = p.parse_args()
     a.now = a.now or time.time()
-    pathlib.Path(a.out).write_text(vacuum(a) if a.what == "vacuum" else safety(a))
+    pathlib.Path(a.out).write_text({"vacuum": vacuum, "safety": safety, "power": power}[a.what](a))
     print("written", a.out)
 
 

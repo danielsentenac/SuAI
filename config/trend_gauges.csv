@@ -1,0 +1,6 @@
+# Gauges whose evolution over months is drawn on the vacuum page (one median a day).
+# G21 of the two links of the Central Building, on the MaxiGauge of the links (names from the Vacuum Supervisor).
+# status / ok: measurement status and its good value; sensor / on: sensor switch and its on value.
+channel;label;status;ok;sensor;on
+VAC_LINK_PR3;PR link G21;VAC_LINK_PR3ST;0;VAC_LINK_PR3SST;2
+VAC_LINK_PR4;SR link G21;VAC_LINK_PR4ST;0;VAC_LINK_PR4SST;2
