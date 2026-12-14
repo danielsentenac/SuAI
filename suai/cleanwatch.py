@@ -730,8 +730,47 @@ def report_section(data, now, days, full, config="config/cleanrooms.csv"):
     rooms, events = load_rooms(config), stored(con, now - days * 86400)
     slots = cross_check(events, rooms, logbook_items(con, now - days * 86400, now))
     levels = con.execute("SELECT day, room, median FROM levels WHERE day>=?", (int((now - (days + 1) * 86400) // 86400),)).fetchall()
-    text = section(events, rooms, int(days), full, stored_hall(con, now - days * 86400), slots, levels)
-    return text + counters_section(Store(data), load_counters(pathlib.Path(config).with_name("particle_counters.csv")), now - days * 86400, now)
+    return section(events, rooms, int(days), full, stored_hall(con, now - days * 86400), slots, levels)
+
+
+BUILDINGS = (("CB", "Central Building"), ("NE", "North End building"), ("1500W", "West arm 1500 m building"), ("WE", "West End building"))
+
+
+def buildings_section(data, now, days, config="config/particle_counters.csv"):
+    """The fixed particle counters of every building: mean and highest counts of the period (per size channel,
+    while the counter has flow) and the instrument status."""
+    counters = load_counters(config)
+    if not counters:
+        return ""
+    store, t0 = Store(data), now - days * 86400
+    states = {d["name"]: d for d in counter_states(store, counters, t0, now)}
+    out = []
+    for code, title in BUILDINGS:
+        mine = [c for c in counters if c["station"] == code]
+        if not mine:
+            continue
+        out.append("%s%s" % (title, "" if code == "CB" else "  (no differential-pressure sensor in this building)"))
+        out.append("  %-6s %-18s %12s %12s %12s   %s" % ("", "", "0.3 um mean", "0.5 um mean", "0.5 um max", "status"))
+        for c in mine:
+            base = "VAC_PCOUNTER%s_PC%s_" % (c["station"], c["counter"])
+            m = store.read_minutes([base + "UM03", base + "UM05", base + "FLOW"], t0, now)
+            with np.errstate(invalid="ignore"):
+                ok = (m["mean"][:, 2] > 1000) if len(m["t"]) else np.array([], bool)
+            d = states["%s PC%s" % (c["station"], c["counter"])]
+            status = d["state"] if d["state"] in ("OK", "no data", "not connected") else d["state"].upper()
+            if d["errors"]:
+                status += "; errors in the period: " + ", ".join("%s %d min from %s" % (x, (b - a) / 60, when(a)) for a, b, x in d["errors"][:3])
+            if now <= STATUS_FROM or d["state"] == "no data" and ok.sum():
+                status = "status not judged before %s" % when(STATUS_FROM)
+            if ok.sum() < 10:
+                out.append("  %-6s %-18s %12s %12s %12s   %s" % ("PC" + c["counter"], c["location"], "no data", "", "", status))
+            else:
+                hours = ok.sum() / 60.0
+                out.append("  %-6s %-18s %12s %12s %12s   %s%s" % (
+                    "PC" + c["counter"], c["location"], "{:,.0f}".format(np.nanmean(m["mean"][ok, 0])), "{:,.0f}".format(np.nanmean(m["mean"][ok, 1])),
+                    "{:,.0f}".format(np.nanmax(m["max"][ok, 1])), status, "" if hours >= 0.9 * days * 24 else "   (%.0f h of data)" % hours))
+    out.append("Counts are per size channel, not cumulative.")
+    return "\n".join(out) + "\n"
 
 
 def open_db(path):

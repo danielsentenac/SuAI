@@ -136,8 +136,9 @@ def _name(e):
     return "%-15s %-28s %s" % (e["category"], e["label"].strip(), e["channel"])
 
 
-def build_report(events, now, days=7, known_days=21, full=False, first_poll=None):
-    """Return the report text. `full` (monthly) also lists the known items."""
+def build_report(events, now, days=7, known_days=21, full=False, first_poll=None, part=False):
+    """Return the report text. `full` (monthly) also lists the known items.
+    part: one group of a larger report: no title, and only the headings that have something under them."""
     t0 = now - days * 86400
     known_age = known_days * 86400
     new, flap, cleared, ongoing, became_known, known = [], {}, [], [], [], []
@@ -204,26 +205,75 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
             out.append("  %s = %s   for %s%s%s" % (_name(e), e["last_value"], since, _dur(now - e["start"]), tag(e)))
     else:
         out.append("Known items not listed: %d (they are in the monthly report)." % len(known))
+    if part:
+        keep, lines = [], out[2:] if not (first_poll and first_poll > t0) else out[3:]
+        blocks = "\n".join(lines).split("\n\n")
+        for b in blocks:
+            head = b.split("\n")[0]
+            if "\n" in b or (head.startswith("Known items not listed") and len(known)):
+                keep.append(b)
+        return "\n".join("  " + l for l in "\n".join(keep).split("\n")) + "\n" if keep else "  nothing to report\n"
     return "\n".join(out) + "\n"
+
+
+# The work of the supervisor, by task. Each status-rule category belongs to one sub-task.
+TASKS = (
+    ("VACUUM", (("Valves", ("Valve",)),
+                ("Instrument statuses", ("TurboBox", "TurboBoxTemp", "TurboPower", "TurboTemp", "Ionic", "Golden",
+                                         "Heating (SICEM)", "Compressor", "Compress Air", "RGA")),
+                ("Communication statuses", ("Instrument com", "Rack")))),
+    ("CLEAN ROOMS", (("Differential-pressure statuses", ("Clean-room delta P",)),)),
+    ("O2 SENSORS", (("Alarm channels", ("O2 Sensor",)),)),
+    ("NITROGEN TANKS", ()),
+    ("POWER SUPPLIES (UPS)", (("UPS statuses", ("UPS",)),)),
+)
+
+
+def _bar(title):
+    return "\n" + "=" * 78 + "\n" + title + "\n" + "=" * 78 + "\n"
+
+
+def task_report(events, sections, now, days=7, known_days=21, full=False, first_poll=None):
+    """The whole report, by task. sections: {task: [(sub-task title, text)]} from the other watches."""
+    t0 = now - days * 86400
+    out = ["SuAI %s report: %s to %s UTC\n" % ("monthly" if full else "weekly", _when(t0), _when(now))]
+    if first_poll and first_poll > t0:
+        out.append("Note: the status watch only started on %s; earlier changes are not covered.\n" % _when(first_poll))
+    placed = set()
+    for k, (task, subs) in enumerate(TASKS, 1):
+        out.append(_bar("TASK %d: %s" % (k, task)))
+        for title, text in sections.get(task, []):
+            if text:
+                out.append("\n--- %s ---\n%s" % (title, text))
+        for title, cats in subs:
+            placed.update(cats)
+            evs = [e for e in events if e["category"] in cats]
+            out.append("\n--- %s ---\n%s" % (title, build_report(evs, now, days, known_days, full, first_poll, part=True)))
+    rest = [e for e in events if e["category"] not in placed]
+    if rest:
+        out.append(_bar("OTHER STATUSES") + build_report(rest, now, days, known_days, full, first_poll, part=True))
+    return "".join(out)
 
 
 def report(args):
     tracker = Tracker(pathlib.Path(args.data) / "status.sqlite")
     now = tracker.last_poll or time.time()
     days = args.days or (30 if args.monthly else 7)
-    text = build_report(tracker.events(), now, days=days, known_days=args.known_days, full=args.monthly,
-                        first_poll=tracker.first_poll)
-    from . import leakwatch
-    from . import cleanwatch, pressurewatch, ups
-    for section in (leakwatch.report_section(args.data, now, days),
-                    pressurewatch.report_section(args.data, now, days, args.monthly),
-                    cleanwatch.report_section(args.data, now, days, args.monthly),
-                    ups.report_section(args.data, args.channels, now, days, args.monthly)):
-        if section:
-            text += "\n" + section
+    from . import cleanwatch, leakwatch, o2watch, pressurewatch, tanks, ups
+    sections = {
+        "VACUUM": [("Leaks", leakwatch.report_section(args.data, now, days)),
+                   ("Pressures around the separation valves", pressurewatch.report_section(args.data, now, days, args.monthly))],
+        "CLEAN ROOMS": [("Central Building: doors, overpressure, hall pressure", cleanwatch.report_section(args.data, now, days, args.monthly)),
+                        ("Particle counters, by building", cleanwatch.buildings_section(args.data, now, days))],
+        "O2 SENSORS": [("Sensors", o2watch.report_section(args.data, now, days))],
+        "NITROGEN TANKS": [("Tanks", tanks.report_section(args.data, now, days))],
+        "POWER SUPPLIES (UPS)": [("Measurements", ups.report_section(args.data, args.channels, now, days, args.monthly))],
+    }
+    text = task_report(tracker.events(), sections, now, days=days, known_days=args.known_days, full=args.monthly,
+                       first_poll=tracker.first_poll)
     if args.mail:
         from . import mailer
-        subject = "[SuAI] Vacuum status, %s report, %s" % ("monthly" if args.monthly else "weekly", time.strftime("%d %b %Y", time.gmtime(now)))
+        subject = "[SuAI] %s report, %s" % ("Monthly" if args.monthly else "Weekly", time.strftime("%d %b %Y", time.gmtime(now)))
         refused = mailer.send(mailer.load(args.mail), subject, text)
         print("mail accepted by the server" if not refused else "refused: %r" % (refused,))
     else:

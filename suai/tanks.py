@@ -1,0 +1,212 @@
+"""Liquid-nitrogen tanks of the Central, North End and West End buildings: level, refills, consumption.
+
+One value per tank and per hour is kept (median level and pressure of the valid readings), from the archive
+for the past and from the buffer every day. The report gives the level, the refills seen, the consumption
+between refills and how long the tank lasts at that rate.
+
+Run:  python3 -m suai.tanks seed --archive FOLDER --data /var/lib/suai
+      python3 -m suai.tanks daily --data /var/lib/suai [--mail FILE]
+      python3 -m suai.tanks status --data /var/lib/suai
+"""
+import argparse
+import pathlib
+import sqlite3
+import time
+
+import numpy as np
+
+from .store import Store
+
+TANKS = (("CB3", "Central Building"), ("NE1", "North End building"), ("WE1", "West End building"))
+REFILL = 0.15       # rise of the level within 3 hours that counts as a refill, as a fraction of the highest level seen
+                    # (the Central Building level wanders by 1 to 2 units in a day without any filling)
+DAYS_LEFT = 4.0     # warning when the tank would be empty sooner than this at the present consumption
+LOW = 0.15          # warning when the level is below this fraction of the highest level seen
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS hourly(tank TEXT, hour INTEGER, level REAL, bar REAL, PRIMARY KEY(tank, hour));
+CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT);
+"""
+
+
+def channels():
+    return [c for code, _ in TANKS for c in ("VAC_%s_LN2_LEVEL" % code, "VAC_%s_LN2_BAR" % code)]
+
+
+def hourly(t, level, bar):
+    """[(hour, median level, median pressure)] of the valid minutes. Not valid: level and pressure both zero
+    (station off or restarting) and a level below -1 (the reading the sensor gives when it is out)."""
+    t = np.asarray(t, float)
+    with np.errstate(invalid="ignore"):
+        ok = np.isfinite(level) & (level > -1) & ~((level == 0) & ~(bar > 0))
+    hour = (t // 3600).astype(int)
+    out = []
+    for h in np.unique(hour[ok]):
+        k = ok & (hour == h)
+        if k.sum() >= 20:
+            out.append((int(h), float(np.median(level[k])), float(np.nanmedian(bar[k])) if np.isfinite(bar[k]).any() else None))
+    return out
+
+
+def open_db(data):
+    con = sqlite3.connect(str(pathlib.Path(data) / "tanks.sqlite"), timeout=30)
+    con.executescript(SCHEMA)
+    return con
+
+
+def save(con, tank, rows):
+    con.executemany("INSERT OR REPLACE INTO hourly VALUES (?,?,?,?)", [(tank,) + r for r in rows])
+    con.commit()
+    return len(rows)
+
+
+def refills(hours, level, size):
+    """[(hour, level before, level after)]: rises of `size` or more within 3 hours; one per filling."""
+    out, k = [], 0
+    while k < len(hours) - 1:
+        j = k + 1
+        while j < len(hours) and hours[j] - hours[k] <= 3:
+            j += 1
+        top = k + 1 + int(np.argmax(level[k + 1:j])) if j > k + 1 else k
+        if top > k and level[top] - level[k] >= size:
+            while top + 1 < len(hours) and hours[top + 1] - hours[top] <= 2 and level[top + 1] > level[top]:
+                top += 1                                        # follow the filling to its end
+            k = k + int(np.argmin(level[k:top + 1]))               # the filling starts at the lowest point
+            out.append((int(hours[k]), float(level[k]), float(level[top])))
+            k = top
+        else:
+            k += 1
+    return out
+
+
+def consumption(hours, level, fills):
+    """Level lost per day between refills (median of the pairwise slopes of each stretch, weighted by its length)."""
+    edges = [hours[0] - 1] + [f[0] for f in fills] + [hours[-1] + 1]
+    rates, weights = [], []
+    spans = [((hours > a + 4) & (hours < b)) for a, b in zip(edges[:-1], edges[1:])]   # 4 hours to settle after a filling
+    long = [k for k in spans if k.sum() >= 48]                  # stretches of two days or more are trusted; short ones only if alone
+    for k in (long or spans):
+        if k.sum() >= 12:
+            h, y = hours[k].astype(float), level[k]
+            i, j = np.triu_indices(len(h), 1)
+            far = h[j] - h[i] >= (24 if h[-1] - h[0] >= 48 else 6)   # a day apart when possible: the level wanders within a day
+            if far.any():
+                rates.append(-np.median((y[j] - y[i])[far] / (h[j] - h[i])[far]) * 24)
+                weights.append(k.sum())
+    return float(np.average(rates, weights=weights)) if rates else None
+
+
+def measure(con, tank, t0, t1):
+    rows = con.execute("SELECT hour, level, bar FROM hourly WHERE tank=? AND hour>=? AND hour<? ORDER BY hour", (tank, int(t0 // 3600), int(t1 // 3600))).fetchall()
+    if len(rows) < 6:
+        return None
+    hours, level = np.array([r[0] for r in rows]), np.array([r[1] for r in rows])
+    bars = np.array([np.nan if r[2] is None else r[2] for r in rows])
+    top = con.execute("SELECT max(level) FROM hourly WHERE tank=?", (tank,)).fetchone()[0]
+    fills = refills(hours, level, REFILL * top)
+    low = int(np.argmin(level))
+    return {"level": float(level[-1]), "last": int(hours[-1]) * 3600.0, "lowest": float(level[low]), "lowest_at": int(hours[low]) * 3600.0,
+            "bar": float(bars[-1]) if np.isfinite(bars[-1]) else None, "bar_min": float(np.nanmin(bars)) if np.isfinite(bars).any() else None,
+            "bar_max": float(np.nanmax(bars)) if np.isfinite(bars).any() else None,
+            "fills": fills, "rate": consumption(hours, level, fills), "top": top, "hours": len(rows),
+            "missing": int((t1 - t0) // 3600) - len(rows)}
+
+
+def warnings(m):
+    out = []
+    if m["rate"] and m["rate"] > 0 and m["level"] / m["rate"] < DAYS_LEFT:
+        out.append("EMPTY IN %.1f DAYS at the present consumption" % (m["level"] / m["rate"]))
+    if m["top"] and m["level"] < LOW * m["top"]:
+        out.append("LEVEL LOW: %.1f, the highest seen is %.1f" % (m["level"], m["top"]))
+    return out
+
+
+def section(con, now, days):
+    stamp = lambda x: time.strftime("%d %b", time.gmtime(x)).lstrip("0")
+    out = ["LIQUID-NITROGEN TANKS  (level in the unit of the level channel; a refill is a rise of %d %% of the highest level seen, or more)" % (100 * REFILL)]
+    for code, title in TANKS:
+        m = measure(con, code, now - days * 86400, now)
+        if m is None:
+            out.append("%s: no data" % title)
+            continue
+        before = measure(con, code, now - 2 * days * 86400, now - days * 86400)
+        line = "%s: level %.1f" % (title, m["level"])
+        if now - m["last"] > 6 * 3600:
+            line += " (last valid reading %s UTC)" % time.strftime("%d %b %H:%M", time.gmtime(m["last"]))
+        line += ", lowest %.1f on %s" % (m["lowest"], stamp(m["lowest_at"]))
+        if m["bar"] is not None:
+            line += "; pressure %.2f bar (%.2f to %.2f)" % (m["bar"], m["bar_min"], m["bar_max"])
+        out.append(line)
+        out.append("  refills: %s" % (", ".join("%s %.1f -> %.1f" % (stamp(h * 3600), a, b) for h, a, b in m["fills"]) or "none seen"))
+        if m["rate"] is not None:
+            text = "  consumption: %.2f per day" % m["rate"]
+            if before and before["rate"]:
+                change = m["rate"] / before["rate"] - 1
+                text += " (%.2f in the period before%s)" % (before["rate"], ", %+.0f %%" % (100 * change) if abs(change) >= 0.25 else "")
+            if m["rate"] > 0:
+                text += "; lasts %.0f days at this rate" % (m["level"] / m["rate"])
+            out.append(text)
+        for w in warnings(m):
+            out.append("  " + w)
+        if m["missing"] > 0.1 * days * 24:
+            out.append("  no valid reading for %d h of the period" % m["missing"])
+    return "\n".join(out) + "\n"
+
+
+def report_section(data, now, days):
+    if not (pathlib.Path(data) / "tanks.sqlite").exists():
+        return ""
+    return section(open_db(data), now, days)
+
+
+def seed(args):
+    from . import leakwatch
+    t, names, mean, lo, hi = leakwatch.load_archives(args.archive)
+    con = open_db(args.data)
+    for code, title in TANKS:
+        lc, bc = "VAC_%s_LN2_LEVEL" % code, "VAC_%s_LN2_BAR" % code
+        if lc in names:
+            n = save(con, code, hourly(t, mean[:, names.index(lc)], mean[:, names.index(bc)] if bc in names else np.full(len(t), np.nan)))
+            print("%s: %d hourly values" % (title, n))
+
+
+def daily(args):
+    now = time.time()
+    con, names = open_db(args.data), channels()
+    m = Store(args.data).read_minutes(names, now - args.days * 86400, now)
+    for code, title in TANKS:
+        if len(m["t"]):
+            save(con, code, hourly(m["t"], m["mean"][:, names.index("VAC_%s_LN2_LEVEL" % code)], m["mean"][:, names.index("VAC_%s_LN2_BAR" % code)]))
+    print(section(con, now, 7), end="")
+    for code, title in TANKS:                                   # a mail when a warning appears, and when it is gone
+        x = measure(con, code, now - 7 * 86400, now)
+        state = "; ".join(warnings(x)) if x else ""
+        was = con.execute("SELECT value FROM state WHERE key=?", (code,)).fetchone()
+        if was is None or bool(was[0]) != bool(state):
+            con.execute("INSERT OR REPLACE INTO state VALUES (?,?)", (code, state))
+            con.commit()
+            if args.mail and (state or was is not None):
+                from . import mailer
+                subject = "[SuAI] Nitrogen tank %s: %s" % (title, state or "back to normal")
+                refused = mailer.send(mailer.load(args.mail), subject, section(con, now, 7))
+                print("mail accepted by the server" if not refused else "refused: %r" % (refused,))
+
+
+def status(args):
+    print(report_section(args.data, time.time(), args.days), end="")
+
+
+def main():
+    p = argparse.ArgumentParser(prog="suai.tanks")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("seed"); s.add_argument("--archive", required=True, nargs="+"); s.set_defaults(func=seed)
+    d = sub.add_parser("daily"); d.add_argument("--days", type=int, default=3); d.add_argument("--mail"); d.set_defaults(func=daily)
+    q = sub.add_parser("status"); q.add_argument("--days", type=int, default=7); q.set_defaults(func=status)
+    for x in (s, d, q):
+        x.add_argument("--data", default="/var/lib/suai")
+    a = p.parse_args()
+    a.func(a)
+
+
+if __name__ == "__main__":
+    main()
