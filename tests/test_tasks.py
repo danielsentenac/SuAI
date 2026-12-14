@@ -53,3 +53,19 @@ def test_report_is_organised_by_task():
     valves = text.split("--- Valves ---")[1].split("---")[0]
     assert "V1" in valves and "C1" not in valves and "CAME AND WENT" not in valves
     assert "nothing to report" in text.split("--- Instrument statuses ---")[1].split("---")[0]
+
+
+def test_tank_evolution_shows_a_rising_use(tmp_path):
+    hours = np.arange(24 * 365 * 3)
+    level, v = np.empty(len(hours)), 20.0
+    for k, h in enumerate(hours):                                  # use grows from 0.5 to 0.8 m3 a day; filled when at 15
+        v -= (0.5 + 0.1 * h / (24 * 365.0)) / 24.0
+        if v < 15:
+            v = 20.0
+        level[k] = v
+    con = tanks.open_db(tmp_path)
+    tanks.save(con, "CB3", [(int(h), float(x), 1.3) for h, x in zip(hours, level)])
+    rows, trend = tanks.evolution(con, "CB3", hours[-1] * 3600.0)
+    assert len(rows) >= 11 and 0.08 < trend["slope"] < 0.12 and trend["last"] > trend["first"] + 0.15
+    assert abs(rows[5]["delivered"] - rows[5]["used"]) < 0.12 and trend["refills_last"] > trend["refills_first"]
+    assert "over" in tanks.evolution_lines(con, "CB3", hours[-1] * 3600.0)[-1]

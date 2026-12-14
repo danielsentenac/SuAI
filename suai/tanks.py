@@ -112,6 +112,63 @@ def measure(con, tank, t0, t1):
             "missing": int((t1 - t0) // 3600) - len(rows)}
 
 
+def evolution(con, tank, now, years=6):
+    """Per quarter since the start of the history: refills, m3 delivered per day (sum of the rises) and m3 used per day
+    (fall of the level between refills). Then the trend of the use over the years: a tank whose insulation ages
+    boils off more, so its use rises while the demand does not. Returns (rows, trend) or None when under a year."""
+    rows = con.execute("SELECT hour, level FROM hourly WHERE tank=? AND hour>=? ORDER BY hour", (tank, int((now - years * 366 * 86400) // 3600))).fetchall()
+    if len(rows) < 24 * 200 or rows[-1][0] - rows[0][0] < 24 * 365:
+        return None
+    hours, level = np.array([r[0] for r in rows]), np.array([r[1] for r in rows])
+    top = float(np.percentile(level, 99.5))
+    fills = refills(hours, level, REFILL * top)
+    quarter = lambda h: (time.gmtime(h * 3600).tm_year, (time.gmtime(h * 3600).tm_mon - 1) // 3 + 1)
+    q = np.array([quarter(h)[0] * 4 + quarter(h)[1] - 1 for h in hours[::24]]).repeat(24)[:len(hours)]
+    out = []
+    for k in np.unique(q):
+        sel = q == k
+        if sel.sum() < 24 * 45:                                  # half a quarter of valid hours at least
+            continue
+        mine = [f for f in fills if hours[sel][0] <= f[0] <= hours[sel][-1]]
+        days = sel.sum() / 24.0
+        out.append({"year": int(k // 4), "q": int(k % 4) + 1, "refills": len(mine), "per_refill": float(np.mean([f[2] - f[1] for f in mine])) if mine else 0.0,
+                    "before": float(np.mean([f[1] for f in mine])) if mine else None,
+                    "delivered": sum(f[2] - f[1] for f in mine) / days, "used": consumption(hours[sel], level[sel], mine), "days": days})
+    good = [(r["year"] + (r["q"] - 0.5) / 4.0, r["used"]) for r in out if r["used"]]
+    trend = None
+    if len(good) >= 4:
+        x, y = np.array([g[0] for g in good]), np.array([g[1] for g in good])
+        i, j = np.triu_indices(len(x), 1)
+        slope = float(np.median((y[j] - y[i]) / (x[j] - x[i])))
+        first, last = float(np.median(y[:4])), float(np.median(y[-4:]))
+        trend = {"slope": slope, "relative": slope / float(np.median(y)), "first": first, "last": last, "span": float(x[-1] - x[0]),
+                 "delivered_first": float(np.median([r["delivered"] for r in out[:4]])), "delivered_last": float(np.median([r["delivered"] for r in out[-4:]])),
+                 "per_refill_first": float(np.median([r["per_refill"] for r in out[:4] if r["refills"]] or [0])),
+                 "per_refill_last": float(np.median([r["per_refill"] for r in out[-4:] if r["refills"]] or [0])),
+                 "refills_first": float(np.mean([r["refills"] * 91.3 / r["days"] for r in out[:4]])), "refills_last": float(np.mean([r["refills"] * 91.3 / r["days"] for r in out[-4:]]))}
+    return out, trend
+
+
+def evolution_lines(con, tank, now):
+    ev = evolution(con, tank, now)
+    if not ev:
+        return []
+    rows, t = ev
+    out = ["  evolution by year (refills, m3 delivered a day, m3 used a day):"]
+    for year in sorted({r["year"] for r in rows}):
+        mine = [r for r in rows if r["year"] == year]
+        days = sum(r["days"] for r in mine)
+        used = [r["used"] for r in mine if r["used"]]
+        out.append("    %d: %3d refills, %.1f m3 each, %.2f delivered, %s used%s" % (
+            year, sum(r["refills"] for r in mine), np.mean([r["per_refill"] for r in mine if r["refills"]] or [0]),
+            sum(r["delivered"] * r["days"] for r in mine) / days, "%.2f" % np.mean(used) if used else "?", "" if days > 300 else "   (%d days of data)" % days))
+    if t:
+        out.append("  over %.1f years: use %.2f -> %.2f m3 a day (%+.0f %% per year); delivered %.2f -> %.2f m3 a day; refills %.1f -> %.1f per quarter, %.1f -> %.1f m3 each" % (
+            t["span"], t["first"], t["last"], 100 * t["relative"], t["delivered_first"], t["delivered_last"], t["refills_first"], t["refills_last"],
+            t["per_refill_first"], t["per_refill_last"]))
+    return out
+
+
 def warnings(m):
     out = []
     if m["rate"] and m["rate"] > 0 and m["level"] / m["rate"] < DAYS_LEFT:
@@ -148,6 +205,7 @@ def section(con, now, days):
             out.append(text)
         for w in warnings(m):
             out.append("  " + w)
+        out += evolution_lines(con, code, now)
         if m["missing"] > 0.1 * days * 24:
             out.append("  no valid reading for %d h of the period" % m["missing"])
     return "\n".join(out) + "\n"
