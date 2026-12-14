@@ -19,7 +19,7 @@ import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from suai import leakwatch, o2watch, pressurewatch, site, tanks  # noqa: E402
+from suai import leakwatch, o2watch, pressurewatch, site, siteevents, tanks  # noqa: E402
 from suai.store import Store  # noqa: E402
 
 esc = html.escape
@@ -52,6 +52,7 @@ ul.anomalies { list-style:none; margin:0; padding:0; display:flex; flex-directio
 ul.anomalies li { display:grid; grid-template-columns:68px 1fr; gap:12px; align-items:baseline; font-size:14px; }
 h3 { font:600 15px/1.2 var(--display); margin:18px 0 8px; padding-top:12px; border-top:1px solid var(--line); } h2 + h3 { border-top:0; padding-top:0; margin-top:6px; }
 .count { font:500 12px var(--mono); color:var(--muted); margin-left:6px; }
+.major { border-color:var(--crit); border-width:2px; } .major p { max-width:none; margin-bottom:6px; }
 .sev { font:600 11.5px var(--body); text-transform:uppercase; letter-spacing:.04em; text-align:center; padding:2px 0; border-radius:3px; border:1.5px solid; }
 .sev.crit { color:var(--crit); } .sev.warn { color:var(--warn); } .sev.note { color:var(--note); }
 a { color:inherit; text-decoration-thickness:1px; text-underline-offset:2px; }
@@ -64,6 +65,17 @@ def page(title, lead, body):
     return ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<title>%s</title><style>%s</style></head><body><main>\n<header><h1>%s</h1><p class=\"lead\">%s</p></header>\n%s\n</main></body></html>\n"
             % (esc(title), CSS, esc(title), lead, body))
+
+
+def major_card(data, t0, now):
+    """Banner for a general outage and the like, read from the logbook; '' when there is none."""
+    if not (pathlib.Path(data) / "siteevents.sqlite").exists():
+        return ""
+    found = siteevents.lines(siteevents.active(siteevents.open_db(data), t0, now))
+    if not found:
+        return ""
+    return '<section class="card major"><h2>Major site event</h2>%s<p class="small">Read from the logbook. The anomalies of those days are to be read in this light.</p></section>' % (
+        "".join("<p>%s</p>" % site.linked(esc(x)) for x in found))
 
 
 def anomalies_card(items, period, topics):
@@ -495,7 +507,7 @@ def vacuum(args):
     period = "%s to %s" % (day(t0), time.strftime("%d %b %Y", time.gmtime(now)).lstrip("0"))
     note = ("Schematic, not to scale. Each volume shows its hot-cathode reading when there is one measuring, otherwise the lowest cold-cathode reading, and one icon per kind of instrument; "
             "an icon turns red when one of its statuses is not normal. Hover an icon or a valve for the detail. Only the valves that separate two volumes are drawn.")
-    body = '<figure><h2>Central Building</h2>%s<figcaption>%s The link and cryolink instruments are placed beside the passage they belong to; that placement is assumed from their names.</figcaption></figure>' % (
+    body = major_card(args.data, t0, now) + '<figure><h2>Central Building</h2>%s<figcaption>%s The link and cryolink instruments are placed beside the passage they belong to; that placement is assumed from their names.</figcaption></figure>' % (
         svg(1060, 630, "Vacuum volumes, separation valves and instruments of the Central Building", cb), note)
     body += '<div class="pair"><figure><h2>North End building</h2>%s</figure><figure><h2>West End building</h2>%s</figure></div>' % (
         svg(480, 450, "Vacuum volumes, separation valves and instruments of the North End building", ne),
@@ -669,7 +681,7 @@ def safety(args):
     period = "%s to %s" % (day(t0), time.strftime("%d %b %Y", time.gmtime(now)).lstrip("0"))
     seen = {}
     items = [seen.setdefault(i[2], i) for i in items if i[2] not in seen]
-    body = "".join(figures) + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend + anomalies_card(items, period, (SYST, SENS, AGE, TANK))
+    body = major_card(args.data, t0, now) + "".join(figures) + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend + anomalies_card(items, period, (SYST, SENS, AGE, TANK))
     lead = ("State on %s UTC; anomalies of the period %s. Zones as on the safety synoptic; the sensors named tower left and right are placed in the "
             "tower and cryotrap zone, which is assumed. Hover a sensor for the detail." % (stamp(now), period))
     return page("O2 sensors and nitrogen tanks: Central, North End and West End buildings", lead, body)

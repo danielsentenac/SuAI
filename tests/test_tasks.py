@@ -76,3 +76,28 @@ def test_logbook_entries_get_their_address():
     base = site.get("SUAI_LOGBOOK_URL").rstrip("/")
     assert site.cited("door at 10:55, logbook #70300 and #70336; again #70300") == ["LOGBOOK ENTRIES CITED", "  #70300  %s/report/70300" % base, "  #70336  %s/report/70336" % base]
     assert site.cited("valve #12 moved") == [] and '<a href="%s/report/70300"' % base in site.linked("see #70300")
+
+
+def test_general_power_outage_is_recognised_from_the_logbook(tmp_path):
+    import calendar
+    from suai import siteevents
+    t = lambda d, h=12: calendar.timegm((2026, 11, d, h, 0, 0))
+    e = lambda i, d, section, title, body: dict(id=i, t=t(d), section=section, title=title, body=body)
+    log = [e(1, 13, "Detector Operation > Operations Report", "Operator Report", "ITF unavailable due to the uncontrolled shutdown of Wednesday, Nov 11, 2026. Deviator replaced on Thursday, Nov. 12."),
+           e(2, 13, "Electronics and Software > Shutdown/restart", "PDUs", "done to prevent damage while recovering from the power outage"),
+           e(3, 16, "Environmental Monitoring > Environmental Monitoring", "EMS recovery", "off since the power outage on November 11. As in the previous power outage on February 28, 2026."),
+           e(4, 17, "Infrastructures > Electrical installation", "Lack of electrical power supply on the Technical Building", "On November 11 the network failed."),
+           e(5, 9, "AdV-TCS > CO2", "laser power", "we reduced the power of the CH"),
+           e(6, 14, "IT infrastructure > Computing", "one machine", "a power cut of rack 3 this morning")]
+    found = siteevents.detect(log)
+    assert len(found) == 1 and found[0]["kind"] == "GENERAL POWER OUTAGE" and found[0]["day"] == t(11) // 86400
+    assert found[0]["operator"] == 1 and set(found[0]["entries"]) == {1, 2, 3, 4, 6}
+    assert siteevents.detect(log[4:]) == []                         # one entry from one section is not a site event
+    con = siteevents.open_db(tmp_path)
+    for x in log:
+        con.execute("INSERT INTO logbook VALUES (?,?,?,?,?)", (x["id"], x["t"], x["section"], x["title"], x["body"]))
+    siteevents.refresh(con, t(18), fetch=False)
+    assert "GENERAL POWER OUTAGE on Wed 11 Nov 2026" in siteevents.report_section(tmp_path, t(9), t(16))
+    late = siteevents.report_section(tmp_path, t(14), t(21))
+    assert "before this period" in late and "Operator report #1" in late
+    assert siteevents.report_section(tmp_path, calendar.timegm((2026, 12, 7, 0, 0, 0)), calendar.timegm((2026, 12, 14, 0, 0, 0))) == ""

@@ -8,6 +8,7 @@ Type=oneshot
 User=@USER@
 Group=@USER@
 WorkingDirectory=@DIR@
+ExecStart=/usr/bin/python3 -m suai.siteevents daily --data /var/lib/suai
 ExecStart=/usr/bin/python3 -m suai.leakwatch daily --data /var/lib/suai --interventions @DIR@/config/interventions.csv --mail @MAIL_CONF@
 ExecStart=/usr/bin/python3 -m suai.cleanwatch daily --data /var/lib/suai --config @DIR@/config/cleanrooms.csv --mail @MAIL_CONF@
 ExecStart=/usr/bin/python3 -m suai.o2watch daily --data /var/lib/suai --config @DIR@/config/o2_sensors.csv

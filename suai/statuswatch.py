@@ -271,6 +271,12 @@ def report(args):
     }
     text = task_report(tracker.events(), sections, now, days=days, known_days=args.known_days, full=args.monthly,
                        first_poll=tracker.first_poll)
+    from . import siteevents
+    major = siteevents.report_section(args.data, now - days * 86400, now)
+    if major:                                                   # a general outage and the like: first thing in the report
+        head, rest = text.split("\n", 1)
+        text = head + "\n\n" + major + rest
+
     from . import site
     refs = site.cited(text)
     if refs:

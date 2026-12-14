@@ -14,7 +14,15 @@ def load(path):
 
 
 def send(cfg, subject, body):
-    from . import site
+    import time
+    from . import site, siteevents
+    if "MAJOR SITE EVENT" not in body:                            # an alert sent in the days of a general outage says so
+        try:
+            major = siteevents.report_section(cfg.get("data", "/var/lib/suai"), time.time() - 7 * 86400, time.time())
+        except Exception:
+            major = ""
+        if major:
+            body = major + "\n" + body
     refs = site.cited(body)
     if refs and "LOGBOOK ENTRIES CITED" not in body:              # every mail gives the address of the entries it names
         body = body.rstrip("\n") + "\n\n" + "\n".join(refs) + "\n"
