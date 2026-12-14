@@ -265,6 +265,85 @@ def cross_check(events, rooms, items):
             for room, it in named if not it.get("entry")]
 
 
+# ---------------------------------------------------------------- instrument status of the fixed counters
+# The status is trusted from this time on: the acquisition sequence was updated on 14 Dec 2026 so that it reads
+# 0 when the counter works and an error code when it does not. Before, it stayed latched on the last error.
+STATUS_FROM = calendar.timegm((2026, 12, 14, 14, 30, 0))
+INSTR_BITS = ((1, "Laser error"), (2, "PhotoAmp error"), (4, "Flow error"), (8, "Invalid configuration"),
+              (16, "Invalid calibration"), (32, "Invalid FPGA"), (64, "FPGA error"))
+
+
+def instr_text(v):
+    return ", ".join(text for bit, text in INSTR_BITS if int(v) & bit) or "OK"
+
+
+def load_counters(path="config/particle_counters.csv"):
+    if not pathlib.Path(path).exists():
+        return []
+    return list(csv.DictReader((l for l in open(path) if not l.startswith("#")), delimiter=";"))
+
+
+def counter_states(store, counters, t0, t1):
+    """Instrument status of each fixed counter between t0 and t1 (not before STATUS_FROM), from the minute data.
+    A minute counts when the status did not move within it: codes 1 to 127 are errors (bits, see INSTR_BITS),
+    255 or a communication fault is "not connected"; other values are the station restarting and are left out.
+    Returns dicts name, location, state (now: "OK", the error text, "not connected" or "no data"), since (start of
+    the present state), errors [(start, end, text)], minutes (valid ones)."""
+    t0 = max(t0, STATUS_FROM)
+    out = []
+    for c in counters:
+        base = "VAC_PCOUNTER%s_PC%s_" % (c["station"], c["counter"])
+        d = {"name": "%s PC%s" % (c["station"], c["counter"]), "location": c["location"], "state": "no data", "since": None, "errors": [], "minutes": 0}
+        out.append(d)
+        if t1 <= t0:
+            continue
+        m = store.read_minutes([base + "INSTRST", base + "COMST"], t0, t1)
+        t = np.asarray(m["t"], float)
+        if not len(t):
+            continue
+        lo, hi, com = m["min"][:, 0], m["max"][:, 0], m["max"][:, 1]
+        text = np.full(len(t), None, object)
+        with np.errstate(invalid="ignore"):
+            steady = np.isfinite(lo) & (lo == hi)
+            away = steady & ((lo == 255) | ((com == 1) & (m["min"][:, 1] == 1)))
+            valid = steady & (lo >= 0) & (lo <= 127) & ~away
+        for k in np.flatnonzero(valid):
+            text[k] = instr_text(lo[k])
+        text[away] = "not connected"
+        keep = np.flatnonzero(valid | away)
+        if not len(keep):
+            continue
+        d["minutes"] = len(keep)
+        tk, xk = t[keep], text[keep]
+        cut = np.r_[0, np.flatnonzero(xk[1:] != xk[:-1]) + 1, len(xk)]
+        for a, b in zip(cut[:-1], cut[1:]):
+            if xk[a] not in ("OK", "not connected") and b - a >= 3:           # an error held 3 minutes or more
+                d["errors"].append((float(tk[a]), float(tk[b - 1] + 60), xk[a]))
+        d["state"], d["since"] = xk[-1], float(tk[cut[-2]])
+    return out
+
+
+def counters_section(store, counters, t0, t1):
+    """Report lines: the counters that are not OK now, and the errors of the period."""
+    states = counter_states(store, counters, t0, t1)
+    if not states or t1 <= STATUS_FROM:
+        return ""
+    out = ["PARTICLE COUNTERS, instrument status"]
+    bad = [d for d in states if d["state"] not in ("OK", "no data", "not connected")]
+    for d in bad:
+        out.append("  %-10s %-18s %s since %s UTC" % (d["name"], d["location"], d["state"].upper(), when(d["since"])))
+    for d in states:
+        if d["state"] in ("no data", "not connected"):
+            out.append("  %-10s %-18s %s" % (d["name"], d["location"], d["state"]))
+    for d in states:
+        past = [e for e in d["errors"] if not (d in bad and e[1] >= t1 - 180)]
+        for a, b, text in past[:5]:
+            out.append("  %-10s %-18s %s for %d min from %s UTC" % (d["name"], d["location"], text, (b - a) / 60, when(a)))
+    ok = sum(d["state"] == "OK" for d in states)
+    out.append("  %d of %d counters OK now" % (ok, len(states)))
+    return "\n".join(out) + "\n"
+
+
 # ---------------------------------------------------------------- mobile counters
 MOBILE_MIN = 60                      # minutes connected in a period from which a mobile counter counts as used
 MOBILE_WORDS = re.compile(r"mobile (particle[ -]?)?counter|portable (particle[ -]?)?counter|particle[ -]?counter|\bMOB ?[123]\b|PCOUNTER ?MOB|\bmobile PC\b", re.I)
@@ -574,7 +653,8 @@ def report_section(data, now, days, full, config="config/cleanrooms.csv"):
     rooms, events = load_rooms(config), stored(con, now - days * 86400)
     slots = cross_check(events, rooms, logbook_items(con, now - days * 86400, now))
     levels = con.execute("SELECT day, room, median FROM levels WHERE day>=?", (int((now - (days + 1) * 86400) // 86400),)).fetchall()
-    return section(events, rooms, int(days), full, stored_hall(con, now - days * 86400), slots, levels)
+    text = section(events, rooms, int(days), full, stored_hall(con, now - days * 86400), slots, levels)
+    return text + counters_section(Store(data), load_counters(pathlib.Path(config).with_name("particle_counters.csv")), now - days * 86400, now)
 
 
 def open_db(path):
@@ -609,6 +689,25 @@ def daily(args):
     con.commit()
     levels = con.execute("SELECT day, room, median FROM levels WHERE day>=?", (int(t0 // 86400) - 1,)).fetchall()
     print(section(events, rooms, args.days, True, hall, slots, levels), end="")
+    # instrument status of the fixed particle counters: a mail when one goes into error, and when it is back
+    counters = load_counters(pathlib.Path(args.config).with_name("particle_counters.csv"))
+    store = Store(args.data)
+    print(counters_section(store, counters, t0, now), end="")
+    for d in counter_states(store, counters, now - 3 * 3600, now):
+        if d["state"] in ("no data", "not connected"):
+            continue
+        key = "pc:" + d["name"]
+        was = con.execute("SELECT value FROM state WHERE key=?", (key,)).fetchone()
+        if was is None or was[0] != d["state"]:
+            con.execute("INSERT OR REPLACE INTO state VALUES (?,?)", (key, d["state"]))
+            con.commit()
+            if args.mail and (d["state"] != "OK" or was is not None):
+                from . import mailer
+                subject = "[SuAI] Particle counter %s (%s): %s" % (d["name"], d["location"], d["state"].upper() if d["state"] != "OK" else "status OK again")
+                body = ("%s, %s: instrument status \"%s\" since %s UTC.\n" % (d["name"], d["location"], d["state"], when(d["since"]))
+                        + ("A flow error usually means the pumping path to the instrument is broken.\n" if "Flow" in d["state"] else ""))
+                refused = mailer.send(mailer.load(args.mail), subject, body)
+                print("mail accepted by the server" if not refused else "refused: %r" % (refused,))
     # a clean room that is no longer above the Main Hall pressure
     latest = {}
     for day, room, v in sorted(levels):
@@ -651,6 +750,7 @@ def show(args):
     con = open_db(pathlib.Path(args.data) / "cleanroom.sqlite")
     events, hall, slots, levels = run(Store(args.data), con, rooms, now - args.hours * 3600, now, not args.no_logbook, load_thresholds(pathlib.Path(args.config).with_name("cleanroom_thresholds.csv")))
     print(section(events, rooms, max(1, int(args.hours / 24)), True, hall, slots, levels), end="")
+    print(counters_section(Store(args.data), load_counters(pathlib.Path(args.config).with_name("particle_counters.csv")), now - args.hours * 3600, now), end="")
 
 
 def archive_to_store(store, folders):

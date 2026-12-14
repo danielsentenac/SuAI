@@ -151,3 +151,24 @@ def test_mobile_counters_used_or_not(tmp_path):
     items = [dict(id=7, start=1.8e9 + 60, end=None, text="mobile particle counter placed in the NI tower"),
              dict(id=8, start=1.8e9 + 120, end=None, text="Lock acquisition", body="nothing", entry=True)]
     assert [x.split()[0] for x in cw.mobile_mentions(items, 1.8e9, 1.8e9 + 3600)] == ["#7"]
+
+
+def test_counter_instrument_status(tmp_path):
+    t0 = cw.STATUS_FROM + 3600
+    names = ["VAC_PCOUNTER1500W_PC2_INSTRST", "VAC_PCOUNTER1500W_PC2_COMST", "VAC_PCOUNTERCB_PC1_INSTRST", "VAC_PCOUNTERCB_PC1_COMST"]
+    st = Store(tmp_path)
+    for k in range(120):
+        lo = np.array([4.0 if k >= 30 else 0.0, 0, 2744.0 if k == 50 else 0.0, 0])     # 2744: the station restarting, not a status
+        hi = lo.copy()
+        if k == 10:
+            hi[2] = 4.0                                                                   # moved within the minute: left out
+        st.add_minute(t0 + 60 * k, names, lo, lo, hi, np.ones(4))
+    st.close()
+    counters = [dict(station="1500W", counter="2", location="Fiber Lab"), dict(station="CB", counter="1", location="Laser Lab"),
+                dict(station="NE", counter="3", location="Tower clean room")]
+    got = cw.counter_states(Store(tmp_path), counters, t0, t0 + 7200)
+    assert [d["state"] for d in got] == ["Flow error", "OK", "no data"]
+    assert got[0]["since"] == t0 + 1800 and got[0]["errors"] == [(t0 + 1800, t0 + 7200, "Flow error")] and got[1]["errors"] == []
+    text = cw.counters_section(Store(tmp_path), counters, t0, t0 + 7200)
+    assert "1500W PC2" in text and "FLOW ERROR since" in text and "1 of 3 counters OK now" in text
+    assert cw.instr_text(6) == "PhotoAmp error, Flow error" and cw.counter_states(Store(tmp_path), counters, 0, cw.STATUS_FROM)[0]["state"] == "no data"

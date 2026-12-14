@@ -1,0 +1,18 @@
+# Fixed particle counters whose instrument status is watched: station (as in VAC_PCOUNTER<station>_PCn_...), counter, location.
+station;counter;location
+CB;1;Laser Lab
+CB;2;Base Room
+CB;3;Detection SAS
+CB;4;Main Hall
+CB;5;Detection Lab
+CB;6;Clean-room SAS
+CB;7;Payload Assembly
+CB;8;Mirror Lab
+1500W;1;Payload Lab
+1500W;2;Fiber Lab
+1500W;3;Clean-room SAS
+1500W;4;SQZ Lab
+NE;3;Tower clean room
+NE;4;Main Hall
+WE;3;Tower clean room
+WE;4;Main Hall
