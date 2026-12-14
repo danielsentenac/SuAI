@@ -211,6 +211,10 @@ li + li { margin-top: 4px; }
       <text x="1060" y="572" text-anchor="end">0.2</text><text x="1115" y="572" text-anchor="end">0.0</text>
       <text x="890" y="591" fill="var(--pc)" font-family="var(--mono)">PC8</text><text x="922" y="591">Mirror Lab</text>
       <text x="1060" y="591" text-anchor="end">2.3</text><text x="1115" y="591" text-anchor="end">1.0</text>
+      <text x="890" y="620" font-size="11" opacity=".75">mobile counters (tower or hood)</text><text x="1060" y="638" font-size="11" opacity=".75" text-anchor="end">0.3 µm</text><text x="1115" y="638" font-size="11" opacity=".75" text-anchor="end">0.5 µm</text>
+      <text x="890" y="658" fill="var(--pc)" font-family="var(--mono)">MOB1</text><text x="930" y="658" opacity=".75">not used</text><text x="1060" y="658" text-anchor="end">–</text><text x="1115" y="658" text-anchor="end">–</text>
+      <text x="890" y="677" fill="var(--pc)" font-family="var(--mono)">MOB2</text><text x="930" y="677" opacity=".75">not used</text><text x="1060" y="677" text-anchor="end">–</text><text x="1115" y="677" text-anchor="end">–</text>
+      <text x="890" y="696" fill="var(--pc)" font-family="var(--mono)">MOB3</text><text x="930" y="696" opacity=".75">not used</text><text x="1060" y="696" text-anchor="end">–</text><text x="1115" y="696" text-anchor="end">–</text>
       </g>
     </svg>
     </div>
@@ -224,11 +228,11 @@ li + li { margin-top: 4px; }
       <table>
         <thead><tr><th>Sensor</th><th>Main Hall against</th><th>Status</th><th></th></tr></thead>
         <tbody>
-          <tr><td><span class="tag dp">P1</span></td><td>outside the building</td><td><span class="sev good wide">OK</span></td><td class="small"></td></tr>
-          <tr><td><span class="tag dp">P2</span></td><td>Detection Lab</td><td><span class="sev good wide">OK</span></td><td class="small"></td></tr>
-          <tr><td><span class="tag dp">P3</span></td><td>Personnel SAS, clean-room entry</td><td><span class="sev good wide">OK</span></td><td class="small"></td></tr>
-          <tr><td><span class="tag dp">P4</span></td><td>Payload Assembly Lab</td><td><span class="sev good wide">OK</span></td><td class="small"></td></tr>
-          <tr><td><span class="tag dp">P5</span></td><td>Laser Lab (injection)</td><td><span class="sev good wide">OK</span></td><td class="small"></td></tr>
+          <tr><td><span class="tag dp">P1</span></td><td>outside the building</td><td><span class="sev note wide">no data</span></td><td class="small"></td></tr>
+          <tr><td><span class="tag dp">P2</span></td><td>Detection Lab</td><td><span class="sev note wide">no data</span></td><td class="small"></td></tr>
+          <tr><td><span class="tag dp">P3</span></td><td>Personnel SAS, clean-room entry</td><td><span class="sev note wide">no data</span></td><td class="small"></td></tr>
+          <tr><td><span class="tag dp">P4</span></td><td>Payload Assembly Lab</td><td><span class="sev note wide">no data</span></td><td class="small"></td></tr>
+          <tr><td><span class="tag dp">P5</span></td><td>Laser Lab (injection)</td><td><span class="sev note wide">no data</span></td><td class="small"></td></tr>
         </tbody>
       </table>
       </div>
@@ -240,14 +244,14 @@ li + li { margin-top: 4px; }
       <table>
         <thead><tr><th>Counter</th><th>Location</th><th>Status</th><th>Acquisition</th><th>Changes in the period</th></tr></thead>
         <tbody>
-          <tr><td><span class="tag pc">PC1</span></td><td>Laser Lab (injection)</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 680 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
-          <tr><td><span class="tag pc">PC2</span></td><td>Base Room, under the towers</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 679 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
-          <tr><td><span class="tag pc">PC3</span></td><td>Detection SAS</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 680 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
-          <tr><td><span class="tag pc">PC4</span></td><td>Main Hall</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 680 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
-          <tr><td><span class="tag pc">PC5</span></td><td>Detection Lab</td><td><span class="sev warn wide">not running</span><div class="small">air flow present 30 % of the period</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
-          <tr><td><span class="tag pc">PC6</span></td><td>SAS</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 679 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
-          <tr><td><span class="tag pc">PC7</span></td><td>Payload Assembly Lab</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 678 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
-          <tr><td><span class="tag pc">PC8</span></td><td>Mirror Lab</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 680 min, all counters together</div></td><td>sampling 300 s, holding 60 s</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC1</span></td><td>Laser Lab (injection)</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 680 min, all counters together</div></td><td>sampling no data, holding no data</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC2</span></td><td>Base Room, under the towers</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 679 min, all counters together</div></td><td>sampling no data, holding no data</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC3</span></td><td>Detection SAS</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 680 min, all counters together</div></td><td>sampling no data, holding no data</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC4</span></td><td>Main Hall</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 680 min, all counters together</div></td><td>sampling no data, holding no data</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC5</span></td><td>Detection Lab</td><td><span class="sev warn wide">not running</span><div class="small">air flow present 30 % of the period</div></td><td>sampling no data, holding no data</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC6</span></td><td>SAS</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 679 min, all counters together</div></td><td>sampling no data, holding no data</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC7</span></td><td>Payload Assembly Lab</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 678 min, all counters together</div></td><td>sampling no data, holding no data</td><td class="small">no change</td></tr>
+          <tr><td><span class="tag pc">PC8</span></td><td>Mirror Lab</td><td><span class="sev warn wide">running 93 %</span><div class="small">no air flow for 680 min, all counters together</div></td><td>sampling no data, holding no data</td><td class="small">no change</td></tr>
         </tbody>
       </table>
       </div>

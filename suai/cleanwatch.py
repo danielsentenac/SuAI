@@ -265,6 +265,55 @@ def cross_check(events, rooms, items):
             for room, it in named if not it.get("entry")]
 
 
+# ---------------------------------------------------------------- mobile counters
+MOBILE_MIN = 60                      # minutes connected in a period from which a mobile counter counts as used
+MOBILE_WORDS = re.compile(r"mobile (particle[ -]?)?counter|portable (particle[ -]?)?counter|particle[ -]?counter|\bMOB ?[123]\b|PCOUNTER ?MOB|\bmobile PC\b", re.I)
+
+
+def load_mobile(path="config/mobile_counters.csv"):
+    if not pathlib.Path(path).exists():
+        return []
+    return list(csv.DictReader((l for l in open(path) if not l.startswith("#")), delimiter=";"))
+
+
+def mobile_status(store, mobile, t0, t1):
+    """Per mobile counter: used (its station connected for at least MOBILE_MIN minutes, not counting the minutes
+    when every station shows connected at once, which is the acquisition restarting), the minutes connected, the
+    first and last time, and the mean 0.3 and 0.5 um counts while connected when those channels are known."""
+    if not mobile:
+        return []
+    m = store.read_minutes([x["rack"] for x in mobile], t0, t1)
+    t = np.asarray(m["t"], float)
+    on = (m["max"] == 0) & (m["min"] == 0) if len(t) else np.zeros((0, len(mobile)), bool)
+    if len(mobile) > 1 and len(t):
+        on &= ~on.all(axis=1)[:, None]
+    out = []
+    for k, x in enumerate(mobile):
+        sel = on[:, k] if len(t) else np.array([], bool)
+        d = {"name": x["name"], "minutes": int(sel.sum()), "used": bool(sel.sum() >= MOBILE_MIN), "seen": bool(len(t) and np.isfinite(m["max"][:, k]).any()),
+             "first": float(t[sel][0]) if sel.any() else None, "last": float(t[sel][-1]) if sel.any() else None, "um03": None, "um05": None}
+        for key in ("um03", "um05"):
+            if x.get(key) and sel.any():
+                c = store.read_minutes([x[key]], t0, t1)
+                y = c["mean"][:, 0][np.isin(np.asarray(c["t"], float), t[sel])]
+                if np.isfinite(y).any():
+                    d[key] = float(np.nanmean(y))
+        out.append(d)
+    return out
+
+
+def mobile_mentions(items, t0, t1):
+    """Logbook slots and entries of the period that speak of a particle counter: the experts say there where a mobile one was put."""
+    out = []
+    for it in items:
+        if t0 <= it["start"] < t1 and MOBILE_WORDS.search(it["text"] + " " + it.get("body", "")):
+            hit = MOBILE_WORDS.search(it["text"] + " " + it.get("body", ""))
+            text = it["text"] + " " + it.get("body", "")
+            out.append("#%d %s %s" % (it["id"], time.strftime("%d %b %H:%M", time.gmtime(it["start"])).lstrip("0"),
+                                      " ".join(text[max(0, hit.start() - 80):hit.end() + 120].split())))
+    return out
+
+
 # ---------------------------------------------------------------- Main Hall against outside
 def hall_days(t, mean, pc4):
     """Per UTC day: median of hall minus outside (Pa), share of the minutes below zero, median PC4 0.5 um."""

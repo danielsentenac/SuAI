@@ -176,6 +176,18 @@ for k, r in enumerate(rooms):
         o.append('<text x="%d" y="%d" text-anchor="end" opacity=".75">%s</text>' % (lx + 215, y, a03))
     else:
         o.append('<text x="%d" y="%d" text-anchor="end">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>' % (lx + 160, y, a03, lx + 215, y, a05))
+# mobile counters: used or not in the period, and their counts while in use
+mob_cfg = cleanwatch.load_mobile(pathlib.Path(__file__).resolve().parent.parent / "config/mobile_counters.csv")
+mobile = cleanwatch.mobile_status(Store(args.status_data or args.data), mob_cfg, t0, t1)
+y0 = 620
+o.append('<text x="%d" y="%d" font-size="11" opacity=".75">mobile counters (tower or hood)</text><text x="%d" y="%d" font-size="11" opacity=".75" text-anchor="end">0.3 \u00b5m</text><text x="%d" y="%d" font-size="11" opacity=".75" text-anchor="end">0.5 \u00b5m</text>'
+         % (lx - 10, y0, lx + 160, y0 + 18, lx + 215, y0 + 18))
+fmt = lambda v: "\u2013" if v is None else ("%.1f" % v if v < 10 else "{:,.0f}".format(v).replace(",", "\u2009"))
+for k, d in enumerate(mobile):
+    y = y0 + 38 + 19 * k
+    o.append('<text x="%d" y="%d" fill="var(--pc)" font-family="var(--mono)">%s</text><text x="%d" y="%d"%s>%s</text><text x="%d" y="%d" text-anchor="end">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>'
+             % (lx - 10, y, d["name"], lx + 30, y, "" if d["used"] else ' opacity=".75"', "used" if d["used"] else "not used" if d["seen"] else "no data",
+                lx + 160, y, fmt(d["um03"]), lx + 215, y, fmt(d["um05"])))
 o.append('</g>')
 svg = ('<svg viewBox="0 0 1140 800" role="img" aria-label="Plan of the Central Building at tower level. The Main Hall holds the seven towers and is the pressure reference. '
        'Under the path of the towers, one level below, lies the Base Room clean room. South-east of the towers is the clean-room block: Central Zone with the stairs down, Personnel SAS, Assembly SAS, Payload Assembly Lab and Mirror Lab. The Laser Lab is south-west, '
@@ -186,6 +198,7 @@ a, b = s.index("<svg"), s.index("</svg>") + 6
 s = s[:a] + svg + s[b:]
 
 # ---- anomalies of the period, sorted, in place of the notes under the tables
+stamp = lambda x: time.strftime("%d %b %H:%M", time.gmtime(x)).lstrip("0")
 # minutes when all eight counters read no flow together: a common cause, not one counter failing
 all_flow = np.array([col("VAC_PCOUNTERCB_PC%d_FLOW" % j)[week] for j in range(1, 9)]) if len(tm) else np.zeros((8, 0))
 together = (all_flow <= 1000).all(axis=0)
@@ -208,6 +221,16 @@ if together.sum() > 30:
 for i in range(1, 9):
     if count(i, "UM03") == "no flow":
         found.append((2, t0, "PC%d has no flow: it counted nothing in this period." % i))
+# mobile counters against the logbook: the experts report there where they put them
+items_all = cleanwatch.logbook_items(con, t0, t1) if db.exists() else []
+mentions = cleanwatch.mobile_mentions(items_all, t0, t1)
+for d in mobile:
+    if d["used"]:
+        span = "%s to %s UTC" % (stamp(d["first"]), stamp(d["last"]))
+        found.append((3, d["first"], "%s in use, %s (%d min connected). Logbook: %s" % (d["name"], span, d["minutes"], " | ".join(mentions[:3]) + "\u2026")) if mentions
+                     else (2, d["first"], "%s in use, %s (%d min connected), but no logbook entry of the period says where it was placed." % (d["name"], span, d["minutes"])))
+if mentions and not any(d["used"] for d in mobile):
+    found.append((3, t0, "The logbook speaks of a particle counter while no mobile counter was connected: %s\u2026" % " | ".join(mentions[:3])))
 found.sort(key=lambda x: (x[0], x[1]))
 label = {1: ("crit", "High"), 2: ("warn", "Medium"), 3: ("note", "Low")}
 rows = "".join('      <li><span class="sev %s">%s</span><span>%s</span></li>\n' % (label[sev][0], label[sev][1], html.escape(text)) for sev, _, text in found)
@@ -227,7 +250,6 @@ st_names = (["VAC_DELTAP%d_ST" % i for i in range(1, 6)]
 sm = Store(args.status_data or args.data).read_minutes(st_names, t0, t1)
 st_t = np.asarray(sm["t"], float)
 scol = lambda n, key="mean": sm[key][:, st_names.index(n)] if len(st_t) else np.array([])
-stamp = lambda x: time.strftime("%d %b %H:%M", time.gmtime(x)).lstrip("0")
 pill = lambda kind, text: '<span class="sev %s wide">%s</span>' % (kind, text)
 
 

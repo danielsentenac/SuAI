@@ -1,0 +1,7 @@
+# Mobile particle counters (with display), placed in a tower or under the hood during operations.
+# rack: status channel of the counter's station (0 = connected, -2 = not connected).
+# um03, um05: particle channels; left empty until the names are known (only the rack status exists in the acquisition when a counter is away).
+name;rack;um03;um05
+MOB1;VAC_PCOUNTERMOB1_RackStatus;;
+MOB2;VAC_PCOUNTERMOB2_RackStatus;;
+MOB3;VAC_PCOUNTERMOB3_RackStatus;;

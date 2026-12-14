@@ -134,3 +134,20 @@ def test_logbook_is_read_until_two_days_after_the_event():
     assert ev[0]["logbook"] == [] and [x.split()[0] for x in ev[0]["later"]] == ["#1", "#2"]
     assert "Nothing in the logbook at that time; the area is named in: #1" in cw.anomalies(ev, [], [], rooms)[0][2]
     assert "logbook, not at that time" in cw.describe(ev[0])
+
+
+def test_mobile_counters_used_or_not(tmp_path):
+    mobile = [dict(name="MOB1", rack="R1", um03="A", um05=""), dict(name="MOB2", rack="R2", um03="", um05="")]
+    st = Store(tmp_path)
+    for k in range(300):
+        both = k < 20                                           # every station "connected" at once: acquisition restarting
+        r1 = 0.0 if both or 100 <= k < 200 else -2.0
+        v = np.array([r1, 0.0 if both else -2.0, 50.0])
+        st.add_minute(1.8e9 + 60 * k, ["R1", "R2", "A"], v, v, v, np.ones(3))
+    st.close()
+    got = cw.mobile_status(Store(tmp_path), mobile, 1.8e9, 1.8e9 + 300 * 60)
+    assert [(g["name"], g["used"], g["minutes"]) for g in got] == [("MOB1", True, 100), ("MOB2", False, 0)]
+    assert got[0]["um03"] == 50.0 and got[0]["um05"] is None
+    items = [dict(id=7, start=1.8e9 + 60, end=None, text="mobile particle counter placed in the NI tower"),
+             dict(id=8, start=1.8e9 + 120, end=None, text="Lock acquisition", body="nothing", entry=True)]
+    assert [x.split()[0] for x in cw.mobile_mentions(items, 1.8e9, 1.8e9 + 3600)] == ["#7"]
