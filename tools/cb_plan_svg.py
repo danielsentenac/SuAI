@@ -119,7 +119,7 @@ rect(605, 518, 664, 560, C); text(610, 531, "PERSONNEL SAS", 10, True); text(610
 rect(605, 560, 664, 585, C); text(610, 573, "ASSEMBLY SAS", 10, True); text(610, 573, "ISO 6", 10.5, op=.75, dy=12)
 rect(605, 585, 664, 662, C); text(611, 603, "PAYLOAD", 11.5, True); text(611, 603, "ASSEMBLY", 11.5, True, dy=13); text(611, 603, "ISO 7", 10.5, op=.75, dy=26)
 # the hood in the centre of the room: the only ISO 5 zone
-rect(613, 624, 641, 652, "var(--panel)", 1.5, "4 3"); text(627, 640, "ISO 5", 10.5, True, anchor="middle"); text(627, 640, "hood", 10, op=.75, anchor="middle", dy=12)
+rect(613, 624, 641, 652, "var(--panel)", 1.5); text(627, 640, "ISO 5", 10.5, True, anchor="middle"); text(627, 640, "hood", 10, op=.75, anchor="middle", dy=12)
 rect(548, 625, 605, 662, C); text(554, 640, "MIRROR LAB", 11.5, True); text(554, 640, "ISO 5", 10.5, op=.75, dy=13)
 door(664, 540, False, "var(--panel)"); door(605, 540, False); door(652, 560, True, w=6); door(652, 585, True, w=6)
 door(605, 607, False, w=7); door(577, 625, True, w=7)
