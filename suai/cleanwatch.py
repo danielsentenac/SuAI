@@ -369,7 +369,7 @@ def section(events, rooms, days, full=False, hall=(), slots=(), levels=()):
         if r["deltap"] == HALL:
             continue
         if r["room"] in latest and latest[r["room"]] < MIN_LEVEL:
-            out.append("  %-26s NO OVERPRESSURE: %+.0f Pa against the Main Hall, door openings cannot be seen"
+            out.append("  %-26s NO OVERPRESSURE: %+.0f Pa against the Main Hall (it should be above), door openings cannot be seen"
                        % (r["room"].split(" (PC6")[0], latest[r["room"]]))
         ev = [e for e in events if e["room"] == r["room"]]
         doors = [e for e in ev if e["kind"] == "door"]
@@ -436,6 +436,27 @@ def daily(args):
     con.commit()
     levels = con.execute("SELECT day, room, median FROM levels WHERE day>=?", (int(t0 // 86400) - 1,)).fetchall()
     print(section(events, rooms, args.days, True, hall, slots, levels), end="")
+    # a clean room that is no longer above the Main Hall pressure
+    latest = {}
+    for day, room, v in sorted(levels):
+        latest[room] = (day, v)
+    for room, (day, v) in latest.items():
+        key, now_state = "low:" + room, "low" if v < MIN_LEVEL else "ok"
+        was = con.execute("SELECT value FROM state WHERE key=?", (key,)).fetchone()
+        if was is None or was[0] != now_state:
+            con.execute("INSERT OR REPLACE INTO state VALUES (?,?)", (key, now_state))
+            con.commit()
+            if args.mail and (now_state == "low" or was is not None):
+                from . import mailer
+                name = room.split(" (PC6")[0]
+                subject = "[SuAI] Clean room %s: %s" % (name, "NO OVERPRESSURE against the Main Hall" if now_state == "low" else "overpressure is back")
+                history = con.execute("SELECT day, median FROM levels WHERE room=? ORDER BY day DESC LIMIT 10", (room,)).fetchall()
+                body = ("%s: daily median %+.0f Pa against the Main Hall on %s. A clean room should stay above the hall.\n"
+                        "Possible causes: a door left open, the air handling of the room, or the sensor itself.\n\n"
+                        % (room, v, time.strftime("%d %b", time.gmtime(day * 86400)))
+                        + "\n".join("%s  %+5.0f Pa" % (time.strftime("%d %b", time.gmtime(d * 86400)), m) for d, m in reversed(history)) + "\n")
+                refused = mailer.send(mailer.load(args.mail), subject, body)
+                print("mail accepted by the server" if not refused else "refused: %r" % (refused,))
     state = hall_state(hall)
     old = con.execute("SELECT value FROM state WHERE key='hall'").fetchone()
     if state and (old is None or old[0] != state):
