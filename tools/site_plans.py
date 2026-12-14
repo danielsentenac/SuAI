@@ -770,6 +770,9 @@ PLACE_NAME = {"CB": "Central Building", "NE": "North End", "WE": "West End", "MC
               "COB": "Control Building", "MAIN": "Main Building (offices)", "RCP": "Reception"}
 
 
+SQZ_LINE = ("N330", "N230", "N180", "N130", "N65", "N50")     # the 300 m squeezing line, parallel to the North tube
+
+
 def load_ups(path=ROOT / "config" / "ups.csv"):
     rows = [l.rstrip("\n").split(";") for l in open(path) if l.strip() and not l.startswith("#")]
     return [dict(zip(rows[0], r)) for r in rows[1:]]
@@ -808,7 +811,8 @@ def power(args):
     items, rows = [], {}
     for u in units:
         ch = lambda s: "INF_%s_%s" % (u["name"], s)
-        where = "%s, %s" % (PLACE_NAME.get(u["place"], "%s arm %s m" % ("North" if u["place"][0] == "N" else "West", u["place"][1:])), ups_short(u))
+        where = "%s, %s" % (PLACE_NAME.get(u["place"], "Squeezing line %s m" % u["place"][1:] if u["place"] in SQZ_LINE else
+                            "%s arm %s m" % ("North" if u["place"][0] == "N" else "West", u["place"][1:])), ups_short(u))
         charge, rbt, com = d.last(ch("UBCL")), d.last(ch("RBT")), d.last(ch("COM_ST"))
         why = []
         for suffix, bad, sev, words in UPS_FLAGS:
@@ -857,14 +861,17 @@ def power(args):
     g = '<line x1="%d" y1="50" x2="%d" y2="545" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AX, AX)
     g += '<line x1="45" y1="%d" x2="880" y2="%d" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AY, AY)
     g += txt(AX + 16, 26, "North arm", 12.5, "start", True, "var(--muted)") + txt(160, AY - 28, "West arm", 12.5, "start", True, "var(--muted)")
+    g += '<line x1="%d" y1="306" x2="%d" y2="524" stroke="var(--pipe)" stroke-width="4" stroke-linecap="round"/>' % (AX - 62, AX - 62)
+    g += txt(AX - 76, 538, "Squeezing line, 300 m, beside the North tube", 11.5, "end", True, "var(--muted)")
     north = ["NE", "N2400", "N1800", "N1500", "N1200", "N900", "N600", "N330", "N230", "N180", "N130", "N65", "N50"]
     for i, pl in enumerate(north):
         y = 50 + 38 * i
-        g += '<circle cx="%d" cy="%d" r="6" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.6"/>' % (AX, y)
-        g += txt(AX + 16, y + 4, "North End, 3000 m" if pl == "NE" else pl[1:] + " m", 11.5, "start", pl == "NE")
+        sx = AX - 62 if pl in SQZ_LINE else AX                  # the squeezing line runs beside the tube
+        g += '<circle cx="%d" cy="%d" r="%d" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.6"/>' % (sx, y, 5 if pl in SQZ_LINE else 6)
+        g += txt(sx + 12 if pl in SQZ_LINE else AX + 16, y + 4, "North End, 3000 m" if pl == "NE" else pl[1:] + " m", 10.5 if pl in SQZ_LINE else 11.5, "start", pl == "NE")
         us = at.get(pl, [])
         for j, u in enumerate(us):
-            g += chip(AX - 22 - 118 * (len(us) - j), y, u, rows[u["name"]])
+            g += chip(sx - 22 - 118 * (len(us) - j), y, u, rows[u["name"]])
     west = ["WE", "W2400", "W2100", "W1800", "W1500", "W1200", "W600"]
     for i, pl in enumerate(west):
         x = 45 + 118 * i
@@ -887,7 +894,7 @@ def power(args):
     g += box(690, 690, 132, 96, "MC") + box(836, 690, 132, 96, "TB") + box(982, 690, 132, 96, "COB")
     g += box(1012, 330, 140, 64, "MAIN") + box(1012, 410, 140, 64, "RCP")
     g = g.replace("Main Building (offices)</text>", "Main Building</text>").replace("Mode Cleaner building</text>", "Mode Cleaner</text>")
-    figure = '<figure><h2>UPS on the site</h2>%s<figcaption>Schematic, not to scale: the two arms with their stations, the Central Building at the corner, the other buildings as squares beside it. ' \
+    figure = '<figure><h2>UPS on the site</h2>%s<figcaption>Schematic, not to scale: the two arms with their stations, the squeezing line beside the start of the North arm, the Central Building at the corner, the other buildings as squares beside it. ' \
              'Each battery is one UPS: filled to its charge, with the remaining battery time it announces. State on %s UTC.</figcaption></figure>' % (svg(W, H, "UPS on the Virgo site", g), stamp(now))
 
     def icon(state, charge):
