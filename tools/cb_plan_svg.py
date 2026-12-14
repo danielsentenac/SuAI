@@ -79,11 +79,6 @@ def chain(*pts):
     q[0], q[-1] = pull(q[0], q[1], 15), pull(q[-1], q[-2], 16)
     o.append('<polyline points="%s" fill="none" stroke="var(--pc)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#chain)"/>'
              % " ".join("%.0f,%.0f" % a for a in q))
-chain((652, 546), (645, 645))                                 # SAS -> Payload
-chain((652, 546), (601, 532))                                 # SAS -> stairs
-chain((552, 526), (528, 460))                                 # stairs -> Base Room
-chain((652, 546), (597, 572), (593, 651))                     # SAS -> Mirror
-chain((703, 487), (715, 410))                                 # Detection SAS -> Detection clean room
 o.append('<g font-family="var(--mono)" font-size="11" font-weight="500" text-anchor="middle">')
 P = (("PC1", 440, 645), ("PC2", 528, 460), ("PC3", 703, 487), ("PC4", 440, 400), ("PC5", 715, 410), ("PC6", 652, 546), ("PC7", 645, 645), ("PC8", 593, 651))
 for n, x, y in P:
@@ -100,14 +95,13 @@ o.append('<g font-size="12" fill="currentColor">'
          '<circle cx="%d" cy="118" r="10" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="%d" y="122">particle counter</text>'
          '<rect x="%d" y="142" width="20" height="16" fill="var(--clean)" stroke="currentColor" stroke-width="1.5"/><text x="%d" y="155">clean room</text>'
          '<line x1="%d" y1="176" x2="%d" y2="196" stroke="currentColor" stroke-width="1.5"/><line x1="%d" y1="176" x2="%d" y2="186" stroke="currentColor" stroke-width="1.5"/><text x="%d" y="191">door</text>'
-         '<line x1="%d" y1="216" x2="%d" y2="216" stroke="var(--pc)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#chain)"/><text x="%d" y="220">access: SAS counter, then</text><text x="%d" y="234">the rooms entered through it</text>'
-         '<rect x="%d" y="246" width="20" height="16" fill="var(--clean)" fill-opacity=".55" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/><text x="%d" y="259">clean room, level below</text></g>'
-         % (lx, lx + 20, lx + 20, lx, lx + 20, lx - 10, lx + 20, lx - 6, lx - 6, lx - 6, lx + 11, lx + 20, lx - 12, lx + 12, lx + 20, lx + 20, lx - 10, lx + 20))
+         '<rect x="%d" y="208" width="20" height="16" fill="var(--clean)" fill-opacity=".55" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/><text x="%d" y="221">clean room, level below</text></g>'
+         % (lx, lx + 20, lx + 20, lx, lx + 20, lx - 10, lx + 20, lx - 6, lx - 6, lx - 6, lx + 11, lx + 20, lx - 10, lx + 20))
 rows = (("P1", "outside", "−33 Pa"), ("P2", "Detection Lab", "+125 Pa"), ("P3", "Personnel SAS", "−1 Pa"), ("P4", "Payload Assembly", "+137 Pa"), ("P5", "Laser Lab", "+114 Pa"))
-o.append('<g font-size="12" fill="currentColor"><text x="%d" y="296" font-weight="600">Median, 14 Dec 2026</text>' % (lx - 10))
+o.append('<g font-size="12" fill="currentColor"><text x="%d" y="262" font-weight="600">Median, 14 Dec 2026</text>' % (lx - 10))
 for k, (n, r, v) in enumerate(rows):
     o.append('<text x="%d" y="%d" fill="var(--dp)" font-family="var(--mono)">%s</text><text x="%d" y="%d">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>' % (
-        lx - 10, 318 + 20 * k, n, lx + 18, 318 + 20 * k, r, lx + 215, 318 + 20 * k, v))
+        lx - 10, 284 + 20 * k, n, lx + 18, 284 + 20 * k, r, lx + 215, 284 + 20 * k, v))
 o.append('</g>')
 svg = ('<svg viewBox="0 0 1140 800" role="img" aria-label="Plan of the Central Building at tower level. The Main Hall holds the seven towers and is the pressure reference. '
        'Under the path of the towers, one level below, lies the Base Room clean room. South-east of the towers is the clean-room block: Central Zone with the stairs down, Personnel SAS, Assembly SAS, Payload Assembly Lab and Mirror Lab. The Laser Lab is south-west, '
