@@ -236,9 +236,21 @@ if mentions and not any(d["used"] for d in mobile):
     found.append((3, t0, "The logbook speaks of a particle counter while no mobile counter was connected: %s\u2026" % " | ".join(mentions[:3])))
 found.sort(key=lambda x: (x[0], x[1]))
 label = {1: ("crit", "High"), 2: ("warn", "Medium"), 3: ("note", "Low")}
-rows = "".join('      <li><span class="sev %s">%s</span><span>%s</span></li>\n' % (label[sev][0], label[sev][1], site.linked(html.escape(text))) for sev, _, text in found)
-block = ('<section class="card" id="anomalies">\n    <h2>Anomalies, %s</h2>\n' % period
-         + ('    <ul class="anomalies">\n%s    </ul>\n' % rows if found else '    <p>None found in this period.</p>\n') + '  </section>')
+def topic(text):
+    if "door opening" in text:
+        return "Doors"
+    if "particle rise" in text:
+        return "Particle rises without a door opening"
+    if any(k in text for k in ("overpressure", "outside pressure", "Main Hall")) and "counters" not in text:
+        return "Pressures"
+    return "Particle counters"
+rows = ""
+for name in ("Pressures", "Doors", "Particle rises without a door opening", "Particle counters"):
+    mine = [f for f in found if topic(f[2]) == name]
+    rows += '    <h3>%s <span class="count">%s</span></h3>\n    <ul class="anomalies">\n%s    </ul>\n' % (name, len(mine) or "none", "".join(
+        '      <li><span class="sev %s">%s</span><span>%s</span></li>\n' % (label[sev][0], label[sev][1], site.linked(html.escape(text))) for sev, _, text in mine)
+        or '      <li><span class="sev note">None</span><span>Nothing to report.</span></li>\n')
+block = '<section class="card" id="anomalies">\n    <h2>Anomalies, %s</h2>\n%s  </section>' % (period, rows)
 if 'id="anomalies"' in s:
     a = s.index('<section class="card" id="anomalies">')
 else:

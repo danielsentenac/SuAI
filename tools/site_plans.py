@@ -50,6 +50,8 @@ ul.legend { list-style:none; margin:0; padding:0; display:grid; grid-template-co
 ul.legend li { display:flex; gap:8px; align-items:center; } ul.legend svg { flex:none; color:var(--ink); }
 ul.anomalies { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
 ul.anomalies li { display:grid; grid-template-columns:68px 1fr; gap:12px; align-items:baseline; font-size:14px; }
+h3 { font:600 15px/1.2 var(--display); margin:18px 0 8px; padding-top:12px; border-top:1px solid var(--line); } h2 + h3 { border-top:0; padding-top:0; margin-top:6px; }
+.count { font:500 12px var(--mono); color:var(--muted); margin-left:6px; }
 .sev { font:600 11.5px var(--body); text-transform:uppercase; letter-spacing:.04em; text-align:center; padding:2px 0; border-radius:3px; border:1.5px solid; }
 .sev.crit { color:var(--crit); } .sev.warn { color:var(--warn); } .sev.note { color:var(--note); }
 a { color:inherit; text-decoration-thickness:1px; text-underline-offset:2px; }
@@ -64,11 +66,16 @@ def page(title, lead, body):
             % (esc(title), CSS, esc(title), lead, body))
 
 
-def anomalies_card(items, period):
+def anomalies_card(items, period, topics):
+    """items: (severity, time, text, topic). One block per topic, in the order given; inside, by severity then time."""
     order = {1: ("crit", "High"), 2: ("warn", "Medium"), 3: ("note", "Low")}
-    rows = "".join('<li><span class="sev %s">%s</span><span>%s</span></li>' % (order[s] + (site.linked(esc(x)),)) for s, _, x in sorted(items, key=lambda i: (i[0], i[1])))
-    return '<section class="card" id="anomalies"><h2>Anomalies, %s</h2><ul class="anomalies">%s</ul></section>' % (
-        period, rows or '<li><span class="sev note">None</span><span>Nothing to report.</span></li>')
+    out = ""
+    for topic in topics:
+        mine = sorted((i for i in items if i[3] == topic), key=lambda i: (i[0], i[1]))
+        rows = "".join('<li><span class="sev %s">%s</span><span>%s</span></li>' % (order[i[0]] + (site.linked(esc(i[2])),)) for i in mine)
+        out += '<h3>%s <span class="count">%s</span></h3><ul class="anomalies">%s</ul>' % (
+            esc(topic), "%d" % len(mine) if mine else "none", rows or '<li><span class="sev note">None</span><span>Nothing to report.</span></li>')
+    return '<section class="card" id="anomalies"><h2>Anomalies, %s</h2>%s</section>' % (period, out)
 
 
 def txt(x, y, s, size=11.5, anchor="start", bold=False, fill="currentColor"):
@@ -131,6 +138,8 @@ class Data:
 
 # ------------------------------------------------------------------------------------------------ vacuum
 IGNORED = "ignored"
+LEAK, PRES, VALV, INST, COMM = "Leaks (RGA)", "Pressures and gauges", "Valves", "Instrument statuses", "Communication statuses"
+SYST, SENS, AGE, TANK = "Alarms and system state", "Sensor readings and statuses", "Sensor ageing", "Nitrogen tanks"
 KINDS = (("G", "Pressure gauges"), ("T", "Turbo pumps"), ("I", "Ion pumps"), ("R", "Residual gas analyser"),
          ("C", "Communication (rack, instruments)"), ("O", "Other statuses (compressed air, bake-out, service valves, safety state)"))
 CATEGORY = {"TurboBox": "T", "TurboBoxTemp": "T", "TurboPower": "T", "TurboTemp": "T", "Ionic": "I", "Instrument com": "C", "Rack": "C",
@@ -424,39 +433,40 @@ def vacuum(args):
     for r in leaks:
         p = rga_place.get(r["prefix"])
         if p and r["status"] in ("alarm", "rising"):
-            items.append((1, 0, "%s, RGA: %s" % (r["label"], r["text"])))
+            items.append((1, 0, "%s, RGA: %s" % (r["label"], r["text"]), LEAK))
         elif p and r["status"] in ("stuck", "silent"):
-            items.append((2, 0, "%s, RGA: %s" % (r["label"], r["text"])))
+            items.append((2, 0, "%s, RGA: %s" % (r["label"], r["text"]), LEAK))
     pfile = pathlib.Path(args.data) / "pressure.sqlite"
     if pfile.exists():
         pcon = sqlite3.connect(str(pfile), timeout=30)
         pcon.executescript(pressurewatch.SCHEMA)
         for e in pressurewatch.stored(pcon, t0):
             first_line = pressurewatch.describe(e).split("\n")
-            items.append((1 if pressurewatch.important(e) else 3, e["start"], " ".join(x.strip() for x in first_line[:2])))
+            items.append((1 if pressurewatch.important(e) else 3, e["start"], " ".join(x.strip() for x in first_line[:2]), PRES))
     for v, s in vol.items():
         if s["high"] is not None and v not in ("TUBEN", "TUBEW"):
-            items.append((2, 0, "%s is not under vacuum (%.2g mbar)." % (place_name(v), s["high"])))
+            items.append((2, 0, "%s is not under vacuum (%.2g mbar)." % (place_name(v), s["high"]), PRES))
         elif s["seen"] and not s["valid"] and not s["wrong"]:
-            items.append((2, 0, "%s: none of its %d gauges gives a valid reading." % (place_name(v), s["n"])))
+            items.append((2, 0, "%s: none of its %d gauges gives a valid reading." % (place_name(v), s["n"]), PRES))
         if re.match(r"T\d", v) or not v.startswith("TUBE"):
             for p, g in s["wrong"]:
                 items.append((2, 0, "%s: gauge %s (%s) says it is valid and reads %.1e mbar%s. A cold cathode cannot read there: gauge in error." % (
                     place_name(v), g["label"].split()[-1], gauge_kind(g) or "gauge", p,
-                    ", while the reference %s reads %.1e mbar" % (s["best"][1]["label"].split()[-1], s["best"][0]) if s["best"] else "")))
+                    ", while the reference %s reads %.1e mbar" % (s["best"][1]["label"].split()[-1], s["best"][0]) if s["best"] else ""), PRES))
             if s["hot_off"] and not s["best"] and re.match(r"T\d", v):
-                items.append((3, 0, "%s: hot cathode Ga4 has its emission off and no cold cathode measures: no pressure reading at this station." % place_name(v)))
+                items.append((3, 0, "%s: hot cathode Ga4 has its emission off and no cold cathode measures: no pressure reading at this station." % place_name(v), PRES))
     for chs, a, b, name, closed in seps:
         n = changes(chs)
         if n:
-            items.append((3, 0, "%s changed state %d time%s in the period; it is %s now." % (name, n, "" if n == 1 else "s", valve_state(chs, closed)[0])))
+            items.append((3, 0, "%s changed state %d time%s in the period; it is %s now." % (name, n, "" if n == 1 else "s", valve_state(chs, closed)[0]), VALV))
     by_place = {}
     for e in events:
         p = place(e["channel"])
         if p and e["category"] in CATEGORY:
-            by_place.setdefault((building(p), p), []).append(e)
+            topic = VALV if e["category"] == "Valve" else (COMM if e["category"] in ("Instrument com", "Rack") else INST)
+            by_place.setdefault((topic, building(p), p), []).append(e)
     elsewhere = sum(1 for e in events if e["end"] is None and not place(e["channel"], True) and e["category"] in CATEGORY)
-    for (_, p), evs in sorted(by_place.items()):
+    for (topic, _, p), evs in sorted(by_place.items()):
         new = [e for e in evs if e["end"] is None and not e["preexisting"] and e["start"] >= t0 and e["start"] > first + 60]
         old = [e for e in evs if e["end"] is None and e not in new]
         gone = [e for e in evs if e["end"] is not None]
@@ -464,14 +474,14 @@ def vacuum(args):
             " and %d more" % (len(es) - 10) if len(es) > 10 else "")
         if new:
             items.append((2, min(e["start"] for e in new), "%s: %d status%s left normal in the period and still is: %s (first on %s UTC)." % (
-                place_name(p), len(new), "" if len(new) == 1 else "es", show(new), stamp(min(e["start"] for e in new)))))
+                place_name(p), len(new), "" if len(new) == 1 else "es", show(new), stamp(min(e["start"] for e in new))), topic))
         if old:
-            items.append((3, 1, "%s: %d status%s not normal since before the period: %s." % (place_name(p), len(old), "" if len(old) == 1 else "es", show(old))))
+            items.append((3, 1, "%s: %d status%s not normal since before the period: %s." % (place_name(p), len(old), "" if len(old) == 1 else "es", show(old)), topic))
         if gone:
             items.append((3, 2, "%s: %d status%s left normal and came back in the period: %s." % (
-                place_name(p), len(gone), "" if len(gone) == 1 else "es", ", ".join(sorted({e["label"].strip() for e in gone})[:10]))))
+                place_name(p), len(gone), "" if len(gone) == 1 else "es", ", ".join(sorted({e["label"].strip() for e in gone})[:10])), topic))
     if elsewhere:
-        items.append((3, 9, "%d more statuses are not normal outside these places (squeezing line, other systems); they are in the weekly report." % elsewhere))
+        items.append((3, 9, "%d more statuses are not normal outside these places (squeezing line, other systems); they are in the weekly report." % elsewhere, "Elsewhere"))
 
     def legend_icon(inner, w=26):
         return '<svg width="%d" height="24" viewBox="0 0 %d 24">%s</svg>' % (w, w, inner)
@@ -495,7 +505,7 @@ def vacuum(args):
     body += '<figure><h2>1500 N lab</h2>%s<figcaption>The lab is shown by control unit, as the channels name them; the description under each unit is read from its channel list, and the physical layout is not known to the supervisor.</figcaption></figure>' % (
         svg(lab_w, lab_h, "Control units of the 1500 N lab and their instrument statuses", lab))
     body += '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend
-    body += anomalies_card(items, period)
+    body += anomalies_card(items, period, (LEAK, PRES, VALV, INST, COMM) + (("Elsewhere",) if elsewhere else ()))
     lead = "State on %s UTC; anomalies of the period %s. Read-only watch by the SuAI supervisor." % (stamp(now), period)
     return page("Vacuum system: buildings, tunnels and 1500 N lab", lead, body)
 
@@ -559,7 +569,7 @@ def safety(args):
         if a and abs(a["offset"]) >= o2watch.OFFSET:
             why.append((3, "%+.1f %% from the other sensors of the building" % a["offset"]))
         for sev, w in why:
-            items.append((sev, 0, "%s: %s." % (label, w)))
+            items.append((sev, 0, "%s: %s." % (label, w), AGE if w.startswith("ageing") or "from the other sensors" in w else SENS))
         state = "ok" if not why else ("bad" if min(x[0] for x in why) <= 2 else "warn")
         return state, "%.1f %%" % v, label + ": " + ("; ".join(w for _, w in why) if why else "normal, status %s" % ("%d" % st if st is not None else "unknown"))
 
@@ -572,7 +582,7 @@ def safety(args):
         v = d.last("VAC_%s_O2_%s" % (b, s))
         state = "none" if v is None else ("ok" if v == 0 else "bad")
         if state == "bad":
-            items.append((1, 0, "%s, %s: push button reads %d." % (b, SHORT(s), v)))
+            items.append((1, 0, "%s, %s: push button reads %d." % (b, SHORT(s), v), SYST))
         c = COLOR[state]
         return '<g><rect x="%d" y="%d" width="10" height="10" fill="%s" stroke="%s" stroke-width="1.6"/><title>%s</title></g>' % (
             x - 5, y - 5, c if state == "bad" else "none", c, esc("%s: %s" % (SHORT(s), "no data" if v is None else ("not pressed" if v == 0 else "value %d" % v))))
@@ -595,9 +605,9 @@ def safety(args):
             for i, line in enumerate(lines):
                 out += txt(x + 32, y + 168 + 14 * i, line, 11, "middle")
             for w in tanks.warnings(m):
-                items.append((1, 0, "Nitrogen tank, %s: %s." % (title, w.lower())))
+                items.append((1, 0, "%s: %s." % (title, w.lower()), TANK))
             if m["missing"] > 0.1 * days * 24:
-                items.append((3, 0, "Nitrogen tank, %s: no valid level reading for %d h of the period." % (title, m["missing"])))
+                items.append((3, 0, "%s: no valid level reading for %d h of the period." % (title, m["missing"]), TANK))
         else:
             out += txt(x + 32, y + 80, "no data", 12, "middle", False, "var(--note)")
         out += txt(x + 32, y - 10, "Nitrogen tank", 12, "middle", True)
@@ -637,7 +647,7 @@ def safety(args):
                 sysline.append((label, "none" if on == 0 else ("ON now (value %d)" % last if last != 0 else "on %d min in the period" % on), "ok" if on == 0 else "bad"))
                 if on:
                     items.append((1 if c in ("ALARM", "SIREN_ST", "GSS_ALRM_ST") else 2, 0, "%s: %s %s." % (
-                        title, label, "is on now (value %d), seen on for %d min of the period covered by the buffer" % (last, on) if last != 0 else "was on for %d min in the period" % on)))
+                        title, label, "is on now (value %d), seen on for %d min of the period covered by the buffer" % (last, on) if last != 0 else "was on for %d min in the period" % on), SYST))
         x = 30
         for label, value, state in sysline:
             inner += dot(x + 6, 28, state) + txt(x + 18, 32, "%s: %s" % (label, value), 12, "start", state == "bad", COLOR[state] if state == "bad" else "currentColor")
@@ -660,7 +670,7 @@ def safety(args):
     period = "%s to %s" % (day(t0), time.strftime("%d %b %Y", time.gmtime(now)).lstrip("0"))
     seen = {}
     items = [seen.setdefault(i[2], i) for i in items if i[2] not in seen]
-    body = "".join(figures) + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend + anomalies_card(items, period)
+    body = "".join(figures) + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend + anomalies_card(items, period, (SYST, SENS, AGE, TANK))
     lead = ("State on %s UTC; anomalies of the period %s. Zones as on the safety synoptic; the sensors named tower left and right are placed in the "
             "tower and cryotrap zone, which is assumed. Hover a sensor for the detail." % (stamp(now), period))
     return page("O2 sensors and nitrogen tanks: Central, North End and West End buildings", lead, body)
