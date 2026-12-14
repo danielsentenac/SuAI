@@ -921,16 +921,190 @@ def power(args):
     return page("Electrical system: UPS on the site", lead, body)
 
 
+# ------------------------------------------------------------------------------------------------ air conditioning (HVAC)
+HVAC_PLACE = {"NEB": "North End building", "WEB": "West End building", "CEB": "Central Building", "MCB": "Mode Cleaner building",
+              "INJ": "Injection laboratory", "DET": "Detection laboratory", "FCEB": "Filter cavity end building", "FCIB": "Filter cavity input building",
+              "OPT": "Optics laboratory", "COB": "Control Building"}
+HVAC_SERVER = {"INJ": "BACnet", "DET": "BACnet", "FCEB": "Eurotherm 2", "FCIB": "Eurotherm 2"}
+T_TOPIC, P_TOPIC, H_TOPIC, L_TOPIC, N_TOPIC = "Temperatures", "Pressures and air flow", "Humidity", "Alarms and regulation at its limit", "No data"
+LIMIT, SHARE = 99.0, 0.05       # output (%) counted as at its limit; share of the period outside tolerance worth a line
+UNIT = {"degC": "°C", "rH%": "% RH", "Pa": "Pa", "m/s": "m/s", "": ""}
+
+
+class ArchiveData(Data):
+    """Data whose first days come from trend files (the days before the supervisor followed the channels)."""
+
+    def __init__(self, store, names, now, days, archive=None):
+        Data.__init__(self, store, names, now, days)
+        if not archive or not list(pathlib.Path(archive).glob("trend_*.npz")):
+            return
+        t, found, mean, lo, hi = leakwatch.load_archive(archive)
+        t = np.round(t / 60.0) * 60
+        keep = (t >= now - days * 86400) & (t < now)
+        t, cols = t[keep], {"mean": mean[keep], "min": lo[keep], "max": hi[keep]}
+        if not len(t):
+            return
+        mine = np.round(self.t / 60.0) * 60
+        every = np.union1d(t, mine)
+        ia, ib = np.searchsorted(every, t), np.searchsorted(every, mine)
+        for k in ("mean", "min", "max"):
+            full = np.full((len(every), len(self.names)), np.nan)
+            for j, c in enumerate(self.names):
+                if c in found:
+                    full[ia, j] = cols[k][:, found.index(c)]
+            if len(mine):                                       # what the supervisor measured itself comes first
+                own = np.asarray(self.m[k], float)
+                seen = np.isfinite(own)
+                part = full[ib]
+                part[seen] = own[seen]
+                full[ib] = part
+            self.m[k] = full
+        self.t = every
+
+
+def load_hvac(path=ROOT / "config" / "hvac.csv"):
+    rows = [l.rstrip("\n").split(";") for l in open(path) if l.strip() and not l.startswith("#")]
+    return [dict(zip(rows[0], r)) for r in rows[1:]]
+
+
+def loop_chip(x, y, u, r):
+    """One loop at (x, y): a mark for its state, its name, then value / setpoint and the output of the regulator."""
+    c = COLOR[r["state"]]
+    dash = ' stroke-dasharray="2.5 2"' if r["state"] == "none" else ""
+    out = '<circle cx="%d" cy="%d" r="6.5" fill="%s" stroke="%s" stroke-width="1.6"%s/>' % (x + 7, y, c if r["state"] in ("bad", "warn") else "none", c, dash)
+    if r["state"] == "ok":
+        out += '<circle cx="%d" cy="%d" r="2.6" fill="%s"/>' % (x + 7, y, c)
+    out += txt(x + 21, y - 2, u["label"], 10.5, "start", True)
+    out += txt(x + 21, y + 10, r["text"], 10, "start", False, "var(--muted)" if r["state"] in ("ok", "none") else c)
+    return "<g>%s<title>%s</title></g>" % (out, esc(r["tip"]))
+
+
+def hvac(args):
+    now, days = args.now, args.days
+    t0 = now - days * 86400
+    loops = load_hvac()
+    names = [c for u in loops for c in (u["value"], u["setpoint"], u["output"], u["alarm"]) if c]
+    d = ArchiveData(Store(args.data), names, now, days, getattr(args, "archive", None))
+    items, res = [], []
+    fmt = lambda v, unit: ("%.2f" if unit == "m/s" else "%.1f" if unit in ("degC", "rH%") or abs(v) < 100 else "%.0f") % v
+    for u in loops:
+        unit = UNIT[u["unit"]]
+        where = "%s, %s" % (HVAC_PLACE[u["place"]], u["label"].lower() if not u["label"].startswith(("TCS", "SAS")) else u["label"])
+        v, sp = d.last(u["value"]), d.last(u["setpoint"]) if u["setpoint"] else None
+        o, al = d.last(u["output"]) if u["output"] else None, d.last(u["alarm"]) if u["alarm"] else None
+        tol = float(u["tol"]) if u["tol"] else None
+        topic = {"degC": T_TOPIC, "Pa": P_TOPIC, "m/s": P_TOPIC, "rH%": H_TOPIC}.get(u["unit"], L_TOPIC)
+        y, n = d.col(u["value"]), int(np.isfinite(d.col(u["value"])).sum())
+        why, stats = [], {"mean": None, "lo": None, "hi": None, "out": None, "limit": None, "alarm": 0}
+        if n:
+            stats.update(mean=float(np.nanmean(y)), lo=float(np.nanmin(d.col(u["value"], "min"))), hi=float(np.nanmax(d.col(u["value"], "max"))))
+        if v is None:
+            state, text = "none", "no data"
+            items.append((2, now, "%s: no data (%s)." % (where, u["value"]), N_TOPIC))
+        else:
+            if u["label"] == "Mode":
+                text = "%d" % round(v)
+                if n and stats["lo"] != stats["hi"]:
+                    items.append((3, now, "%s: the selected mode changed in the period (between %d and %d; %s)." % (where, stats["lo"], stats["hi"], u["value"]), L_TOPIC))
+            else:
+                text = fmt(v, u["unit"]) + (" / " + fmt(sp, u["unit"]) if sp is not None else "") + " " + unit + (" · %.0f %%" % o if o is not None else "")
+            if al is not None and round(al) != 0:
+                why.append((1, "alarm on (%s = %d)" % (u["alarm"], round(al))))
+            if tol is not None and sp is not None and abs(v - sp) > tol:
+                why.append((2, "%s %s for a setpoint of %s, further than %s %s" % (fmt(v, u["unit"]), unit, fmt(sp, u["unit"]), u["tol"], unit)))
+            for sev, words in why:
+                items.append((sev, now, "%s: %s now." % (where, words), L_TOPIC if "alarm" in words else topic))
+            state = "bad" if any(sv == 1 for sv, _ in why) else "warn" if why else "ok"
+            if tol is not None and u["setpoint"] and n:
+                e = np.abs(y - d.col(u["setpoint"]))
+                good = np.isfinite(e)
+                stats["out"] = float((e[good] > tol).mean()) if good.any() else None
+                if stats["out"] is not None and stats["out"] >= SHARE and not why:
+                    k = np.where(good & (e > tol))[0]
+                    items.append((3, d.t[k[-1]], "%s: further than %s %s from its setpoint for %.0f %% of the period (largest distance %.1f %s), last on %s UTC." % (
+                        where, u["tol"], unit, 100 * stats["out"], float(np.nanmax(e)), unit, stamp(d.t[k[-1]])), topic))
+            if u["output"] and n:
+                oc = d.col(u["output"])
+                good = np.isfinite(oc)
+                stats["limit"] = float((oc[good] >= LIMIT).mean()) if good.any() else None
+                if stats["limit"] is not None and stats["limit"] >= 0.5 and u["setpoint"]:
+                    items.append((2, now, "%s: regulator output at 100 %% for %.0f %% of the period (%s): the loop has no margin left." % (where, 100 * stats["limit"], u["output"]), L_TOPIC))
+                    state = "warn" if state == "ok" else state
+            if u["alarm"] and n:
+                stats["alarm"] = int((d.col(u["alarm"], "max") > 0).sum())
+                if stats["alarm"] and not any("alarm" in w for _, w in why):
+                    k = np.where(d.col(u["alarm"], "max") > 0)[0]
+                    items.append((2, d.t[k[-1]], "%s: alarm on for %d min in the period, last on %s UTC." % (where, stats["alarm"], stamp(d.t[k[-1]])), L_TOPIC))
+        tip = "%s (%s): %s%s" % (where, u["value"], text, "".join("; " + w for _, w in why))
+        res.append({"state": state, "text": text, "tip": tip, "where": where, "v": v, "sp": sp, "o": o, **stats})
+
+    at = {}
+    for u, r in zip(loops, res):
+        at.setdefault(u["place"], []).append((u, r))
+    W, H, AX, AY = 1200, 900, 1090, 500
+
+    def box(x, y, w, pl, cols=1, sub=""):
+        us = at.get(pl, [])
+        h = 34 + 32 * max(1, -(-len(us) // cols)) + (0 if us else 0)
+        o = '<rect x="%d" y="%d" width="%d" height="%d" rx="4" fill="var(--vol)" stroke="var(--line)" stroke-width="1.4"/>' % (x, y, w, h)
+        o += txt(x + 10, y + 18, HVAC_PLACE[pl], 12, "start", True) + (txt(x + w - 10, y + 18, sub, 10, "end", False, "var(--muted)") if sub else "")
+        rows = -(-len(us) // cols) if us else 1
+        for j, (u, r) in enumerate(us):                         # filled by columns
+            o += loop_chip(x + 10 + 168 * (j // rows), y + 42 + 32 * (j % rows), u, r)
+        if not us:
+            o += txt(x + 10, y + 46, "controller not read by the server", 10.5, "start", False, "var(--muted)")
+        return o
+    g = '<line x1="%d" y1="90" x2="%d" y2="%d" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AX, AX, AY - 40)
+    g += '<line x1="200" y1="%d" x2="850" y2="%d" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AY, AY)
+    g += '<line x1="%d" y1="120" x2="%d" y2="%d" stroke="var(--pipe)" stroke-width="4" stroke-linecap="round"/>' % (AX - 70, AX - 70, AY - 40)
+    g += txt(AX + 14, 150, "North arm", 12, "start", True, "var(--muted)") + txt(220, AY - 14, "West arm", 12, "start", True, "var(--muted)")
+    g += txt(AX - 84, 452, "filter cavity (squeezing line)", 11, "end", True, "var(--muted)")
+    g += box(1000, 14, 190, "NEB", sub="Eurotherm") + box(14, AY - 55, 190, "WEB", sub="Eurotherm")
+    g += box(650, 100, 350, "FCEB", 2, sub="Eurotherm 2") + box(650, 275, 350, "FCIB", 2, sub="Eurotherm 2")
+    g += box(850, AY - 40, 340, "CEB", 2, sub="Eurotherm") + box(734, 660, 350, "MCB", 2, sub="Eurotherm")
+    g += box(14, 660, 350, "INJ", 2, sub="BACnet") + box(374, 660, 350, "DET", 2, sub="BACnet")
+    g += box(734, 772, 190, "OPT", sub="Eurotherm") + box(934, 772, 250, "COB", sub="Eurotherm")
+    g = g.replace(">Filter cavity end building<", ">Filter cavity end<").replace(">Filter cavity input building<", ">Filter cavity input<").replace(">Mode Cleaner building<", ">Mode Cleaner<")
+    figure = '<figure><h2>Air conditioning on the site</h2>%s<figcaption>Schematic, not to scale. One mark per regulation loop: measured value / setpoint, then the output of its regulator in per cent. ' \
+             'A line without setpoint is a value that is only read. The injection and detection laboratories are in the Central Building. State on %s UTC.</figcaption></figure>' % (
+                 svg(W, H, "Air conditioning loops on the Virgo site", g), stamp(now))
+
+    def icon(state):
+        return '<svg width="20" height="20" viewBox="0 0 20 20">%s</svg>' % loop_chip(3, 10, {"label": ""}, {"state": state, "text": "", "tip": ""})
+    legend = "".join("<li>%s<span>%s</span></li>" % (icon(st), words) for st, words in (
+        ("ok", "at its setpoint, no alarm"), ("warn", "away from its setpoint, or regulator output at 100 % most of the time"),
+        ("bad", "alarm of the controller"), ("none", "no data")))
+    body = major_card(args.data, t0, now) + figure + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul>' \
+        '<p class="small" style="margin-top:10px">Distances reported: 0.5 °C on temperatures (0.2 °C on the TCS chillers, 1 °C on saturation temperatures), 5 Pa on room pressures, ' \
+        '25 Pa on the supply pressure, 10 %% RH, 0.3 m/s. These are choices of the supervisor, to be adjusted in <code>config/hvac.csv</code>.</p></section>' % legend
+    body += anomalies_card(items, "%s to %s" % (day(t0), day(now)), (T_TOPIC, P_TOPIC, H_TOPIC, L_TOPIC, N_TOPIC))
+    num = lambda v, u="degC": "–" if v is None else fmt(v, u)
+    trs = ""
+    for u, r in zip(loops, res):
+        trs += "<tr><td>%s</td><td>%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td>%s</td></tr>" % (
+            esc(HVAC_PLACE[u["place"]]), esc(u["label"]), u["value"], num(r["v"], u["unit"]), num(r["sp"], u["unit"]), num(r["o"], "degC"),
+            num(r["mean"], u["unit"]), num(r["lo"], u["unit"]), num(r["hi"], u["unit"]),
+            "–" if r["out"] is None else "%.0f" % (100 * r["out"]), UNIT[u["unit"]])
+    body += '<section class="card"><h2>All loops</h2><div class="scroll"><table class="list"><thead><tr><th>Place</th><th>Loop</th><th>Channel</th><th class=n>Now</th><th class=n>Setpoint</th>' \
+            '<th class=n>Output, %</th><th class=n>Mean</th><th class=n>Lowest</th><th class=n>Highest</th><th class=n>Outside, % of time</th><th>Unit</th></tr></thead><tbody>' + trs + '</tbody></table></div></section>'
+    first = d.t[0] if len(d.t) else now
+    lead = "Regulation loops of the Virgo air conditioning read by the two Eurotherm servers and by the BACnet server of the injection and detection laboratories: %d loops. " \
+           "State on %s UTC and the %d days before%s. The BACnet server of the 1500 W building is left out." % (
+               len(loops), stamp(now), days, " (data since %s)" % stamp(first) if first > t0 + 86400 else "")
+    return page("Air conditioning: regulation loops on the site", lead, body)
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=("vacuum", "safety", "power"))
+    p.add_argument("what", choices=("vacuum", "safety", "power", "hvac"))
     p.add_argument("--data", default="/var/lib/suai")
     p.add_argument("--days", type=float, default=7)
     p.add_argument("--now", type=float, default=None)
+    p.add_argument("--archive", default=None, help="trend files for the days before the supervisor followed the channels (hvac)")
     p.add_argument("--out", required=True)
     a = p.parse_args()
     a.now = a.now or time.time()
-    pathlib.Path(a.out).write_text({"vacuum": vacuum, "safety": safety, "power": power}[a.what](a))
+    pathlib.Path(a.out).write_text({"vacuum": vacuum, "safety": safety, "power": power, "hvac": hvac}[a.what](a))
     print("written", a.out)
 
 
