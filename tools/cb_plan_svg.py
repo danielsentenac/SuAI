@@ -52,7 +52,7 @@ rect(548, 518, 605, 625, C); text(554, 534, "CENTRAL", 11.5, True); text(554, 53
 rect(605, 518, 664, 560, C); text(610, 531, "PERSONNEL SAS", 10, True); text(610, 531, "10,000", 10.5, op=.75, dy=13)
 rect(605, 560, 664, 585, C); text(610, 573, "ASSEMBLY SAS", 10, True); text(610, 573, "1,000", 10.5, op=.75, dy=12)
 rect(605, 585, 664, 662, C); text(611, 603, "PAYLOAD", 11.5, True); text(611, 603, "ASSEMBLY", 11.5, True, dy=13); text(611, 603, "class 100", 10.5, op=.75, dy=26)
-rect(548, 625, 605, 662, C); text(554, 640, "BENCH LAB", 11.5, True); text(554, 640, "10,000", 10.5, op=.75, dy=13)
+rect(548, 625, 605, 662, C); text(554, 640, "MIRROR LAB", 11.5, True); text(554, 640, "10,000", 10.5, op=.75, dy=13)
 door(664, 540, False, "var(--panel)"); door(605, 540, False); door(652, 560, True, w=6); door(652, 585, True, w=6)
 door(605, 607, False, w=7); door(577, 625, True, w=7)
 # sensors
@@ -100,7 +100,7 @@ for k, (n, r, v) in enumerate(rows):
         lx - 10, 292 + 20 * k, n, lx + 18, 292 + 20 * k, r, lx + 215, 292 + 20 * k, v))
 o.append('</g>')
 svg = ('<svg viewBox="0 0 1140 800" role="img" aria-label="Plan of the Central Building at tower level. The Main Hall holds the seven towers and is the pressure reference. '
-       'South-east of the towers is the clean-room block: Central Zone, Personnel SAS, Assembly SAS, Payload Assembly Lab and Bench Lab. The Laser Lab is south-west, '
+       'South-east of the towers is the clean-room block: Central Zone, Personnel SAS, Assembly SAS, Payload Assembly Lab and Mirror Lab. The Laser Lab is south-west, '
        'the Detection Lab north-east. Five differential-pressure sensors and eight particle counters are marked.">\n      ' + "\n      ".join(o) + "\n    </svg>")
 p = pathlib.Path(__file__).resolve().parent.parent / "reports/cb_cleanrooms/index.html"
 s = p.read_text()

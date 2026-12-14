@@ -69,7 +69,7 @@ li + li { margin-top: 4px; }
 
   <figure>
     <div class="scroll">
-    <svg viewBox="0 0 1140 800" role="img" aria-label="Plan of the Central Building at tower level. The Main Hall holds the seven towers and is the pressure reference. South-east of the towers is the clean-room block: Central Zone, Personnel SAS, Assembly SAS, Payload Assembly Lab and Bench Lab. The Laser Lab is south-west, the Detection Lab north-east. Five differential-pressure sensors and eight particle counters are marked.">
+    <svg viewBox="0 0 1140 800" role="img" aria-label="Plan of the Central Building at tower level. The Main Hall holds the seven towers and is the pressure reference. South-east of the towers is the clean-room block: Central Zone, Personnel SAS, Assembly SAS, Payload Assembly Lab and Mirror Lab. The Laser Lab is south-west, the Detection Lab north-east. Five differential-pressure sensors and eight particle counters are marked.">
       <defs><marker id="ref" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="currentColor"/></marker></defs>
       <rect x="302" y="34" width="214" height="87" fill="none" stroke="currentColor" stroke-width="1.5"/>
       <text x="409" y="74" font-size="11" text-anchor="middle" opacity="0.7" fill="currentColor">NORTH GALLERY</text>
@@ -137,7 +137,7 @@ li + li { margin-top: 4px; }
       <text x="602" y="643" font-size="11.5" font-weight="600" fill="currentColor">ASSEMBLY</text>
       <text x="602" y="656" font-size="10.5" opacity="0.75" fill="currentColor">class 100</text>
       <rect x="492" y="669" width="99" height="65" fill="var(--clean)" stroke="currentColor" stroke-width="2"/>
-      <text x="502" y="695" font-size="11.5" font-weight="600" fill="currentColor">BENCH LAB</text>
+      <text x="502" y="695" font-size="11.5" font-weight="600" fill="currentColor">MIRROR LAB</text>
       <text x="502" y="708" font-size="10.5" opacity="0.75" fill="currentColor">10,000</text>
       <line x1="694" y1="504" x2="694" y2="536" stroke="var(--panel)" stroke-width="5"/>
       <line x1="694" y1="504" x2="708" y2="516" stroke="currentColor" stroke-width="1.5"/>
@@ -220,7 +220,7 @@ li + li { margin-top: 4px; }
           <tr><td><span class="tag pc">PC5</span></td><td>Detection Lab</td><td><code>…_PC5_UM*</code></td><td class="num">no flow</td></tr>
           <tr><td><span class="tag pc">PC6</span></td><td>SAS: drawn in the Personnel SAS</td><td><code>…_PC6_UM*</code></td><td class="num">0</td></tr>
           <tr><td><span class="tag pc">PC7</span></td><td>Payload Assembly Lab</td><td><code>…_PC7_UM*</code></td><td class="num">0</td></tr>
-          <tr><td><span class="tag pc">PC8</span></td><td>Mirror clean room: drawn in the Bench Lab</td><td><code>…_PC8_UM*</code></td><td class="num">0</td></tr>
+          <tr><td><span class="tag pc">PC8</span></td><td>Mirror Lab</td><td><code>…_PC8_UM*</code></td><td class="num">0</td></tr>
         </tbody>
       </table>
       </div>
@@ -233,7 +233,7 @@ li + li { margin-top: 4px; }
     <ul>
       <li>Room positions, clean-room classes and sensor positions P1 to P5 follow the plan. Door positions are approximate.</li>
       <li>Access chains: PC6 (SAS) comes first, then PC7 (Payload), PC2 (Base Room) and PC8 (Mirror). On the detection side PC3 (SAS) comes before PC5 (clean room).</li>
-      <li>The plan names the rooms Central Zone, Personnel SAS, Assembly SAS, Payload Assembly Lab and Bench Lab. Placing the Base Room counter (PC2) in the Central Zone and the Mirror counter (PC8) in the Bench Lab is a guess.</li>
+      <li>The room the plan calls "Lab. Benches" is the Mirror Lab, where PC8 sits. Placing the Base Room counter (PC2) in the Central Zone is a guess.</li>
       <li>The Detection SAS (PC3) is placed at the acoustic-enclosure entrance east of the DT tower, where P2 sits. This is a guess too.</li>
       <li>P1 is Main Hall minus outside and should be positive. It reads about 33 Pa negative.</li>
       <li>P3 reads close to zero: the Personnel SAS is at Main Hall pressure.</li>
