@@ -265,6 +265,69 @@ def cross_check(events, rooms, items):
             for room, it in named if not it.get("entry")]
 
 
+# ---------------------------------------------------------------- outside weather
+# Wind shakes the hall-to-outside pressure (its swing within a minute follows the wind speed almost one to one)
+# and, when strong, the clean rooms too; its direction sets the sign of the hall pressure. Vacuum logbook entry
+# 253 (Aug 2026) relates the dust of the hall to the same wind. The weather channels are in the archive only.
+WIND, WIND_DIR, TEMP = "ENV_METEO_WIND_SPD", "ENV_METEO_WIND_DIR", "ENV_METEO_TE"
+WIND_STRONG = 20.0                   # km/h, hourly mean: from here the clean-room sensors swing more than at rest
+WIND_CLASSES = ((0, 10, "calm, below 10 km/h"), (10, 20, "10 to 20 km/h"), (20, 1000, "strong, 20 km/h and more"))
+SECTORS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+
+
+def sector(deg):
+    return SECTORS[int(((deg + 22.5) % 360) // 45)]
+
+
+def weather(store, t0, t1):
+    """Per-minute wind speed (km/h), direction (degrees) and temperature, or None when the store has none."""
+    m = store.read_minutes([WIND, WIND_DIR, TEMP], t0, t1)
+    t = np.asarray(m["t"], float)
+    if not len(t) or not np.isfinite(m["mean"][:, 0]).any():
+        return None
+    return {"t": t, "wind": m["mean"][:, 0], "gust": m["max"][:, 0], "dir": m["mean"][:, 1], "temp": m["mean"][:, 2]}
+
+
+def attach_wind(events, w):
+    """Give each event the mean wind of the hour around it (km/h) and its direction; None when unknown."""
+    for e in events:
+        e["wind"] = e["wind_dir"] = None
+        if w is not None:
+            sel = (w["t"] >= e["start"] - 1800) & (w["t"] < e["start"] + 1800) & np.isfinite(w["wind"])
+            if sel.sum() >= 20:
+                e["wind"], e["wind_dir"] = float(np.mean(w["wind"][sel])), sector(float(np.median(w["dir"][sel])))
+
+
+def wind_note(e):
+    if e.get("wind") is None or e["wind"] < WIND_STRONG:
+        return ""
+    return " Strong wind at that time (%.0f km/h from %s): the pressure may have moved without a door." % (e["wind"], e["wind_dir"])
+
+
+def hall_by_wind(t, mean, lo, hi, w):
+    """How the hall-to-outside pressure (Pa) follows the wind in a period: rows per wind class and per direction
+    (hours, median of the hourly mean pressure, median swing within a minute)."""
+    if w is None or not len(t):
+        return [], []
+    _, i, j = np.intersect1d(t, w["t"], return_indices=True)
+    hour = (t[i] // 3600).astype(int)
+    rows = []
+    for h in np.unique(hour):
+        k = hour == h
+        if k.sum() >= 30 and np.isfinite(mean[i][k]).sum() >= 30 and np.isfinite(w["wind"][j][k]).sum() >= 30:
+            rows.append((np.nanmean(w["wind"][j][k]), np.nanmedian(w["dir"][j][k]), np.nanmean(mean[i][k]), np.nanmean((hi - lo)[i][k])))
+    if not rows:
+        return [], []
+    r = np.array(rows)
+    by_speed = [(label, int(sel.sum()), float(np.median(r[sel, 2])), float(np.median(r[sel, 3])))
+                for a, b, label in WIND_CLASSES for sel in [(r[:, 0] >= a) & (r[:, 0] < b)] if sel.sum()]
+    windy = r[r[:, 0] >= 10]
+    sec = np.array([sector(x) for x in windy[:, 1]]) if len(windy) else np.array([])
+    by_dir = [(name, int((sec == name).sum()), float(np.median(windy[sec == name, 2])), float(np.median(windy[sec == name, 3])))
+              for name in SECTORS if (sec == name).sum() >= 3]
+    return by_speed, by_dir
+
+
 # ---------------------------------------------------------------- instrument status of the fixed counters
 # The status is trusted from this time on: the acquisition sequence was updated on 14 Dec 2026 so that it reads
 # 0 when the counter works and an error code when it does not. Before, it stayed latched on the last error.
@@ -498,6 +561,8 @@ def describe(e):
     log = ("   logbook: " + " | ".join(e["logbook"][:2]) if e.get("logbook")
            else "   logbook, not at that time: " + " | ".join(e["later"][:2]) if e.get("later")
            else "   no logbook mention of this area that day or the %d days after" % LATER)
+    if e.get("wind") is not None and e["wind"] >= WIND_STRONG:
+        log += "   STRONG WIND %.0f km/h %s" % (e["wind"], e["wind_dir"])
     room = e["room"].split(" (PC6")[0]
     if e["kind"] == "particles alone":
         return "%s  %-26s particles rise with no pressure dip: %s%s" % (when(e["start"]), room, _particles(e["particles"]), log)
@@ -553,11 +618,11 @@ def anomalies(events, hall, levels, rooms):
             alone.setdefault(e["room"], []).append(e)
         elif e["kind"] == "loss of overpressure":
             text = "%s UTC, %s: overpressure lost for %.0f min (%+.0f \u2192 %+.0f Pa)" % (stamp, name(e["room"]), e["seconds"] / 60, e["level"], e["lowest"])
-            out.append((1, e["start"], text + "; particles rose: " + _short(e["particles"]) + "." + log) if e["particles"]
-                       else (2, e["start"], text + ", no particle rise." + log))
+            out.append((1, e["start"], text + "; particles rose: " + _short(e["particles"]) + "." + log + wind_note(e)) if e["particles"]
+                       else (3 if wind_note(e) else 2, e["start"], text + ", no particle rise." + log + wind_note(e)))
         elif e["particles"]:
             out.append((2, e["start"], "%s UTC, %s: door opening (%+.0f \u2192 %+.0f Pa) followed by particles: %s.%s"
-                        % (stamp, name(e["room"]), e["level"], e["lowest"], _short(e["particles"]), log)))
+                        % (stamp, name(e["room"]), e["level"], e["lowest"], _short(e["particles"]), log + wind_note(e))))
     for room, ev in alone.items():
         top = max(ev, key=lambda e: max(v[1] for sizes in e["particles"].values() for v in sizes.values()))
         out.append((3, ev[0]["start"], "%s: %d particle rises with no pressure dip, %d of them with a logbook mention of the area that day or the %d days after; the largest on %s UTC (%s).%s"

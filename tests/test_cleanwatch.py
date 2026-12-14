@@ -172,3 +172,20 @@ def test_counter_instrument_status(tmp_path):
     text = cw.counters_section(Store(tmp_path), counters, t0, t0 + 7200)
     assert "1500W PC2" in text and "FLOW ERROR since" in text and "already at" not in text and "1 of 3 counters OK now" in text
     assert cw.instr_text(6) == "PhotoAmp error, Flow error" and cw.counter_states(Store(tmp_path), counters, 0, cw.STATUS_FROM)[0]["state"] == "no data"
+
+
+def test_wind_is_attached_to_events_and_the_hall_follows_it():
+    t = 1.8e9 + 60 * np.arange(600.0)
+    wind = np.where(np.arange(600) < 300, 5.0, 30.0)
+    w = {"t": t, "wind": wind, "gust": wind, "dir": np.where(np.arange(600) < 300, 80.0, 250.0), "temp": np.full(600, 10.0)}
+    ev = [dict(room="Laser Lab (INJ)", kind="loss of overpressure", start=t[60], end=0, seconds=900, level=113, lowest=60, particles={}),
+          dict(room="Laser Lab (INJ)", kind="loss of overpressure", start=t[400], end=0, seconds=900, level=113, lowest=60, particles={})]
+    cw.attach_wind(ev, w)
+    assert round(ev[0]["wind"]) == 5 and ev[1]["wind_dir"] == "W" and cw.wind_note(ev[0]) == "" and "Strong wind" in cw.wind_note(ev[1])
+    got = cw.anomalies(ev, [], [], [dict(room="Laser Lab (INJ)", deltap="VAC_DELTAP5_PRESSURE", counters="1", logbook="x")])
+    assert sorted(g[0] for g in got) == [2, 3]                     # the one in strong wind is rated lower
+    mean = np.where(np.arange(600) < 300, -30.0, 80.0)
+    swing = np.where(np.arange(600) < 300, 10.0, 200.0)
+    by_speed, by_dir = cw.hall_by_wind(t, mean, mean - swing / 2, mean + swing / 2, w)
+    assert [(r[0].split(",")[0], r[1], round(r[2]), round(r[3])) for r in by_speed] == [("calm", 5, -30, 10), ("strong", 5, 80, 200)]
+    assert [(r[0], round(r[2])) for r in by_dir] == [("W", 80)] and cw.sector(350) == "N" and cw.hall_by_wind(t, mean, mean, mean, None) == ([], [])

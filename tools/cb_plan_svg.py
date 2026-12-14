@@ -15,6 +15,7 @@ from suai.store import Store  # noqa: E402
 ap = argparse.ArgumentParser(description="Clean-room plan with the pressures and particle counts of one period (default: the last 7 full days).")
 ap.add_argument("--data", default="/var/lib/suai", help="store with the per-minute values")
 ap.add_argument("--status-data", help="store holding the status and acquisition-setting channels, if not the same")
+ap.add_argument("--weather-data", help="store holding the weather channels (taken from the archive), if not the same")
 ap.add_argument("--end", help="first day after the period, YYYY-MM-DD (default: today, UTC)")
 ap.add_argument("--days", type=int, default=7)
 ap.add_argument("--out", default=str(pathlib.Path(__file__).resolve().parent.parent / "reports/cb_cleanrooms/index.html"))
@@ -212,6 +213,8 @@ if db.exists():                                               # logbook entries 
     con = cleanwatch.open_db(db)
     cleanwatch.fetch_logbook(con, t0, t1 + cleanwatch.LATER * 86400)   # also the days after: work is often reported later
     cleanwatch.cross_check(events, rooms_cfg, cleanwatch.logbook_items(con, t0, t1))
+wx = cleanwatch.weather(Store(args.weather_data or args.data), t0, t1)
+cleanwatch.attach_wind(events, wx)
 found = cleanwatch.anomalies(events, cleanwatch.hall_from_store(store, t0, t1), cleanwatch.room_levels(store, rooms_cfg, t0 - 86400, t1), rooms_cfg)   # one day more, to see a change on the first day
 if together.sum() > 30:
     k = np.flatnonzero(together)
@@ -336,8 +339,43 @@ tables = '''<div class="tables">
   </div>
 
   ''' % (dp_rows, pc_rows)
+# weather of the period and what it did to the hall pressure
+if wx is not None:
+    k1 = names.index("VAC_DELTAP1_PRESSURE")
+    by_speed, by_dir = cleanwatch.hall_by_wind(tm[week], m["mean"][week, k1] * 1000, m["min"][week, k1] * 1000, m["max"][week, k1] * 1000, wx)
+    pa = lambda v: ("%+.0f Pa" % v).replace("-", "\u2212")
+    row = lambda r: "          <tr><td>%s</td><td class=\"num\">%d</td><td class=\"num\">%s</td><td class=\"num\">%.0f Pa</td></tr>\n" % (r[0], r[1], pa(r[2]), r[3])
+    strong = int((wx["wind"] >= cleanwatch.WIND_STRONG).sum() / 60)
+    head = "Temperature %.0f to %.0f \u00b0C (mean %.0f). Wind: mean %.0f km/h, strongest gust %.0f km/h, %d h at %d km/h or more." % (
+        round(np.nanmin(wx["temp"])) + 0.0, round(np.nanmax(wx["temp"])) + 0.0, np.nanmean(wx["temp"]), np.nanmean(wx["wind"]), np.nanmax(wx["gust"]), strong, cleanwatch.WIND_STRONG)
+    weather_card = '''<section class="card" id="weather">
+    <h2>Outside weather and the Main Hall pressure, %s</h2>
+    <p>%s</p>
+    <div class="tables">
+      <div class="scroll"><table>
+        <thead><tr><th>Wind speed</th><th class="num">Hours</th><th class="num">P1, hall \u2212 outside</th><th class="num">P1 swing in a minute</th></tr></thead>
+        <tbody>
+%s        </tbody>
+      </table></div>
+      <div class="scroll"><table>
+        <thead><tr><th>Wind from (10 km/h and more)</th><th class="num">Hours</th><th class="num">P1, hall \u2212 outside</th><th class="num">P1 swing in a minute</th></tr></thead>
+        <tbody>
+%s        </tbody>
+      </table></div>
+    </div>
+    <p class="small">Medians of hourly values. The swing is the difference between the highest and the lowest reading within a minute. Weather from the central station, taken from the archive.</p>
+  </section>
+
+  ''' % (period, head, "".join(row(r) for r in by_speed), "".join(row(r) for r in by_dir))
+else:
+    weather_card = ""
 a, b = s.index('<div class="tables">'), s.index('<section class="card" id="anomalies">')
-s = s[:a] + tables + s[b:]
+if 'id="weather"' in s:
+    b = s.index('<section class="card" id="weather">')
+    b2 = s.index('<section class="card" id="anomalies">')
+    s = s[:b] + s[b2:]
+    b = s.index('<section class="card" id="anomalies">')
+s = s[:a] + tables + weather_card + s[b:]
 a, b = s.index("Pressures a"), s.index("</figcaption>")
 s = s[:a] + "Pressures and particle counts are means over %s; a counter is only counted while it has flow. Particle counts are per size channel, not cumulative: the 0.3 \u00b5m figure does not include the larger particles. A dip is a downward excursion of the pressure from its level of the hour before, as a door opening makes; a peak is an upward one. Only those larger than the size trained for each sensor are counted." % period + s[b:]
 p.write_text(s)
