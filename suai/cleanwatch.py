@@ -319,7 +319,7 @@ def _particles(p):
 
 def describe(e):
     log = "   logbook: " + " | ".join(e["logbook"][:2]) if e.get("logbook") else "   no logbook mention of this area"
-    room = e["room"].split(" (Base")[0]
+    room = e["room"].split(" (PC6")[0]
     if e["kind"] == "particles alone":
         return "%s  %-26s particles rise with no pressure dip: %s%s" % (when(e["start"]), room, _particles(e["particles"]), log)
     tail = "PARTICLES ROSE: " + _particles(e["particles"]) if e["particles"] else "no particle rise"
@@ -364,13 +364,13 @@ def section(events, rooms, days, full=False, hall=(), slots=(), levels=()):
     latest = {room: v for day, room, v in sorted(levels)}
     for day, room, a, b in level_changes(levels):
         out.append("  OVERPRESSURE CHANGED  %s  %s: %+.0f -> %+.0f Pa (daily median)" % (
-            time.strftime("%d %b", time.gmtime(day * 86400)), room.split(" (Base")[0], a, b))
+            time.strftime("%d %b", time.gmtime(day * 86400)), room.split(" (PC6")[0], a, b))
     for r in rooms:
         if r["deltap"] == HALL:
             continue
         if r["room"] in latest and latest[r["room"]] < MIN_LEVEL:
             out.append("  %-26s NO OVERPRESSURE: %+.0f Pa against the Main Hall, door openings cannot be seen"
-                       % (r["room"].split(" (Base")[0], latest[r["room"]]))
+                       % (r["room"].split(" (PC6")[0], latest[r["room"]]))
         ev = [e for e in events if e["room"] == r["room"]]
         doors = [e for e in ev if e["kind"] == "door"]
         dirty = [e for e in doors if e["particles"]]
@@ -378,7 +378,7 @@ def section(events, rooms, days, full=False, hall=(), slots=(), levels=()):
         alone = [e for e in ev if e["kind"] == "particles alone"]
         out.append("  %-26s %3d door openings (%.0f min open in all), %d followed by a particle rise; "
                    "%d losses of overpressure; %d particle rises without a dip"
-                   % (r["room"].split(" (Base")[0], len(doors), sum(e["seconds"] for e in doors) / 60, len(dirty), len(losses), len(alone)))
+                   % (r["room"].split(" (PC6")[0], len(doors), sum(e["seconds"] for e in doors) / 60, len(dirty), len(losses), len(alone)))
     if slots:
         out.append("  Interventions announced in the logbook, and what the sensors saw then:")
         for room, it, seen in slots:
