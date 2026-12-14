@@ -166,7 +166,7 @@ for k, (n, r) in enumerate(rows):
         lx - 10, yy, n, lx + 18, yy, r, lx + 140, yy, mean_pa, lx + 178, yy, n_dips, lx + 218, yy, n_peaks))
 rooms = ("Laser Lab", "Base Room", "DET SAS", "Main Hall", "DET Lab", "SAS", "Payload", "Mirror Lab")
 y0 = 420
-o.append('<text x="%d" y="%d" font-size="11" opacity=".75">mean particle counts</text><text x="%d" y="%d" font-size="11" opacity=".75" text-anchor="end">\u2265 0.3 \u00b5m</text><text x="%d" y="%d" font-size="11" opacity=".75" text-anchor="end">\u2265 0.5 \u00b5m</text>'
+o.append('<text x="%d" y="%d" font-size="11" opacity=".75">mean particle counts, per size channel</text><text x="%d" y="%d" font-size="11" opacity=".75" text-anchor="end">0.3 \u00b5m</text><text x="%d" y="%d" font-size="11" opacity=".75" text-anchor="end">0.5 \u00b5m</text>'
          % (lx - 10, y0, lx + 160, y0 + 18, lx + 215, y0 + 18))
 for k, r in enumerate(rooms):
     y = y0 + 38 + 19 * k
@@ -317,6 +317,6 @@ tables = '''<div class="tables">
 a, b = s.index('<div class="tables">'), s.index('<section class="card" id="anomalies">')
 s = s[:a] + tables + s[b:]
 a, b = s.index("Pressures a"), s.index("</figcaption>")
-s = s[:a] + "Pressures and particle counts are means over %s; a counter is only counted while it has flow. A dip is a downward excursion of the pressure from its level of the hour before, as a door opening makes; a peak is an upward one. Only those larger than the size trained for each sensor are counted." % period + s[b:]
+s = s[:a] + "Pressures and particle counts are means over %s; a counter is only counted while it has flow. Particle counts are per size channel, not cumulative: the 0.3 \u00b5m figure does not include the larger particles. A dip is a downward excursion of the pressure from its level of the hour before, as a door opening makes; a peak is an upward one. Only those larger than the size trained for each sensor are counted." % period + s[b:]
 p.write_text(s)
 print("plan written for", period)
