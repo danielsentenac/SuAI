@@ -50,7 +50,13 @@ door(672, 482, False, "var(--panel)"); door(703, 430, True)
 rect(365, 612, 545, 662, C); text(375, 630, "LASER LAB (INJ)", 12, True); text(375, 630, "class 100,000", 10.5, op=.75, dy=14)
 door(440, 612, True, "var(--panel)", 8)
 # clean-room block
-rect(548, 518, 605, 625, C); text(554, 534, "CENTRAL", 11.5, True); text(554, 534, "ZONE", 11.5, True, dy=13); text(554, 534, "class 10,000", 10.5, op=.75, dy=26); text(554, 534, "stairs down", 10.5, op=.75, dy=39)
+rect(548, 518, 605, 625, C);
+# stairs down to the Base Room: treads, and an arrow in the direction of descent
+o.append('<rect x="%d" y="%d" width="%d" height="%d" fill="var(--panel)" stroke="currentColor" stroke-width="1.2"/>' % (X(553), Y(523), X(600) - X(553), Y(541) - Y(523)))
+for k in range(1, 8):
+    o.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="currentColor" stroke-width="1"/>' % (X(553 + 47 * k / 8), Y(523), X(553 + 47 * k / 8), Y(541)))
+o.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="currentColor" stroke-width="1.5" marker-end="url(#ref)"/>' % (X(597), Y(532), X(557), Y(532)))
+text(554, 553, "stairs down", 10.5, op=.85); text(554, 553, "to Base Room", 10.5, op=.85, dy=13)
 rect(605, 518, 664, 560, C); text(610, 531, "PERSONNEL SAS", 10, True); text(610, 531, "10,000", 10.5, op=.75, dy=13)
 rect(605, 560, 664, 585, C); text(610, 573, "ASSEMBLY SAS", 10, True); text(610, 573, "1,000", 10.5, op=.75, dy=12)
 rect(605, 585, 664, 662, C); text(611, 603, "PAYLOAD", 11.5, True); text(611, 603, "ASSEMBLY", 11.5, True, dy=13); text(611, 603, "class 100", 10.5, op=.75, dy=26)
@@ -74,7 +80,8 @@ def chain(*pts):
     o.append('<polyline points="%s" fill="none" stroke="var(--pc)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#chain)"/>'
              % " ".join("%.0f,%.0f" % a for a in q))
 chain((652, 546), (645, 645))                                 # SAS -> Payload
-chain((652, 546), (600, 568), (553, 568), (528, 460))             # SAS -> Central Zone stairs -> Base Room
+chain((652, 546), (601, 532))                                 # SAS -> stairs
+chain((552, 526), (528, 460))                                 # stairs -> Base Room
 chain((652, 546), (597, 572), (593, 651))                     # SAS -> Mirror
 chain((703, 487), (715, 410))                                 # Detection SAS -> Detection clean room
 o.append('<g font-family="var(--mono)" font-size="11" font-weight="500" text-anchor="middle">')
