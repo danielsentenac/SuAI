@@ -1,4 +1,4 @@
-"""Liquid-nitrogen tanks of the Central, North End and West End buildings: level, refills, consumption.
+"""Liquid-nitrogen tanks of the Central, North End and West End buildings: level (m3), refills, consumption.
 
 One value per tank and per hour is kept (median level and pressure of the valid readings), from the archive
 for the past and from the buffer every day. The report gives the level, the refills seen, the consumption
@@ -80,7 +80,7 @@ def refills(hours, level, size):
 
 
 def consumption(hours, level, fills):
-    """Level lost per day between refills (median of the pairwise slopes of each stretch, weighted by its length)."""
+    """Level (m3) lost per day between refills (median of the pairwise slopes of each stretch, weighted by its length)."""
     edges = [hours[0] - 1] + [f[0] for f in fills] + [hours[-1] + 1]
     rates, weights = [], []
     spans = [((hours > a + 4) & (hours < b)) for a, b in zip(edges[:-1], edges[1:])]   # 4 hours to settle after a filling
@@ -117,29 +117,29 @@ def warnings(m):
     if m["rate"] and m["rate"] > 0 and m["level"] / m["rate"] < DAYS_LEFT:
         out.append("EMPTY IN %.1f DAYS at the present consumption" % (m["level"] / m["rate"]))
     if m["top"] and m["level"] < LOW * m["top"]:
-        out.append("LEVEL LOW: %.1f, the highest seen is %.1f" % (m["level"], m["top"]))
+        out.append("LEVEL LOW: %.1f m3, the highest seen is %.1f m3" % (m["level"], m["top"]))
     return out
 
 
 def section(con, now, days):
     stamp = lambda x: time.strftime("%d %b", time.gmtime(x)).lstrip("0")
-    out = ["LIQUID-NITROGEN TANKS  (level in the unit of the level channel; a refill is a rise of %d %% of the highest level seen, or more)" % (100 * REFILL)]
+    out = ["LIQUID-NITROGEN TANKS  (level in m3 of liquid nitrogen; a refill is a rise of %d %% of the highest level seen, or more)" % (100 * REFILL)]
     for code, title in TANKS:
         m = measure(con, code, now - days * 86400, now)
         if m is None:
             out.append("%s: no data" % title)
             continue
         before = measure(con, code, now - 2 * days * 86400, now - days * 86400)
-        line = "%s: level %.1f" % (title, m["level"])
+        line = "%s: level %.1f m3" % (title, m["level"])
         if now - m["last"] > 6 * 3600:
             line += " (last valid reading %s UTC)" % time.strftime("%d %b %H:%M", time.gmtime(m["last"]))
-        line += ", lowest %.1f on %s" % (m["lowest"], stamp(m["lowest_at"]))
+        line += ", lowest %.1f m3 on %s" % (m["lowest"], stamp(m["lowest_at"]))
         if m["bar"] is not None:
             line += "; pressure %.2f bar (%.2f to %.2f)" % (m["bar"], m["bar_min"], m["bar_max"])
         out.append(line)
-        out.append("  refills: %s" % (", ".join("%s %.1f -> %.1f" % (stamp(h * 3600), a, b) for h, a, b in m["fills"]) or "none seen"))
+        out.append("  refills: %s" % (", ".join("%s %.1f -> %.1f m3 (+%.1f)" % (stamp(h * 3600), a, b, b - a) for h, a, b in m["fills"]) or "none seen"))
         if m["rate"] is not None:
-            text = "  consumption: %.2f per day" % m["rate"]
+            text = "  consumption: %.2f m3 per day" % m["rate"]
             if before and before["rate"]:
                 change = m["rate"] / before["rate"] - 1
                 text += " (%.2f in the period before%s)" % (before["rate"], ", %+.0f %%" % (100 * change) if abs(change) >= 0.25 else "")
