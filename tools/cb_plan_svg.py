@@ -48,7 +48,7 @@ rect(672, 430, 735, 505, C, dash="5 3"); text(703, 452, "DET SAS", 11, True, anc
 door(672, 482, False, "var(--panel)"); door(703, 430, True)
 # laser lab
 rect(365, 612, 545, 662, C); text(375, 630, "LASER LAB (INJ)", 12, True); text(375, 630, "class 100,000", 10.5, op=.75, dy=14)
-door(545, 630, False, "var(--panel)", 7)
+door(440, 612, True, "var(--panel)", 8)
 # clean-room block
 rect(548, 518, 605, 625, C); text(554, 534, "CENTRAL", 11.5, True); text(554, 534, "ZONE", 11.5, True, dy=13); text(554, 534, "class 10,000", 10.5, op=.75, dy=26); text(554, 534, "stairs down", 10.5, op=.75, dy=39)
 rect(605, 518, 664, 560, C); text(610, 531, "PERSONNEL SAS", 10, True); text(610, 531, "10,000", 10.5, op=.75, dy=13)
@@ -58,7 +58,7 @@ rect(548, 625, 605, 662, C); text(554, 640, "MIRROR LAB", 11.5, True); text(554,
 door(664, 540, False, "var(--panel)"); door(605, 540, False); door(652, 560, True, w=6); door(652, 585, True, w=6)
 door(605, 607, False, w=7); door(577, 625, True, w=7)
 # sensors
-D = (("P1", 395, 312, "var(--dp)"), ("P2", 630, 430, "var(--dp)"), ("P3", 648, 512, "var(--dp)"), ("P4", 668, 600, "var(--dp)"), ("P5", 470, 612, "var(--dp)"))
+D = (("P1", 395, 312, "var(--dp)"), ("P2", 630, 430, "var(--dp)"), ("P3", 648, 512, "var(--dp)"), ("P4", 668, 600, "var(--dp)"), ("P5", 528, 612, "var(--dp)"))
 o.append('<g font-family="var(--mono)" font-size="11" font-weight="500" text-anchor="middle">')
 for n, x, y, c in D:
     o.append('<path d="M%d %d l15 15 l-15 15 l-15 -15 z" fill="var(--panel)" stroke="%s" stroke-width="2"/><text x="%d" y="%d" fill="%s">%s</text>' % (X(x), Y(y) - 15, c, X(x), Y(y) + 4, c, n))
