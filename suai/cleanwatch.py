@@ -268,7 +268,7 @@ def cross_check(events, rooms, items):
 # ---------------------------------------------------------------- outside weather
 # Wind shakes the hall-to-outside pressure (its swing within a minute follows the wind speed almost one to one)
 # and, when strong, the clean rooms too; its direction sets the sign of the hall pressure. Vacuum logbook entry
-# 253 (Aug 2026) relates the dust of the hall to the same wind. The weather channels are in the archive only.
+# 253 (Aug 2026) relates the dust of the hall to the same wind.
 WIND, WIND_DIR, TEMP = "ENV_METEO_WIND_SPD", "ENV_METEO_WIND_DIR", "ENV_METEO_TE"
 WIND_STRONG = 20.0                   # km/h, hourly mean: from here the clean-room sensors swing more than at rest
 WIND_CLASSES = ((0, 10, "calm, below 10 km/h"), (10, 20, "10 to 20 km/h"), (20, 1000, "strong, 20 km/h and more"))
@@ -734,6 +734,7 @@ def open_db(path):
 
 def run(store, con, rooms, t0, t1, logbook=True, thresholds=None):
     events = analyse(store, rooms, t0, t1, thresholds)
+    attach_wind(events, weather(store, t0 - 3600, t1))           # strong wind moves the pressures without a door
     if logbook:
         fetch_logbook(con, t0, t1 + LATER * 86400)
     slots = cross_check(events, rooms, logbook_items(con, t0, t1))
