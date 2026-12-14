@@ -90,3 +90,18 @@ def test_thresholds_file(tmp_path):
     f.write_text("# trained\nsensor;dip_pa;peak_pa\nA;23;49\nB;;13\n")
     assert cw.load_thresholds(f) == {"A": (23.0, 49.0), "B": (None, 13.0)}
     assert cw.load_thresholds(tmp_path / "missing.csv") == {}
+
+
+def test_trained_size_replaces_the_fixed_rule(tmp_path):
+    # a 30 Pa dip on a 114 Pa room: below the fixed rule (30 % of the level), above a trained size of 23 Pa
+    names = cw.channels(ROOMS)
+    st = Store(tmp_path)
+    for k in range(240):
+        v = np.array([0.114, 0, 0, 0, 0, 2800], float)
+        vmin = v.copy(); vmin[0] = 0.084 if k == 120 else 0.111
+        st.add_minute(1.8e9 + 60 * k, names, vmin, v, v, np.ones(len(v)))
+    st.close()
+    store = Store(tmp_path)
+    assert cw.analyse(store, ROOMS, 1.8e9, 1.8e9 + 4 * 3600) == []
+    ev = cw.analyse(store, ROOMS, 1.8e9, 1.8e9 + 4 * 3600, {"VAC_DELTAP5_PRESSURE": (23.0, 49.0)})
+    assert [e["kind"] for e in ev] == ["door"] and round(ev[0]["lowest"]) == 84

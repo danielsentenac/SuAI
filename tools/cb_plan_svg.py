@@ -100,7 +100,7 @@ for n, x, y in (("NI", 490, 388), ("WI", 420, 460), ("BS", 490, 460), ("SR", 565
 rect(365, 522, 432, 588, sw=1.2); text(398, 558, "EE room", 10.5, anchor="middle", op=.7)
 # detection lab + its entrance
 rect(588, 388, 735, 430, C); text(596, 404, "DETECTION LAB", 12, True)
-rect(672, 430, 735, 505, C, dash="5 3"); text(703, 452, "DET SAS", 11, True, anchor="middle")
+rect(672, 430, 735, 505, C); text(703, 452, "DET SAS", 11, True, anchor="middle")
 door(672, 482, False, "var(--panel)"); door(703, 430, True)
 # laser lab
 rect(365, 612, 395, 662, C); text(380, 640, "SAS", 11, True, anchor="middle")

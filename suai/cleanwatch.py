@@ -86,11 +86,13 @@ def level(t, mean):
     return out
 
 
-def dips(t, mean, lo):
-    """Door-like dips of one room from per-minute data (Pa). Returns dicts start, end, level, lowest, long."""
+def dips(t, mean, lo, size=None):
+    """Door-like dips of one room from per-minute data (Pa). size is the trained depth in Pa from which a dip
+    counts; without it the rule is 70 % of the level and 15 Pa, on rooms held at least 20 Pa above the hall.
+    Returns dicts start, end, level, lowest, long."""
     lev = level(t, mean)
     with np.errstate(invalid="ignore"):
-        low = (lev >= MIN_LEVEL) & (lo < DROP * lev) & (lev - lo >= DROP_PA)
+        low = (lev - lo > size) if size is not None else (lev >= MIN_LEVEL) & (lo < DROP * lev) & (lev - lo >= DROP_PA)
     out = []
     for a, b in _runs(low, t):
         out.append({"start": float(t[a]), "end": float(t[b] + 60), "level": float(lev[a]),
@@ -153,13 +155,13 @@ def particle_rises(t, cols):
             for a, b in _runs(high, t, gap=15 * 60)]
 
 
-def seconds_open(store, channel, d):
+def seconds_open(store, channel, d, size=None):
     """Refine a dip with the full-rate data: seconds spent below the dip threshold."""
     t, _, v = store.read_raw([channel], d["start"] - 5, d["end"] + 5)
     if not len(t):
         return d["end"] - d["start"]
     p = v[:, 0] * KPA
-    below = np.isfinite(p) & (p < DROP * d["level"]) & (d["level"] - p >= DROP_PA)
+    below = np.isfinite(p) & ((d["level"] - p > size) if size is not None else (p < DROP * d["level"]) & (d["level"] - p >= DROP_PA))
     step = float(np.median(np.diff(t))) if len(t) > 1 else 1.0
     return float(below.sum() * step)
 
@@ -277,7 +279,9 @@ def hall_state(days):
     return "negative" if days[-1]["negative"] > 0.5 else "positive"
 
 
-def analyse(store, rooms, t0, t1):
+def analyse(store, rooms, t0, t1, thresholds=None):
+    """thresholds: {channel: (dip Pa, peak Pa)} as trained, see load_thresholds."""
+    thresholds = thresholds or {}
     names = channels(rooms)
     m = store.read_minutes(names, t0 - 3600, t1)
     t = np.asarray(m["t"], float)
@@ -292,9 +296,10 @@ def analyse(store, rooms, t0, t1):
             flow = col("VAC_PCOUNTERCB_PC%s_FLOW" % n, "mean")
             ok = np.isfinite(flow) & (flow > 1000)             # a counter without flow counts nothing
             counters[n] = {label: np.where(ok, col("VAC_PCOUNTERCB_PC%s_%s" % (n, s), "max"), np.nan) for s, label in SIZES}
-        found = [] if r["deltap"] == HALL else [d for d in dips(t, mean, lo) if d["start"] >= t0]   # P1 is judged per day
+        size = thresholds.get(r["deltap"], (None, None))[0]
+        found = [] if r["deltap"] == HALL else [d for d in dips(t, mean, lo, size) if d["start"] >= t0]   # P1 is judged per day
         for d in found:
-            d["seconds"] = seconds_open(store, r["deltap"], d)
+            d["seconds"] = seconds_open(store, r["deltap"], d, size)
             resp = {"PC" + n: particle_response(t, cols, d["start"], d["end"]) for n, cols in counters.items()}
             events.append({"room": r["room"], "kind": "loss of overpressure" if d["long"] else "door", **d,
                            "particles": {k: v for k, v in resp.items() if v}})
@@ -399,7 +404,7 @@ def section(events, rooms, days, full=False, hall=(), slots=(), levels=()):
         if r["deltap"] == HALL:
             continue
         if r["room"] in latest and latest[r["room"]] < MIN_LEVEL:
-            out.append("  %-26s NO OVERPRESSURE: %+.0f Pa against the Main Hall (it should be above), door openings cannot be seen"
+            out.append("  %-26s NO OVERPRESSURE: %+.0f Pa against the Main Hall (it should be above)"
                        % (r["room"].split(" (PC6")[0], latest[r["room"]]))
         ev = [e for e in events if e["room"] == r["room"]]
         doors = [e for e in ev if e["kind"] == "door"]
@@ -443,8 +448,8 @@ def open_db(path):
     return con
 
 
-def run(store, con, rooms, t0, t1, logbook=True):
-    events = analyse(store, rooms, t0, t1)
+def run(store, con, rooms, t0, t1, logbook=True, thresholds=None):
+    events = analyse(store, rooms, t0, t1, thresholds)
     if logbook:
         fetch_logbook(con, t0, t1)
     slots = cross_check(events, rooms, logbook_items(con, t0, t1))
@@ -457,7 +462,7 @@ def daily(args):
     now = time.time()
     t0 = (now // 86400 - args.days) * 86400
     con = open_db(pathlib.Path(args.data) / "cleanroom.sqlite")
-    events, hall, slots, levels = run(Store(args.data), con, rooms, t0, now, not args.no_logbook)
+    events, hall, slots, levels = run(Store(args.data), con, rooms, t0, now, not args.no_logbook, load_thresholds(pathlib.Path(args.config).with_name("cleanroom_thresholds.csv")))
     hall = [h for h in hall if h["day"] < now // 86400]        # only finished days are judged
     save(con, events)
     save_hall(con, hall)
@@ -506,7 +511,7 @@ def show(args):
     rooms = load_rooms(args.config)
     now = time.time()
     con = open_db(pathlib.Path(args.data) / "cleanroom.sqlite")
-    events, hall, slots, levels = run(Store(args.data), con, rooms, now - args.hours * 3600, now, not args.no_logbook)
+    events, hall, slots, levels = run(Store(args.data), con, rooms, now - args.hours * 3600, now, not args.no_logbook, load_thresholds(pathlib.Path(args.config).with_name("cleanroom_thresholds.csv")))
     print(section(events, rooms, max(1, int(args.hours / 24)), True, hall, slots, levels), end="")
 
 
@@ -530,7 +535,7 @@ def replay(args):
                 store.add_minute(float(t[k]), names, z["vmin"][k, idx], z["vmean"][k, idx], z["vmax"][k, idx], np.ones(len(idx)))
         store.commit()
     con = open_db(pathlib.Path(args.scratch) / "cleanroom.sqlite")
-    events, hall, slots, levels = run(store, con, rooms, t0, t1, not args.no_logbook)
+    events, hall, slots, levels = run(store, con, rooms, t0, t1, not args.no_logbook, load_thresholds(pathlib.Path(args.config).with_name("cleanroom_thresholds.csv")))
     print(section(events, rooms, int((t1 - t0) / 86400), args.full, hall, slots, levels), end="")
 
 
