@@ -3,10 +3,11 @@
 # logbook = words (regular expression) that name the area in operator reports and other logbook entries:
 # tower interventions mean the Base Room, mirror replacement means movements in the Payload clean room.
 # P1 is hall minus outside and should be positive.
+# Detection side: PC3 is in the SAS, PC5 in the clean room behind it.
 # PC6 is in the SAS; the Payload (PC7), Base Room (PC2) and Mirror (PC8) clean rooms are all entered through it.
 room;deltap;counters;logbook
 Laser Lab (INJ);VAC_DELTAP5_PRESSURE;1;inj(ection)?[ .-]?lab|laser[ -]?lab|UTA INJ|INJ UTA|piscina
-Detection Lab;VAC_DELTAP2_PRESSURE;5+3;det(ection)?[ .-]?lab|UTA DET|DET UTA
+Detection Lab;VAC_DELTAP2_PRESSURE;3+5;det(ection)?[ .-]?lab|UTA DET|DET UTA
 SAS (PC6) and clean rooms behind (PC7, PC2, PC8);VAC_DELTAP3_PRESSURE;6+7+2+8;clean ?room|base ?room|tower intervention|payload assembly|mirror replac|spare mirror
 Payload clean room;VAC_DELTAP4_PRESSURE;7;clean ?room|payload assembly|mirror replac|spare mirror
 Main Hall against outside;VAC_DELTAP1_PRESSURE;4;HVAC|\bUTA\b|\bAHU\b|air condition|boiler|CEB hall|cleaning at CEB
