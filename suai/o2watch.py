@@ -26,7 +26,8 @@ LOW = 19.5                    # % below which a reading is reported (the usual f
 LIFE_DAYS = 548               # a sensor lasts about a year and a half
 OLD = 0.8                     # fraction of that life after which a sensor is listed as near its end
 DRIFT = -1.0                  # % of oxygen per year: a sensor losing more than this since its last step is reported
-OFFSET = 0.6                  # % of oxygen away from the other sensors of the building: reported
+MIN_LOSS = 0.25               # % of oxygen lost since the last step before a drift is believed: less is within the reading noise
+OFFSET = 1.0                  # % of oxygen away from the other sensors of the building: reported
 STEP = 0.25                   # % of oxygen between two successive daily values: a calibration or a replacement
 PLAUSIBLE = (19.0, 22.5)      # a daily value outside this is a sensor that no longer measures (seen at the end of life:
                               # the reading goes to 27-32 %, sticks there, then collapses)
@@ -183,7 +184,7 @@ def section(store, con, sensors, now, days):
             if not PLAUSIBLE[0] <= a["value"] <= PLAUSIBLE[1]:
                 why.append("READING NOT PLAUSIBLE, sensor to replace")
             else:
-                if a["drift"] is not None and a["drift"] <= DRIFT:
+                if a["drift"] is not None and a["drift"] <= DRIFT and a["loss"] >= MIN_LOSS:
                     text = "lost %.1f %% in %d days (%.1f %% per year)" % (a["loss"], a["span"], -a["drift"])
                     if a["value"] > LOW:
                         text += ", would read %.1f %% around %s" % (LOW, time.strftime("%b %Y", time.gmtime(now + (a["value"] - LOW) / -a["drift"] * 365.25 * 86400)))

@@ -480,9 +480,9 @@ def safety(args):
             why.append((1, "reads %.1f %%, below %.1f %%" % (v, o2watch.LOW)))
         if st is not None and usual is not None and st != usual:
             why.append((2, "status %d, the other sensors read %d" % (st, usual)))
-        if a and a["drift"] is not None and a["drift"] <= o2watch.DRIFT and o2watch.PLAUSIBLE[0] <= a["value"] <= o2watch.PLAUSIBLE[1]:
+        if a and a["drift"] is not None and a["drift"] <= o2watch.DRIFT and a["loss"] >= o2watch.MIN_LOSS and o2watch.PLAUSIBLE[0] <= a["value"] <= o2watch.PLAUSIBLE[1]:
             when_ = time.strftime("%b %Y", time.gmtime(now + (a["value"] - o2watch.LOW) / -a["drift"] * 365.25 * 86400)) if a["value"] > o2watch.LOW else "now"
-            why.append((3 if a["value"] - o2watch.LOW > -a["drift"] * 0.5 else 2, "ageing: lost %.1f %% in %d days (%.1f %% per year), would read %.1f %% around %s" % (
+            why.append((3, "ageing: lost %.1f %% in %d days (%.1f %% per year), would read %.1f %% around %s" % (
                 a["loss"], a["span"], -a["drift"], o2watch.LOW, when_)))
         if a and abs(a["offset"]) >= o2watch.OFFSET:
             why.append((3, "%+.1f %% from the other sensors of the building" % a["offset"]))
@@ -581,7 +581,7 @@ def safety(args):
 
     li = lambda inner, text: '<li><svg width="26" height="24" viewBox="0 0 26 24">%s</svg><span>%s</span></li>' % (inner, text)
     legend = li(dot(13, 12, "ok"), "sensor normal") + li(dot(13, 12, "warn"), "sensor ageing: drifting down, or away from the others")
-    legend += li(dot(13, 12, "bad"), "reading or status not normal, or ageing with less than six months left") + li(dot(13, 12, "none"), "no data")
+    legend += li(dot(13, 12, "bad"), "reading or status not normal") + li(dot(13, 12, "none"), "no data")
     legend += li('<rect x="8" y="7" width="10" height="10" fill="none" stroke="var(--good)" stroke-width="1.6"/>', "push button, not pressed")
     legend += li('<rect x="6" y="3" width="14" height="18" rx="7" fill="var(--liquid)" stroke="currentColor" stroke-width="1.5"/>', "nitrogen tank, filled to its level")
     legend += "<li><span class=\"small\">A sensor lasts about %d months. Its age is not shown: the installation dates are not in the sensor list yet.</span></li>" % round(o2watch.LIFE_DAYS / 30.4)
