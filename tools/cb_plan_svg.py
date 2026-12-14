@@ -30,12 +30,12 @@ col = lambda n: m["mean"][:, names.index(n)] if len(m["t"]) else np.array([])
 
 
 def pressure(i):
-    """Mean over the period, and the number of peaks (excursions from the level of the hour before)."""
+    """Mean over the period, and the number of dips (downward excursions from the level of the hour before)."""
     k = names.index("VAC_DELTAP%d_PRESSURE" % i)
     if not len(tm) or not np.isfinite(m["mean"][week, k]).any():
         return "no data", ""
     v = round(float(np.nanmean(m["mean"][week, k] * 1000)))
-    found = [x for x in cleanwatch.peaks(tm, m["mean"][:, k] * 1000, m["min"][:, k] * 1000, m["max"][:, k] * 1000) if x["start"] >= t0]
+    found = [x for x in cleanwatch.peaks(tm, m["mean"][:, k] * 1000, m["min"][:, k] * 1000, m["max"][:, k] * 1000) if x["start"] >= t0 and x["extreme"] < x["level"]]            # a door opening is a downward peak
     return ("0 Pa" if v == 0 else ("%+d Pa" % v).replace("-", "\u2212")), str(len(found))
 
 
@@ -150,7 +150,7 @@ o.append('<g font-size="12" fill="currentColor">'
          '<rect x="%d" y="208" width="20" height="16" fill="var(--clean)" fill-opacity=".55" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/><text x="%d" y="221">clean room, level below</text></g>'
          % (lx, lx + 20, lx + 20, lx, lx + 20, lx - 10, lx + 20, lx - 6, lx - 6, lx - 6, lx + 11, lx + 20, lx - 10, lx + 20))
 rows = (("P1", "hall \u2212 outside"), ("P2", "Detection Lab"), ("P3", "Personnel SAS"), ("P4", "Payload"), ("P5", "Laser Lab"))
-o.append('<g font-size="12" fill="currentColor"><text x="%d" y="262" font-weight="600">%s</text><text x="%d" y="280" font-size="11" opacity=".75">pressure against Main Hall</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">mean</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">peaks</text>' % (lx - 10, period, lx - 10, lx + 168, lx + 215))
+o.append('<g font-size="12" fill="currentColor"><text x="%d" y="262" font-weight="600">%s</text><text x="%d" y="280" font-size="11" opacity=".75">pressure against Main Hall</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">mean</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">dips</text>' % (lx - 10, period, lx - 10, lx + 168, lx + 215))
 for k, (n, r) in enumerate(rows):
     mean_pa, n_peaks = pressure(k + 1)
     o.append('<text x="%d" y="%d" fill="var(--dp)" font-family="var(--mono)">%s</text><text x="%d" y="%d">%s</text><text x="%d" y="%d" text-anchor="end">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>' % (
@@ -176,6 +176,6 @@ s = p.read_text()
 a, b = s.index("<svg"), s.index("</svg>") + 6
 s = s[:a] + svg + s[b:]
 a, b = s.index("Pressures a"), s.index("</figcaption>")
-s = s[:a] + "Pressures and particle counts are means over %s; a counter is only counted while it has flow. A peak is an excursion of the pressure, up or down, from its level of the hour before." % period + s[b:]
+s = s[:a] + "Pressures and particle counts are means over %s; a counter is only counted while it has flow. A dip is a downward excursion of the pressure from its level of the hour before, as a door opening makes." % period + s[b:]
 p.write_text(s)
 print("plan written for", period)
