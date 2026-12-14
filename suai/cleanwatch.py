@@ -331,7 +331,9 @@ def counters_section(store, counters, t0, t1):
     out = ["PARTICLE COUNTERS, instrument status"]
     bad = [d for d in states if d["state"] not in ("OK", "no data", "not connected")]
     for d in bad:
-        out.append("  %-10s %-18s %s since %s UTC" % (d["name"], d["location"], d["state"].upper(), when(d["since"])))
+        # an error already there when the status became trustworthy started earlier, at an unknown time
+        since = "already at %s UTC, when the status became reliable" % when(d["since"]) if d["since"] < STATUS_FROM + 120 else "since %s UTC" % when(d["since"])
+        out.append("  %-10s %-18s %s %s" % (d["name"], d["location"], d["state"].upper(), since))
     for d in states:
         if d["state"] in ("no data", "not connected"):
             out.append("  %-10s %-18s %s" % (d["name"], d["location"], d["state"]))

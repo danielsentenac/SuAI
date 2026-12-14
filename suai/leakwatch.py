@@ -289,8 +289,19 @@ def report_section(data, now, days):
     return summary(w.evaluate(last_day), last_day, w.recent_events(now - days * 86400))
 
 
+def load_archives(folders):
+    """Several archives of the same period with different channels (e.g. mass 14 extracted later), joined on time."""
+    t, names, mean, lo, hi = load_archive(folders[0])
+    for folder in folders[1:]:
+        t2, n2, *rest = load_archive(folder)
+        _, i, j = np.intersect1d(t, t2, return_indices=True)
+        t, names = t[i], names + n2
+        mean, lo, hi = (np.hstack([a[i], b[j]]) for a, b in zip((mean, lo, hi), rest))
+    return t, names, mean, lo, hi
+
+
 def seed(args):
-    t, names, mean, lo, hi = load_archive(args.archive)
+    t, names, mean, lo, hi = load_archives(args.archive)
     values, _, changes = daily_values(t, names, mean, lo, hi, load_interventions(args.interventions))
     w = Watch(pathlib.Path(args.data) / "leak.sqlite")
     n = w.seed(values)
@@ -333,7 +344,7 @@ def main():
     p = argparse.ArgumentParser(prog="suai.leakwatch")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("seed", help="fill past days from extracted trend files")
-    s.add_argument("--archive", required=True)
+    s.add_argument("--archive", required=True, nargs="+", help="one folder, or several of the same period to join")
     s.set_defaults(func=seed)
     d = sub.add_parser("daily", help="add the last days from the buffer, evaluate, send a message on a change")
     d.add_argument("--days", type=int, default=4, help="days recomputed from the buffer")

@@ -111,3 +111,12 @@ def test_mass_14_is_stored_when_recorded(tmp_path):
     w.seed(values); w.seed({P: {90: (1.0, 1.0, 1.0, 300)}})
     d, m28, m32, m18, m14 = w.series(P, 101)
     assert list(d) == [90, 100, 101] and np.isnan(m14[0]) and m14[1] == 7e-11
+
+
+def test_archives_of_the_same_period_are_joined(tmp_path):
+    for name, cols, gps in (("a", ["X", "Y"], [100, 160, 220]), ("b", ["Z"], [160, 220, 280])):
+        (tmp_path / name).mkdir()
+        v = np.arange(len(gps) * len(cols), dtype=float).reshape(len(gps), len(cols))
+        np.savez(tmp_path / name / "trend_1.npz", gps=np.array(gps), names=np.array(cols), vmean=v, vmin=v, vmax=v)
+    t, names, mean, lo, hi = lw.load_archives([str(tmp_path / "a"), str(tmp_path / "b")])
+    assert names == ["X", "Y", "Z"] and len(t) == 2 and mean.tolist() == [[2, 3, 0], [4, 5, 1]]
