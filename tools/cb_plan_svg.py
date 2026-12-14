@@ -23,8 +23,8 @@ C = "var(--clean)"
 o.append('<defs><marker id="ref" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="currentColor"/></marker></defs>')
 # galleries
 rect(440, 262, 562, 312, sw=1.5); text(501, 285, "NORTH GALLERY", 11, anchor="middle", op=.7)
-rect(292, 415, 342, 640, sw=1.5)
-o.append('<text x="%d" y="%d" font-size="11" text-anchor="middle" opacity=".7" fill="currentColor" transform="rotate(-90 %d %d)">WEST GALLERY</text>' % (X(318), Y(527), X(318), Y(527)))
+rect(292, 399, 342, 521, sw=1.5)
+o.append('<text x="%d" y="%d" font-size="11" text-anchor="middle" opacity=".7" fill="currentColor" transform="rotate(-90 %d %d)">WEST GALLERY</text>' % (X(312), Y(460), X(312), Y(460)))
 text(300, 290, "OUTSIDE THE BUILDING", 12, True, op=.7)
 # building
 o.append('<rect x="%d" y="%d" width="%d" height="%d" rx="14" fill="none" stroke="currentColor" stroke-width="3"/>' % (X(342), Y(312), X(760) - X(342), Y(690) - Y(312)))
