@@ -69,7 +69,7 @@ li + li { margin-top: 4px; }
 
   <figure>
     <div class="scroll">
-    <svg viewBox="0 0 1140 800" role="img" aria-label="Plan of the Central Building at tower level. The Main Hall holds the seven towers and is the pressure reference. South-east of the towers is the clean-room block: Central Zone, Personnel SAS, Assembly SAS, Payload Assembly Lab and Mirror Lab. The Laser Lab is south-west, the Detection Lab north-east. Five differential-pressure sensors and eight particle counters are marked.">
+    <svg viewBox="0 0 1140 800" role="img" aria-label="Plan of the Central Building at tower level. The Main Hall holds the seven towers and is the pressure reference. Under the path of the towers, one level below, lies the Base Room clean room. South-east of the towers is the clean-room block: Central Zone with the stairs down, Personnel SAS, Assembly SAS, Payload Assembly Lab and Mirror Lab. The Laser Lab is south-west, the Detection Lab north-east. Five differential-pressure sensors and eight particle counters are marked.">
       <defs><marker id="ref" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="currentColor"/></marker></defs>
       <rect x="302" y="34" width="214" height="87" fill="none" stroke="currentColor" stroke-width="1.5"/>
       <text x="409" y="74" font-size="11" text-anchor="middle" opacity="0.7" fill="currentColor">NORTH GALLERY</text>
@@ -77,9 +77,13 @@ li + li { margin-top: 4px; }
       <text x="89" y="497" font-size="11" text-anchor="middle" opacity=".7" fill="currentColor" transform="rotate(-90 89 497)">WEST GALLERY</text>
       <text x="58" y="82" font-size="12" font-weight="600" opacity="0.7" fill="currentColor">OUTSIDE THE BUILDING</text>
       <rect x="131" y="121" width="731" height="661" rx="14" fill="none" stroke="currentColor" stroke-width="3"/>
-      <text x="148" y="412" font-size="14" font-weight="600" fill="currentColor">MAIN HALL</text>
-      <text x="148" y="427" font-size="11" opacity="0.75" fill="currentColor">tower level, reference</text>
-      <text x="148" y="440" font-size="11" opacity="0.75" fill="currentColor">side of every sensor</text>
+      <text x="148" y="440" font-size="14" font-weight="600" fill="currentColor">MAIN HALL</text>
+      <text x="148" y="455" font-size="11" opacity="0.75" fill="currentColor">tower level, reference</text>
+      <text x="148" y="468" font-size="11" opacity="0.75" fill="currentColor">side of every sensor</text>
+      <polygon points="355,216 425,216 425,347 666,347 666,413 425,413 425,656 355,656 355,413 231,413 231,347 355,347" fill="var(--clean)" fill-opacity=".55" stroke="currentColor" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <text x="437" y="170" font-size="11.5" font-weight="600" fill="currentColor">BASE ROOM</text>
+      <text x="437" y="183" font-size="10.5" opacity="0.75" fill="currentColor">clean room, level below</text>
+      <text x="437" y="196" font-size="10.5" opacity="0.75" fill="currentColor">under the tower path</text>
       <line x1="390" y1="121" x2="390" y2="620" stroke="currentColor" stroke-width="1.2"/>
       <line x1="131" y1="380" x2="630" y2="380" stroke="currentColor" stroke-width="1.2"/>
       <line x1="131" y1="620" x2="390" y2="620" stroke="currentColor" stroke-width="1.2"/>
@@ -125,7 +129,7 @@ li + li { margin-top: 4px; }
       <text x="502" y="510" font-size="11.5" font-weight="600" fill="currentColor">CENTRAL</text>
       <text x="502" y="523" font-size="11.5" font-weight="600" fill="currentColor">ZONE</text>
       <text x="502" y="536" font-size="10.5" opacity="0.75" fill="currentColor">class 10,000</text>
-      <text x="502" y="549" font-size="10.5" opacity="0.75" fill="currentColor">hatch, stairs</text>
+      <text x="502" y="549" font-size="10.5" opacity="0.75" fill="currentColor">stairs down</text>
       <rect x="591" y="482" width="103" height="73" fill="var(--clean)" stroke="currentColor" stroke-width="2"/>
       <text x="600" y="504" font-size="10" font-weight="600" fill="currentColor">PERSONNEL SAS</text>
       <text x="600" y="517" font-size="10.5" opacity="0.75" fill="currentColor">10,000</text>
@@ -159,12 +163,12 @@ li + li { margin-top: 4px; }
       <path d="M355 631 l15 15 l-15 15 l-15 -15 z" fill="var(--panel)" stroke="var(--dp)" stroke-width="2"/><text x="355" y="650" fill="var(--dp)">P5</text>
       </g><defs><marker id="chain" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="var(--pc)"/></marker></defs>
       <polyline points="673,545 662,688" fill="none" stroke="var(--pc)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#chain)"/>
-      <polyline points="661,537 548,600" fill="none" stroke="var(--pc)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#chain)"/>
+      <polyline points="660,536 582,569 500,569 460,396" fill="none" stroke="var(--pc)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#chain)"/>
       <polyline points="660,536 577,576 571,698" fill="none" stroke="var(--pc)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#chain)"/>
       <polyline points="765,412 782,308" fill="none" stroke="var(--pc)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#chain)"/>
       <g font-family="var(--mono)" font-size="11" font-weight="500" text-anchor="middle">
       <circle cx="302" cy="704" r="13" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="302" y="708" font-size="10" fill="var(--pc)">PC1</text>
-      <circle cx="534" cy="608" r="13" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="534" y="612" font-size="10" fill="var(--pc)">PC2</text>
+      <circle cx="456" cy="380" r="13" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="456" y="384" font-size="10" fill="var(--pc)">PC2</text>
       <circle cx="763" cy="427" r="13" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="763" y="431" font-size="10" fill="var(--pc)">PC3</text>
       <circle cx="302" cy="275" r="13" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="302" y="279" font-size="10" fill="var(--pc)">PC4</text>
       <circle cx="784" cy="292" r="13" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="784" y="296" font-size="10" fill="var(--pc)">PC5</text>
@@ -176,13 +180,13 @@ li + li { margin-top: 4px; }
       <text x="245" y="142">hall 33 Pa BELOW outside</text>
       <text x="245" y="156">(should be above)</text>
       </g>
-      <g font-size="12" fill="currentColor"><path d="M900 60 l11 11 l-11 11 l-11 -11 z" fill="var(--panel)" stroke="var(--dp)" stroke-width="2"/><text x="920" y="75">differential pressure</text><text x="920" y="90" opacity=".75" font-size="11">room against Main Hall</text><circle cx="900" cy="118" r="10" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="920" y="122">particle counter</text><rect x="890" y="142" width="20" height="16" fill="var(--clean)" stroke="currentColor" stroke-width="1.5"/><text x="920" y="155">clean room</text><line x1="894" y1="176" x2="894" y2="196" stroke="currentColor" stroke-width="1.5"/><line x1="894" y1="176" x2="911" y2="186" stroke="currentColor" stroke-width="1.5"/><text x="920" y="191">door</text><line x1="888" y1="216" x2="912" y2="216" stroke="var(--pc)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#chain)"/><text x="920" y="220">access: SAS counter, then</text><text x="920" y="234">the rooms entered through it</text></g>
-      <g font-size="12" fill="currentColor"><text x="890" y="270" font-weight="600">Median, 14 Dec 2026</text>
-      <text x="890" y="292" fill="var(--dp)" font-family="var(--mono)">P1</text><text x="918" y="292">outside</text><text x="1115" y="292" text-anchor="end">−33 Pa</text>
-      <text x="890" y="312" fill="var(--dp)" font-family="var(--mono)">P2</text><text x="918" y="312">Detection Lab</text><text x="1115" y="312" text-anchor="end">+125 Pa</text>
-      <text x="890" y="332" fill="var(--dp)" font-family="var(--mono)">P3</text><text x="918" y="332">Personnel SAS</text><text x="1115" y="332" text-anchor="end">−1 Pa</text>
-      <text x="890" y="352" fill="var(--dp)" font-family="var(--mono)">P4</text><text x="918" y="352">Payload Assembly</text><text x="1115" y="352" text-anchor="end">+137 Pa</text>
-      <text x="890" y="372" fill="var(--dp)" font-family="var(--mono)">P5</text><text x="918" y="372">Laser Lab</text><text x="1115" y="372" text-anchor="end">+114 Pa</text>
+      <g font-size="12" fill="currentColor"><path d="M900 60 l11 11 l-11 11 l-11 -11 z" fill="var(--panel)" stroke="var(--dp)" stroke-width="2"/><text x="920" y="75">differential pressure</text><text x="920" y="90" opacity=".75" font-size="11">room against Main Hall</text><circle cx="900" cy="118" r="10" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="920" y="122">particle counter</text><rect x="890" y="142" width="20" height="16" fill="var(--clean)" stroke="currentColor" stroke-width="1.5"/><text x="920" y="155">clean room</text><line x1="894" y1="176" x2="894" y2="196" stroke="currentColor" stroke-width="1.5"/><line x1="894" y1="176" x2="911" y2="186" stroke="currentColor" stroke-width="1.5"/><text x="920" y="191">door</text><line x1="888" y1="216" x2="912" y2="216" stroke="var(--pc)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#chain)"/><text x="920" y="220">access: SAS counter, then</text><text x="920" y="234">the rooms entered through it</text><rect x="890" y="246" width="20" height="16" fill="var(--clean)" fill-opacity=".55" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/><text x="920" y="259">clean room, level below</text></g>
+      <g font-size="12" fill="currentColor"><text x="890" y="296" font-weight="600">Median, 14 Dec 2026</text>
+      <text x="890" y="318" fill="var(--dp)" font-family="var(--mono)">P1</text><text x="918" y="318">outside</text><text x="1115" y="318" text-anchor="end">−33 Pa</text>
+      <text x="890" y="338" fill="var(--dp)" font-family="var(--mono)">P2</text><text x="918" y="338">Detection Lab</text><text x="1115" y="338" text-anchor="end">+125 Pa</text>
+      <text x="890" y="358" fill="var(--dp)" font-family="var(--mono)">P3</text><text x="918" y="358">Personnel SAS</text><text x="1115" y="358" text-anchor="end">−1 Pa</text>
+      <text x="890" y="378" fill="var(--dp)" font-family="var(--mono)">P4</text><text x="918" y="378">Payload Assembly</text><text x="1115" y="378" text-anchor="end">+137 Pa</text>
+      <text x="890" y="398" fill="var(--dp)" font-family="var(--mono)">P5</text><text x="918" y="398">Laser Lab</text><text x="1115" y="398" text-anchor="end">+114 Pa</text>
       </g>
     </svg>
     </div>
@@ -214,7 +218,7 @@ li + li { margin-top: 4px; }
         <thead><tr><th>Counter</th><th>Location</th><th>Channels</th><th class="num" style="text-transform:none">≥ 0.3 µm</th></tr></thead>
         <tbody>
           <tr><td><span class="tag pc">PC1</span></td><td>Laser Lab (injection)</td><td><code>VAC_PCOUNTERCB_PC1_UM*</code></td><td class="num">5</td></tr>
-          <tr><td><span class="tag pc">PC2</span></td><td>Base Room: drawn in the Central Zone</td><td><code>…_PC2_UM*</code></td><td class="num">33</td></tr>
+          <tr><td><span class="tag pc">PC2</span></td><td>Base Room, under the towers</td><td><code>…_PC2_UM*</code></td><td class="num">33</td></tr>
           <tr><td><span class="tag pc">PC3</span></td><td>Detection SAS</td><td><code>…_PC3_UM*</code></td><td class="num">0</td></tr>
           <tr><td><span class="tag pc">PC4</span></td><td>Main Hall</td><td><code>…_PC4_UM*</code></td><td class="num">31 787</td></tr>
           <tr><td><span class="tag pc">PC5</span></td><td>Detection Lab</td><td><code>…_PC5_UM*</code></td><td class="num">no flow</td></tr>
@@ -233,7 +237,8 @@ li + li { margin-top: 4px; }
     <ul>
       <li>Room positions, clean-room classes and sensor positions P1 to P5 follow the plan. Door positions are approximate.</li>
       <li>Access chains: PC6 (SAS) comes first, then PC7 (Payload), PC2 (Base Room) and PC8 (Mirror). On the detection side PC3 (SAS) comes before PC5 (clean room).</li>
-      <li>The room the plan calls "Lab. Benches" is the Mirror Lab, where PC8 sits. Placing the Base Room counter (PC2) in the Central Zone is a guess.</li>
+      <li>The Base Room clean room is one level below: it covers the path of the towers from underneath, and the inside of the towers is reached from there. The Central Zone holds the stairs down to it. Its outline here follows the tower path and is approximate.</li>
+      <li>The room the plan calls "Lab. Benches" is the Mirror Lab, where PC8 sits.</li>
       <li>The Detection SAS (PC3) is placed at the acoustic-enclosure entrance east of the DT tower, where P2 sits. This is a guess too.</li>
       <li>P1 is Main Hall minus outside and should be positive. It reads about 33 Pa negative.</li>
       <li>P3 reads close to zero: the Personnel SAS is at Main Hall pressure.</li>
