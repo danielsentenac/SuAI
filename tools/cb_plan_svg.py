@@ -42,7 +42,6 @@ for n, x, y in (("NI", 490, 388), ("WI", 420, 460), ("BS", 490, 460), ("SR", 565
     text(x, y, n, 11, anchor="middle", dy=4)
 # plain rooms
 rect(365, 522, 432, 588, sw=1.2); text(398, 558, "EE room", 10.5, anchor="middle", op=.7)
-rect(700, 520, 742, 560, sw=1.2); rect(700, 560, 742, 660, sw=1.2); text(721, 612, "stairs", 10.5, anchor="middle", op=.7)
 # detection lab + its entrance
 rect(588, 388, 735, 430, C); text(596, 404, "DETECTION LAB", 12, True); text(596, 404, "detection clean room", 10.5, op=.75, dy=14)
 rect(672, 430, 735, 505, C, dash="5 3"); text(703, 452, "DET SAS", 11, True, anchor="middle"); text(703, 452, "(place assumed)", 10, anchor="middle", op=.75, dy=13)
