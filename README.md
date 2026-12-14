@@ -1,0 +1,144 @@
+# SuAI
+
+A read-only supervisor for the vacuum system of a gravitational-wave interferometer.
+It follows a few thousand slow-control channels, keeps its own history, and warns by
+email when something starts to go wrong.
+
+SuAI watches and warns. It never sends a command to the plant.
+
+## How it works
+
+```
+ channel server (HTTP, read-only)
+            |
+            v
+   buffer  ->  local store (1 s raw files, per-minute statistics in SQLite)
+            |
+            +--> status watch     ->  weekly and monthly report by email
+            +--> leak watch       ->  daily, mail on change
+            +--> pressure watch   ->  hourly, mail on new episode
+            +--> clean-room watch ->  daily, mail on change
+```
+
+The supervisor runs on a small dedicated computer on the control network. The
+laptop holds the code and deploys it with one script.
+
+## What it watches
+
+| Watch | Module | What it looks for |
+|---|---|---|
+| Status | `suai/statuswatch.py`, `suai/status.py` | Any status channel leaving its normal value, from the rules in `config/status_rules.csv`: racks, instrument communication, pumps, valves, compressors, heating, UPS. |
+| UPS | `suai/ups.py` | Battery charge, remaining time, minutes on battery, for each UPS. |
+| Air leak | `suai/leakwatch.py`, `suai/leak.py`, `suai/rga.py` | Slow rise of the air peaks (masses 28 and 32) against water (mass 18) on each residual gas analyser, from daily medians. Also flags an analyser that gives no real spectrum. |
+| UHV pressure | `suai/pressurewatch.py` | Any abnormal rise on a UHV gauge, set against the state of the separation valves and the logbook. Pays special attention to a closed valve with one side vented: a rise on the vacuum side points to a leak through the valve. |
+| Clean rooms | `suai/cleanwatch.py` | Door openings seen as dips of the differential pressure between each clean room and the main hall, set against the particle counters inside and the operator reports. Also checks that the hall stays above outside pressure. |
+
+Every finding is compared with what people wrote in the logbook at that time, so a
+report says either which intervention explains it or that nothing does.
+
+## Layout
+
+```
+suai/      the package: buffer, store, the watches, the mailer
+config/    channel list, status rules, gauge and valve topology, clean rooms,
+           known interventions
+deploy/    systemd units and the deploy script
+tools/     archive extraction, logbook reader, replay and plotting scripts
+tests/     unit tests
+reports/   figures and the clean-room schematic
+```
+
+## Running it
+
+Requirements: Python 3.10 or later, NumPy. Tests need pytest.
+
+```sh
+python3 -m pytest -q tests
+```
+
+Acquisition and status, as long-running services:
+
+```sh
+python3 -m suai.buffer run --channels config/channels.txt --data /var/lib/suai
+python3 -m suai.statuswatch run --data /var/lib/suai
+```
+
+Periodic jobs, normally started by the systemd timers in `deploy/`:
+
+```sh
+python3 -m suai.leakwatch daily --data /var/lib/suai --interventions config/interventions.csv
+python3 -m suai.pressurewatch run --data /var/lib/suai --config config
+python3 -m suai.cleanwatch daily --data /var/lib/suai --config config/cleanrooms.csv
+python3 -m suai.statuswatch report --data /var/lib/suai
+```
+
+Add `--mail FILE` to a job to send its findings; the file holds the sender, the
+recipients and the mail server. It is not part of this repository.
+
+To look at the current state without saving or mailing anything:
+
+```sh
+python3 -m suai.buffer status --data /var/lib/suai
+python3 -m suai.leakwatch status --data /var/lib/suai
+python3 -m suai.cleanwatch show --data /var/lib/suai --hours 6
+```
+
+## Replaying the past
+
+The detectors can be run over the long-term archive to check them against known
+events before trusting them on live data.
+
+1. On a machine that can read the archive, extract per-minute day files with
+   `tools/extract_trend.py GPS_START GPS_END OUTDIR CHANNEL_LIST`.
+   Set `SUAI_TREND_FFL` to the frame-file list of the archive first.
+2. Copy the day files to the laptop.
+3. Replay:
+
+```sh
+python3 -m suai.leakwatch seed --archive DIR --data SCRATCH
+python3 -m suai.pressurewatch replay --archive DIR
+python3 -m suai.cleanwatch replay --archive DIR --scratch SCRATCH
+```
+
+## Setting your addresses
+
+No address of a real installation is stored in this repository. Yours go in one
+file, `site.conf`, which git ignores:
+
+```sh
+cp site.conf.example site.conf      # then edit site.conf
+deploy/configure.sh --check
+```
+
+`site.conf` holds the channel-servlet URL, the logbook URL, the ssh targets of the
+supervisor computer, the service account, the install folder and the mail settings
+file. `deploy/configure.sh` refuses to go on while an example address is left,
+writes the systemd units for your account into `deploy/build/`, and with `--check`
+tests that the servlet and the supervisor answer. The Python code reads `site.conf`
+itself; an environment variable of the same name takes precedence.
+
+## Deploying
+
+`deploy/deploy.sh` runs `configure.sh`, copies the package, the configuration and
+`site.conf` to the supervisor computer, installs the units and restarts the
+services.
+
+## Configuration files
+
+| File | Content |
+|---|---|
+| `channels.txt` | Channels the buffer records. |
+| `status_rules.csv` | One rule per status channel: the normal value or range, and a label. |
+| `gauges.csv` | Pressure gauges, their status channel and the volume they belong to. |
+| `separation.csv` | Separation valves and the two volumes each one separates. |
+| `cleanrooms.csv` | Clean rooms: differential-pressure channel, particle counters, logbook keywords. |
+| `interventions.csv` | Known interventions to mask in the leak trend. |
+
+## Limits
+
+- Detection thresholds were set on a few weeks of data and a handful of known
+  events. Expect to tune them.
+- The logbook cross-check reads timed lines of operator reports. Work listed
+  without a time is not matched.
+- A room with no overpressure gives no door signature; the watch says so rather
+  than reporting zero openings.

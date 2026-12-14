@@ -1,0 +1,21 @@
+# Valves separating vacuum volumes (from the Vacuum Supervisor app, LaserTopology.java, and D. Sentenac 2026-12).
+# valve = status channel (1 open, 2 closed); several valves in series on the same passage are joined with "+".
+# a, b = the two volumes. Tower - cryotrap: VCRYO; cryotrap - tube: large valve. The cryolink valves have viewports.
+# closed = status code meaning closed (2 for most; the cryolink valves read 1 while SR was vented in Dec 2025
+# and DET stayed under vacuum, so 1 is taken as closed for them: to be confirmed).
+valve,a,b,name,closed
+VAC_VALVECENTRAL_VLIST,IB,MC,IB-MC valve,2
+VAC_VALVECENTRAL_VPSST,PR,BS,PR-BS valve,2
+VAC_VALVECENTRAL_VNSST,BS,NI,BS-NI valve,2
+VAC_VALVECENTRAL_VWSST,BS,WI,BS-WI valve,2
+VAC_VALVECENTRAL_VSSST,BS,SR,BS-SR valve,2
+VAC_CRYOLINKIB_Vs1+VAC_CRYOLINKIB_Vs2,IB,PR,IB-PR cryolink valves,1
+VAC_CRYOLINKDET_Vs1+VAC_CRYOLINKDET_Vs2,SR,DET,SR-DET cryolink valves,1
+VAC_CRYONI_VCRYOST,NI,CRYONI,NI cryotrap valve (tower side),2
+VAC_VALVEBIGNI_ST,CRYONI,TUBEN,NI large valve (tube side),2
+VAC_CRYOWI_VCRYOST,WI,CRYOWI,WI cryotrap valve (tower side),2
+VAC_VALVEBIGWI_ST,CRYOWI,TUBEW,WI large valve (tube side),2
+VAC_CRYONE_VCRYOST,NE,CRYONE,NE cryotrap valve (tower side),2
+VAC_VALVEBIGNE_ST,CRYONE,TUBEN,NE large valve (tube side),2
+VAC_CRYOWE_VCRYOST,WE,CRYOWE,WE cryotrap valve (tower side),2
+VAC_VALVEBIGWE_ST,CRYOWE,TUBEW,WE large valve (tube side),2

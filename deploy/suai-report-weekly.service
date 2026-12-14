@@ -1,0 +1,11 @@
+[Unit]
+Description=SuAI weekly vacuum status report by email
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/python3 -m suai.statuswatch report --data /var/lib/suai --mail @MAIL_CONF@

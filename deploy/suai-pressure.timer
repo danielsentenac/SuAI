@@ -1,0 +1,9 @@
+[Unit]
+Description=SuAI pressure watch schedule (hourly)
+
+[Timer]
+OnCalendar=*-*-* *:10:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

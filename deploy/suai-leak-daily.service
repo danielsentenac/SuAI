@@ -1,0 +1,12 @@
+[Unit]
+Description=SuAI daily jobs: air-leak watch (RGA) and clean-room door watch
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/python3 -m suai.leakwatch daily --data /var/lib/suai --interventions @DIR@/config/interventions.csv --mail @MAIL_CONF@
+ExecStart=/usr/bin/python3 -m suai.cleanwatch daily --data /var/lib/suai --config @DIR@/config/cleanrooms.csv --mail @MAIL_CONF@

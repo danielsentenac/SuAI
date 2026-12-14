@@ -1,0 +1,88 @@
+"""UPS section of the reports: battery charge, remaining battery time and time spent on battery.
+
+Channels come from the UpsServer3 server (names INF_<UPS>_...):
+  _UBCL charge level (%), _RBT remaining battery time (min), _BATTERY_WORK_ST 1 = running on battery,
+  _INPUT_MAIN_ST 0 = input mains absent. At 20 % charge UpsServer3 itself switches off the pumps, valves and
+  gauges of the station (INTERLOCK lines of its configuration); this watch only reads.
+"""
+import pathlib
+import re
+
+import numpy as np
+
+from .store import Store
+
+RBT_CHANGE = 0.15   # relative change of the remaining battery time worth a line in the weekly report
+
+
+def devices(channels_file):
+    out = []
+    for line in pathlib.Path(channels_file).read_text().splitlines():
+        m = re.match(r"INF_(\w+)_UBCL\s*$", line.split("#")[0].strip())
+        if m:
+            out.append(m.group(1))
+    return out
+
+
+def _mean(a):
+    a = a[np.isfinite(a)]
+    return float(np.mean(a)) if len(a) else float("nan")
+
+
+def measure(store, devs, now, days):
+    """Per UPS: charge and remaining time at the start and end of the period (6-hour means), minutes on battery
+    and minutes without input mains."""
+    suffixes = ("_UBCL", "_RBT", "_BATTERY_WORK_ST", "_INPUT_MAIN_ST")
+    names = ["INF_%s%s" % (d, s) for d in devs for s in suffixes]
+    t0 = now - days * 86400
+    m = store.read_minutes(names, t0, now)
+    t = np.asarray(m["t"], float)
+    out = []
+    for i, d in enumerate(devs):
+        col = lambda k, key: m[key][:, 4 * i + k] if len(t) else np.array([])
+        ubcl, rbt = col(0, "mean"), col(1, "mean")
+        seen = t[np.isfinite(rbt)]
+        first, last = (t < (seen[0] + 6 * 3600 if len(seen) else 0)), (t >= now - 6 * 3600)
+        out.append({"ups": d, "charge": _mean(ubcl[last]), "charge_min": float(np.nanmin(col(0, "min"))) if np.isfinite(ubcl).any() else float("nan"),
+                    "rbt0": _mean(rbt[first]), "rbt": _mean(rbt[last]),
+                    "on_battery": int((col(2, "max") == 1).sum()), "no_mains": int((col(3, "min") == 0).sum()),
+                    "minutes": int(np.isfinite(ubcl).sum())})
+    return out
+
+
+def section(rows, days, full):
+    out = ["UPS  (battery charge, remaining battery time, last %d days; %d UPS followed)" % (days, len(rows))]
+    shown = 0
+    for r in rows:
+        if r["minutes"] == 0:
+            note = "no data"
+        else:
+            change = (r["rbt"] - r["rbt0"]) / r["rbt0"] if r["rbt0"] > 0 else 0.0
+            flags = []
+            if r["on_battery"]:
+                flags.append("ON BATTERY %d min" % r["on_battery"])
+            if r["no_mains"]:
+                flags.append("input mains absent %d min" % r["no_mains"])
+            if r["charge_min"] < 99.5:
+                flags.append("charge went down to %.0f %%" % r["charge_min"])
+            if abs(change) >= RBT_CHANGE:
+                flags.append("remaining time changed %+.0f %%" % (100 * change))
+            if not flags and not full:
+                continue
+            note = "charge %3.0f %%   remaining %4.0f min (was %4.0f)   %s" % (r["charge"], r["rbt"], r["rbt0"], "; ".join(flags))
+        if r["minutes"] == 0 and not full:
+            continue
+        out.append("  %-14s %s" % (r["ups"].replace("_", " "), note.rstrip()))
+        shown += 1
+    silent = sum(r["minutes"] == 0 for r in rows)
+    if not full:
+        out.append("  %d UPS without change are not listed%s." % (len(rows) - shown - silent,
+                   "; %d give no data (see the status list)" % silent if silent else ""))
+    return "\n".join(out) + "\n"
+
+
+def report_section(data, channels_file, now, days, full):
+    if not pathlib.Path(channels_file).exists():
+        return ""
+    devs = devices(channels_file)
+    return section(measure(Store(data), devs, now, days), int(days), full) if devs else ""

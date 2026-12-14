@@ -1,0 +1,91 @@
+"""Draws the simplified Central Building plan (level 1) into reports/cb_cleanrooms/index.html.
+Positions are read off EGO-DWG-INF-AdV-016 (plan image 1500 px wide) and scaled."""
+import pathlib
+X = lambda x: round((x - 330) * 1.75 + 110)
+Y = lambda y: round((y - 300) * 1.75 + 100)
+o = []
+def rect(x0, y0, x1, y1, fill="none", sw=2, dash=""):
+    o.append('<rect x="%d" y="%d" width="%d" height="%d" fill="%s" stroke="currentColor" stroke-width="%s"%s/>' % (
+        X(x0), Y(y0), X(x1) - X(x0), Y(y1) - Y(y0), fill, sw, ' stroke-dasharray="%s"' % dash if dash else ""))
+def text(x, y, s, size=11.5, bold=False, anchor="start", op=1, dy=0):
+    o.append('<text x="%d" y="%d" font-size="%s"%s%s%s fill="currentColor">%s</text>' % (
+        X(x), Y(y) + dy, size, ' font-weight="600"' if bold else "", ' text-anchor="%s"' % anchor if anchor != "start" else "",
+        ' opacity="%s"' % op if op != 1 else "", s))
+def door(x, y, horizontal, fill="var(--clean)", w=9):
+    a, b = (X(x - w), X(x + w)) if horizontal else (Y(y - w), Y(y + w))
+    if horizontal:
+        o.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="5"/>' % (a, Y(y), b, Y(y), fill))
+        o.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="currentColor" stroke-width="1.5"/>' % (a, Y(y), a + 12, Y(y) - 14))
+    else:
+        o.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="5"/>' % (X(x), a, X(x), b, fill))
+        o.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="currentColor" stroke-width="1.5"/>' % (X(x), a, X(x) + 14, a + 12))
+C = "var(--clean)"
+o.append('<defs><marker id="ref" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="currentColor"/></marker></defs>')
+# galleries
+rect(440, 262, 562, 312, sw=1.5); text(501, 285, "NORTH GALLERY", 11, anchor="middle", op=.7)
+rect(292, 415, 342, 640, sw=1.5)
+o.append('<text x="%d" y="%d" font-size="11" text-anchor="middle" opacity=".7" fill="currentColor" transform="rotate(-90 %d %d)">WEST GALLERY</text>' % (X(318), Y(527), X(318), Y(527)))
+text(300, 290, "OUTSIDE THE BUILDING", 12, True, op=.7)
+# building
+o.append('<rect x="%d" y="%d" width="%d" height="%d" rx="14" fill="none" stroke="currentColor" stroke-width="3"/>' % (X(342), Y(312), X(760) - X(342), Y(690) - Y(312)))
+text(352, 478, "MAIN HALL", 14, True); text(352, 478, "tower level, reference", 11, op=.75, dy=15); text(352, 478, "side of every sensor", 11, op=.75, dy=28)
+# beam lines and towers
+for a, b, c, d in ((490, 312, 490, 597), (342, 460, 627, 460), (342, 597, 490, 597)):
+    o.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="currentColor" stroke-width="1.2"/>' % (X(a), Y(b), X(c), Y(d)))
+for n, x, y in (("NI", 490, 388), ("WI", 420, 460), ("BS", 490, 460), ("SR", 565, 460), ("DT", 627, 460), ("PR", 490, 537), ("IB", 490, 597)):
+    o.append('<rect x="%d" y="%d" width="38" height="38" fill="var(--panel)" stroke="currentColor" stroke-width="1.5"/>' % (X(x) - 19, Y(y) - 19))
+    text(x, y, n, 11, anchor="middle", dy=4)
+# plain rooms
+rect(365, 338, 432, 402, sw=1.2); text(398, 372, "pump room", 10.5, anchor="middle", op=.7)
+rect(612, 330, 700, 378, sw=1.2); text(656, 357, "mechanical lab", 10.5, anchor="middle", op=.7)
+rect(365, 522, 432, 588, sw=1.2); text(398, 558, "EE room", 10.5, anchor="middle", op=.7)
+rect(700, 520, 742, 560, sw=1.2); rect(700, 560, 742, 660, sw=1.2); text(721, 612, "stairs", 10.5, anchor="middle", op=.7)
+# detection lab + its entrance
+rect(588, 388, 735, 430, C); text(596, 404, "DETECTION LAB", 12, True); text(596, 404, "detection clean room", 10.5, op=.75, dy=14)
+rect(672, 430, 735, 505, C, dash="5 3"); text(703, 452, "DET SAS", 11, True, anchor="middle"); text(703, 452, "(place assumed)", 10, anchor="middle", op=.75, dy=13)
+door(672, 482, False, "var(--panel)"); door(703, 430, True)
+# laser lab
+rect(365, 612, 545, 662, C); text(375, 630, "LASER LAB (INJ)", 12, True); text(375, 630, "class 100,000", 10.5, op=.75, dy=14)
+door(545, 630, False, "var(--panel)", 7)
+# clean-room block
+rect(548, 518, 605, 625, C); text(554, 534, "CENTRAL", 11.5, True); text(554, 534, "ZONE", 11.5, True, dy=13); text(554, 534, "class 10,000", 10.5, op=.75, dy=26); text(554, 534, "hatch, stairs", 10.5, op=.75, dy=39)
+rect(605, 518, 664, 560, C); text(610, 531, "PERSONNEL SAS", 10, True); text(610, 531, "10,000", 10.5, op=.75, dy=13)
+rect(605, 560, 664, 585, C); text(610, 573, "ASSEMBLY SAS", 10, True); text(610, 573, "1,000", 10.5, op=.75, dy=12)
+rect(605, 585, 664, 662, C); text(611, 603, "PAYLOAD", 11.5, True); text(611, 603, "ASSEMBLY", 11.5, True, dy=13); text(611, 603, "class 100", 10.5, op=.75, dy=26)
+rect(548, 625, 605, 662, C); text(554, 640, "BENCH LAB", 11.5, True); text(554, 640, "10,000", 10.5, op=.75, dy=13)
+door(664, 540, False, "var(--panel)"); door(605, 540, False); door(652, 560, True, w=6); door(652, 585, True, w=6)
+door(605, 607, False, w=7); door(577, 625, True, w=7)
+# sensors
+D = (("P1", 512, 320, "var(--dp)"), ("P2", 660, 478, "var(--dp)"), ("P3", 648, 512, "var(--dp)"), ("P4", 668, 600, "var(--dp)"), ("P5", 500, 624, "var(--dp)"))
+o.append('<g font-family="var(--mono)" font-size="11" font-weight="500" text-anchor="middle">')
+for n, x, y, c in D:
+    o.append('<path d="M%d %d l15 15 l-15 15 l-15 -15 z" fill="var(--panel)" stroke="%s" stroke-width="2"/><text x="%d" y="%d" fill="%s">%s</text>' % (X(x), Y(y) - 15, c, X(x), Y(y) + 4, c, n))
+P = (("PC1", 440, 645), ("PC2", 577, 600), ("PC3", 703, 487), ("PC4", 440, 400), ("PC5", 715, 410), ("PC6", 652, 546), ("PC7", 645, 645), ("PC8", 593, 651))
+for n, x, y in P:
+    o.append('<circle cx="%d" cy="%d" r="13" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="%d" y="%d" font-size="10" fill="var(--pc)">%s</text>' % (X(x), Y(y), X(x), Y(y) + 4, n))
+o.append('</g>')
+o.append('<g font-size="11" fill="var(--dp)">')
+for x, y, s in ((524, 322, "hall 33 Pa BELOW"), (524, 330, "outside (should be above)"), (742, 478, ""), (0, 0, "")):
+    if s: o.append('<text x="%d" y="%d">%s</text>' % (X(x), Y(y), s))
+o.append('</g>')
+# legend
+lx = 900
+o.append('<g font-size="12" fill="currentColor">'
+         '<path d="M%d 60 l11 11 l-11 11 l-11 -11 z" fill="var(--panel)" stroke="var(--dp)" stroke-width="2"/><text x="%d" y="75">differential pressure</text><text x="%d" y="90" opacity=".75" font-size="11">room against Main Hall</text>'
+         '<circle cx="%d" cy="118" r="10" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="%d" y="122">particle counter</text>'
+         '<rect x="%d" y="142" width="20" height="16" fill="var(--clean)" stroke="currentColor" stroke-width="1.5"/><text x="%d" y="155">clean room</text>'
+         '<line x1="%d" y1="176" x2="%d" y2="196" stroke="currentColor" stroke-width="1.5"/><line x1="%d" y1="176" x2="%d" y2="186" stroke="currentColor" stroke-width="1.5"/><text x="%d" y="191">door</text></g>'
+         % (lx, lx + 20, lx + 20, lx, lx + 20, lx - 10, lx + 20, lx - 6, lx - 6, lx - 6, lx + 11, lx + 20))
+rows = (("P1", "outside", "−33 Pa"), ("P2", "Detection Lab", "+125 Pa"), ("P3", "Personnel SAS", "−1 Pa"), ("P4", "Payload Assembly", "+137 Pa"), ("P5", "Laser Lab", "+114 Pa"))
+o.append('<g font-size="12" fill="currentColor"><text x="%d" y="240" font-weight="600">Median, 14 Dec 2026</text>' % (lx - 10))
+for k, (n, r, v) in enumerate(rows):
+    o.append('<text x="%d" y="%d" fill="var(--dp)" font-family="var(--mono)">%s</text><text x="%d" y="%d">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>' % (
+        lx - 10, 262 + 20 * k, n, lx + 18, 262 + 20 * k, r, lx + 215, 262 + 20 * k, v))
+o.append('</g>')
+svg = ('<svg viewBox="0 0 1140 800" role="img" aria-label="Plan of the Central Building at tower level. The Main Hall holds the seven towers and is the pressure reference. '
+       'South-east of the towers is the clean-room block: Central Zone, Personnel SAS, Assembly SAS, Payload Assembly Lab and Bench Lab. The Laser Lab is south-west, '
+       'the Detection Lab north-east. Five differential-pressure sensors and eight particle counters are marked.">\n      ' + "\n      ".join(o) + "\n    </svg>")
+p = pathlib.Path(__file__).resolve().parent.parent / "reports/cb_cleanrooms/index.html"
+s = p.read_text()
+a, b = s.index("<svg"), s.index("</svg>") + 6
+p.write_text(s[:a] + svg + s[b:])

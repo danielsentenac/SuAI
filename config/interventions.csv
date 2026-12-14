@@ -1,0 +1,16 @@
+# Known interventions and configuration changes affecting the vacuum data, from the Virgo logbook.
+# Times in UTC (ISO). An empty end means "not stated in the logbook". Used to mask training data and replays.
+start_utc,end_utc,area,what,logbook_entry
+2025-10-14T06:00,2025-10-14T10:00,all,standard vacuum refill during weekly maintenance,67931
+2025-10-14T07:30,2025-10-14T11:40,SDB2,SDB2 minitower vented for B1 photodiode replacement; evacuation started ~11:40,67933
+2025-10-30T12:38,2025-10-30T14:28,BS,valves near BS tower closed automatically after an electronic driver failure in the BS rack; reopened 14:28,68066
+2025-11-04T07:00,2025-11-04T11:00,all,standard vacuum refill during weekly maintenance,68090
+2025-12-09T07:28,2025-12-09T15:26,NE,NEB UPS replacement: VAC devices off; CRYONE VCRYO closed 07:31:41-13:26:43 and VALVEBIGNE closed 07:36:44-15:25:31 (1 Hz trend); NE channels absent from frames 08-13 UTC,68330
+2025-12-13T11:30,2025-12-30T12:00,SR,SR tower isolated (BS/SR and DT/SR valves closed 12:30 local) and vented from 13:15 local; arms valved off; pumpdown started 30 Dec,68379
+2025-12-16T15:35,,WI+WE,West-arm cryotrap valves closed for a thermal test,68398
+2026-01-04T00:00,2026-01-06T12:00,NI,leak evident 4 Jan; chambers isolated and NI cryotrap mitigation 5 Jan; N-arm valves reopened 6 Jan 08-12h local,68441
+2026-04-13T12:27,2026-05-07T17:12,NI,NI cryotrap isolated for bellows replacement; pumpdown 2 May; cooldown complete 7 May,68987
+2025-11-14T10:27,2025-11-14T15:49,venting system,VENTING1_M1 V1 opened then closed (from valve channels),
+2025-09-12T13:46,2025-09-26T10:30,all,Electric black-out 13:46 UTC (MC building UPS failure; CEB hall thermostat out of service); air peaks step up x3-5 on all RGAs within minutes to hours and step back 24-26 Sep; mechanism not established,67690
+2026-10-07T19:00,2026-10-07T19:30,CB+WE+NE,IPS black-out during a thunderstorm; UPS held until the generators started,69872
+2026-11-11T03:35,2026-11-17T15:12,all,Uncontrolled site shutdown (Technical Building power lost 04:35-07:30 local); CEB cryotraps reconnected 13 Nov; SPRB vented and pumped 16 Nov; vacuum back to normal configuration 17 Nov except PR-BS and IB-MC valves and large NI and WI valves still closed,70145

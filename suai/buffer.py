@@ -1,0 +1,206 @@
+"""Acquisition service: polls the jchv servlet and fills the local circular buffer.
+
+Run:  python3 -m suai.buffer run --channels config/channels.txt --data /var/lib/suai
+      python3 -m suai.buffer status --data /var/lib/suai
+      python3 -m suai.buffer tail CHANNEL [CHANNEL...] --data /var/lib/suai
+"""
+import argparse
+import logging
+import math
+import pathlib
+import signal
+import time
+
+import numpy as np
+
+from . import jchv
+from .store import Store
+
+log = logging.getLogger("suai.buffer")
+
+
+def load_channels(path):
+    names = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line and line not in names:
+            names.append(line)
+    if not names:
+        raise SystemExit("no channels in %s" % path)
+    return names
+
+
+class MinuteAccumulator:
+    """Running min / mean / max / count per channel for the current minute."""
+
+    def __init__(self, n):
+        self.n_ch = n
+        self.minute = None
+        self._reset()
+
+    def _reset(self):
+        self.vmin = np.full(self.n_ch, np.inf)
+        self.vmax = np.full(self.n_ch, -np.inf)
+        self.vsum = np.zeros(self.n_ch)
+        self.cnt = np.zeros(self.n_ch, dtype=np.int64)
+
+    def add(self, t, values):
+        """Add one sample; returns a finished (minute, min, mean, max, n) tuple when the minute rolls over."""
+        done = None
+        m = int(t // 60) * 60
+        if self.minute is not None and m != self.minute:
+            done = self.flush()
+        self.minute = m
+        ok = np.isfinite(values)
+        self.vmin = np.where(ok, np.minimum(self.vmin, values), self.vmin)
+        self.vmax = np.where(ok, np.maximum(self.vmax, values), self.vmax)
+        self.vsum += np.where(ok, values, 0.0)
+        self.cnt += ok
+        return done
+
+    def flush(self):
+        if self.minute is None or not self.cnt.any():
+            self._reset()
+            return None
+        has = self.cnt > 0
+        mean = np.where(has, self.vsum / np.maximum(self.cnt, 1), np.nan)
+        out = (self.minute, np.where(has, self.vmin, np.nan), mean, np.where(has, self.vmax, np.nan),
+               np.minimum(self.cnt, 65535))
+        self._reset()
+        return out
+
+
+def run(args):
+    names = load_channels(args.channels)
+    store = Store(args.data)
+    acc = MinuteAccumulator(len(names))
+    stop = {"flag": False}
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.__setitem__("flag", True))
+
+    log.info("polling %d channels from %s every %.1f s, data in %s, raw kept %d days",
+             len(names), args.url, args.period, args.data, args.raw_days)
+    last_gps, last_text, last_commit, last_prune, last_report = None, {}, time.time(), 0.0, time.time()
+    stored = skipped = errors = 0
+    backoff = args.period
+    reported_missing = False
+    next_t = math.ceil(time.time() / args.period) * args.period
+
+    while not stop["flag"]:
+        delay = next_t - time.time()
+        if delay > 0:
+            time.sleep(min(delay, 0.5))
+            continue
+        now = time.time()
+        next_t = max(next_t + args.period, math.ceil(now / args.period) * args.period)
+        try:
+            raw, gps = jchv.fetch(names, args.url, timeout=args.timeout)
+        except Exception as exc:  # network or servlet trouble: keep running, retry with backoff
+            errors += 1
+            log.warning("read failed (%s); retrying in %.0f s", exc, backoff)
+            next_t = time.time() + backoff
+            backoff = min(backoff * 2, 60.0)
+            continue
+        backoff = args.period
+
+        if not reported_missing:
+            missing = [n for n, v in zip(names, raw) if v is not None and "NOTEXIST" in v]
+            if missing:
+                log.warning("%d channels unknown to the servlet: %s", len(missing), " ".join(missing))
+            reported_missing = True
+
+        if gps is not None and gps == last_gps:
+            skipped += 1  # servlet data not refreshed since the last poll
+        else:
+            last_gps = gps
+            values = np.array([jchv.to_float(v) for v in raw])
+            store.add_sample(now, gps, names, values)
+            for n, v, f in zip(names, raw, values):
+                if math.isnan(f) and last_text.get(n) != v:
+                    store.add_text(now, n, "" if v is None else v)
+                    last_text[n] = v
+                elif not math.isnan(f):
+                    last_text.pop(n, None)
+            done = acc.add(now, values)
+            if done:
+                store.add_minute(done[0], names, *done[1:])
+            stored += 1
+
+        if now - last_commit >= args.commit_every:
+            store.commit()
+            last_commit = now
+        if now - last_prune >= 3600:
+            removed = store.prune_raw(args.raw_days, now)
+            if removed:
+                log.info("pruned raw files: %s", " ".join(removed))
+            last_prune = now
+        if now - last_report >= 600:
+            log.info("last 10 min: %d samples stored, %d unchanged polls skipped, %d read errors", stored, skipped, errors)
+            stored = skipped = errors = 0
+            last_report = now
+
+    done = acc.flush()
+    if done:
+        store.add_minute(done[0], names, *done[1:])
+    store.close()
+    log.info("stopped")
+
+
+def status(args):
+    root = pathlib.Path(args.data)
+    files = sorted((root / "raw").glob("*.sqlite"))
+    size = sum(f.stat().st_size for f in root.rglob("*") if f.is_file())
+    print("data dir: %s   size: %.1f MB   raw day files: %d (%s .. %s)" % (
+        root, size / 1e6, len(files), files[0].stem if files else "-", files[-1].stem if files else "-"))
+    store = Store(root)
+    now = time.time()
+    names = load_channels(args.channels) if args.channels else []
+    t, gps, v = store.read_raw(names, now - 120, now + 1)
+    print("raw samples in the last 2 min: %d" % len(t))
+    if len(t):
+        print("newest sample: %.1f s ago, gps %d" % (now - t[-1], gps[-1]))
+        bad = [n for n, x in zip(names, v[-1]) if math.isnan(x)]
+        print("channels with a numeric value now: %d / %d" % (len(names) - len(bad), len(names)))
+        if bad:
+            print("non-numeric now: " + " ".join(bad))
+    m = store.read_minutes(names, now - 86400, now + 1)
+    print("minute rows in the last 24 h: %d" % len(m["t"]))
+
+
+def tail(args):
+    store = Store(args.data)
+    now = time.time()
+    t, gps, v = store.read_raw(args.names, now - args.seconds, now + 1)
+    print("time_utc gps " + " ".join(args.names))
+    for ti, gi, row in zip(t, gps, v):
+        print(time.strftime("%H:%M:%S", time.gmtime(ti)), gi, " ".join("%.6g" % x for x in row))
+
+
+def main():
+    p = argparse.ArgumentParser(prog="suai.buffer")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--channels", required=True)
+    r.add_argument("--data", required=True)
+    r.add_argument("--url", default=jchv.DEFAULT_URL)
+    r.add_argument("--period", type=float, default=1.0, help="poll period in seconds")
+    r.add_argument("--timeout", type=float, default=8.0)
+    r.add_argument("--raw-days", type=int, default=90, help="days of full-rate data to keep")
+    r.add_argument("--commit-every", type=float, default=10.0)
+    r.set_defaults(func=run)
+    s = sub.add_parser("status")
+    s.add_argument("--data", required=True)
+    s.add_argument("--channels")
+    s.set_defaults(func=status)
+    t = sub.add_parser("tail")
+    t.add_argument("names", nargs="+")
+    t.add_argument("--data", required=True)
+    t.add_argument("--seconds", type=float, default=15)
+    t.set_defaults(func=tail)
+    args = p.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

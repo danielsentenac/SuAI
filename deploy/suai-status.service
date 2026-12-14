@@ -1,0 +1,18 @@
+[Unit]
+Description=SuAI status watch (evaluates the status rules on the channel servlet, read-only)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=@USER@
+Group=@USER@
+WorkingDirectory=@DIR@
+StateDirectory=suai
+StateDirectoryMode=0755
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m suai.statuswatch run --rules @DIR@/config/status_rules.csv --data /var/lib/suai --period 10
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

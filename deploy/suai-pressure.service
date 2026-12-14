@@ -1,0 +1,11 @@
+[Unit]
+Description=SuAI pressure watch (UHV gauges against separation valves and logbook)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/python3 -m suai.pressurewatch run --data /var/lib/suai --config @DIR@/config --mail @MAIL_CONF@

@@ -1,0 +1,72 @@
+import numpy as np
+
+from suai import cleanwatch as cw
+from suai.store import Store
+
+ROOMS = [dict(room="Laser Lab (INJ)", deltap="VAC_DELTAP5_PRESSURE", counters="1", logbook="inj(ection)?[ .-]?lab|UTA INJ")]
+
+
+def fill(tmp_path, door_minutes=(), dirty=(), flow=2800):
+    names = cw.channels(ROOMS)
+    st = Store(tmp_path)
+    t0 = 1.8e9
+    for k in range(6 * 60):
+        p = 0.114
+        lo = 0.020 if k in door_minutes else p - 0.003
+        um05 = 400 if any(d <= k < d + 6 for d in dirty) else 2
+        v = np.array([p, 30, um05, 0, 0, flow], float)
+        vmin = v.copy(); vmin[0] = lo
+        st.add_minute(t0 + 60 * k, names, vmin, v, v, np.ones(len(v)))
+    st.close()
+    return Store(tmp_path), t0
+
+
+def test_clean_door_opening_and_dirty_one(tmp_path):
+    store, t0 = fill(tmp_path, door_minutes=(120, 240, 241), dirty=(243,))
+    ev = cw.analyse(store, ROOMS, t0, t0 + 6 * 3600)
+    assert [e["kind"] for e in ev] == ["door", "door"]
+    assert ev[0]["particles"] == {} and round(ev[0]["level"]) == 114 and round(ev[0]["lowest"]) == 20
+    assert ev[1]["particles"] == {"PC1": {"0.5": (2.0, 400.0)}}
+    text = cw.section(ev, ROOMS, 1)
+    assert "2 door openings" in text and "1 followed by a particle rise" in text and "PARTICLES ROSE" in text
+
+
+def test_particles_without_a_dip_and_long_loss(tmp_path):
+    store, t0 = fill(tmp_path, door_minutes=tuple(range(200, 230)), dirty=(100,))
+    ev = cw.analyse(store, ROOMS, t0, t0 + 6 * 3600)
+    assert [e["kind"] for e in ev] == ["particles alone", "loss of overpressure"]
+
+
+def test_counter_without_flow_is_ignored(tmp_path):
+    store, t0 = fill(tmp_path, dirty=(100,), flow=31)
+    assert cw.analyse(store, ROOMS, t0, t0 + 6 * 3600) == []
+
+
+def test_operator_report_slots_and_cross_check():
+    day = 1.8e9 // 86400 * 86400
+    entry = {"id": 70246, "t": day + 15 * 3600, "body": "ITF found in DOWN. All times are UTC. 08:26 HVAC: UTA INJ set to full speed "
+             "(Operator). 08:40 - 11:16 SAT: Suspension checks (Ruggi). 11:03 INJ: work in the injection lab on the bench."}
+    items = cw.report_items(entry)
+    assert [(i["start"] - day, i["end"] and i["end"] - day) for i in items] == [(30360, None), (31200, 40560), (39780, None)]
+    ev = [dict(room="Laser Lab (INJ)", kind="door", start=day + 11 * 3600 + 600, end=0, seconds=20, level=114, lowest=20, particles={}),
+          dict(room="Laser Lab (INJ)", kind="door", start=day + 20 * 3600, end=0, seconds=20, level=114, lowest=20, particles={})]
+    slots = cw.cross_check(ev, ROOMS, items)
+    assert ev[0]["logbook"] and "injection lab" in ev[0]["logbook"][0] and ev[1]["logbook"] == []
+    assert [len(seen) for _, _, seen in slots] == [0, 1]
+    assert "no logbook mention" in cw.describe(ev[1])
+
+
+def test_hall_below_outside():
+    t = 86400 * 20000 + 60.0 * np.arange(2 * 1440)
+    p = np.where(t < 86400 * 20001, 12.0, -30.0)
+    days = cw.hall_days(t, p, np.full(len(t), 1500.0))
+    assert [round(d["negative"]) for d in days] == [0, 1] and cw.hall_state(days) == "negative"
+    assert "HALL BELOW OUTSIDE PRESSURE on 1 of 2 days" in cw.section([], ROOMS, 2, hall=days)
+
+
+def test_level_change_and_lost_overpressure():
+    lv = [(1, "SAS", 25.0), (2, "SAS", 24.0), (3, "SAS", 0.5), (1, "Lab", 114.0), (2, "Lab", 118.0), (3, "Lab", 112.0)]
+    assert cw.level_changes(lv) == [(3, "SAS", 24.0, 0.5)]
+    rooms = [dict(room="SAS", deltap="VAC_DELTAP3_PRESSURE", counters="6", logbook="clean ?room")]
+    text = cw.section([], rooms, 3, levels=lv[:3])
+    assert "OVERPRESSURE CHANGED" in text and "NO OVERPRESSURE" in text

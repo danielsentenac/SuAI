@@ -1,0 +1,22 @@
+# Site settings for SuAI. Copy this file to site.conf and put your own values in it:
+#     cp site.conf.example site.conf      (site.conf is not tracked by git)
+# Then run deploy/configure.sh to check them and build the systemd units.
+# Format: NAME=value, one per line, no spaces around "=", no quotes.
+
+# Read-only servlet that serves the channel values.
+SUAI_SERVLET_URL=http://channel-server.example:8081/jchv/jchv
+
+# Public logbook, used to cross-check events with what people wrote.
+SUAI_LOGBOOK_URL=https://logbook.example/site/
+
+# Supervisor computer: ssh target of the account that runs the services,
+# and ssh target with the right to install systemd units.
+SUAI_SSH=suai@supervisor.example
+SUAI_SSH_ROOT=root@supervisor.example
+
+# Account that runs the services on the supervisor, and where the code goes.
+SUAI_USER=suai
+SUAI_DIR=/home/suai/suai
+
+# Mail settings file on the supervisor (sender, recipients, mail server).
+SUAI_MAIL_CONF=/home/suai/.config/suai/mail.conf
