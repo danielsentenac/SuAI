@@ -105,3 +105,19 @@ def test_trained_size_replaces_the_fixed_rule(tmp_path):
     assert cw.analyse(store, ROOMS, 1.8e9, 1.8e9 + 4 * 3600) == []
     ev = cw.analyse(store, ROOMS, 1.8e9, 1.8e9 + 4 * 3600, {"VAC_DELTAP5_PRESSURE": (23.0, 49.0)})
     assert [e["kind"] for e in ev] == ["door"] and round(ev[0]["lowest"]) == 84
+
+
+def test_anomalies_are_sorted_by_severity_then_time():
+    rooms = [dict(room="SAS", deltap="VAC_DELTAP3_PRESSURE", counters="6", logbook="x"),
+             dict(room="Main Hall against outside", deltap=cw.HALL, counters="4", logbook="x")]
+    ev = [dict(room="SAS", kind="particles alone", start=500.0, end=0, seconds=0, level=0, lowest=0, particles={"PC6": {"0.5": (0.0, 40.0)}}),
+          dict(room="SAS", kind="door", start=300.0, end=0, seconds=60, level=25, lowest=-70, particles={"PC6": {"0.5": (0.0, 184.0)}}, logbook=["#1 10:51 clean room"]),
+          dict(room="SAS", kind="door", start=350.0, end=0, seconds=60, level=25, lowest=5, particles={}),
+          dict(room="SAS", kind="loss of overpressure", start=400.0, end=0, seconds=1200, level=25, lowest=-651, particles={"PC6": {"0.3": (0.0, 2529.0)}})]
+    hall = [dict(day=0, median=-33.0, negative=1.0, minutes=1440, pc4=1.0)]
+    got = cw.anomalies(ev, hall, [(0, "SAS", 25.0), (1, "SAS", 0.5)], rooms)
+    assert [g[0] for g in got] == [1, 1, 1, 1, 2, 3]
+    text = " | ".join(g[2] for g in got)
+    assert "Main Hall below outside pressure on 1 of 1 days" in text and "SAS has no overpressure" in text
+    assert "overpressure lost for 20 min" in text and "PC6 0.3" in text and "Logbook: #1 10:51 clean room" in text
+    assert "1 particle rises with no pressure dip" in text and text.count("door opening") == 1

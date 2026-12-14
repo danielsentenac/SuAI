@@ -18,6 +18,7 @@
   --clean: #dff0ee;      /* clean-room fill */
   --dp: #b4530a;         /* differential-pressure sensors */
   --pc: #1d5fa8;         /* particle counters */
+  --crit: #b3261e; --warn: #8a5a00; --note: #5b6a79;   /* severity, separate from the accents */
   --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
   --body: "IBM Plex Sans", "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
@@ -25,12 +26,12 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --ground: #121a23; --panel: #19232e; --ink: #e6ecf2; --muted: #9aa9b8; --line: #3a4856;
-    --clean: #1d3a3a; --dp: #f0a35a; --pc: #7db4ee; color-scheme: dark;
+    --clean: #1d3a3a; --dp: #f0a35a; --pc: #7db4ee; --crit: #ff8a80; --warn: #e6b450; --note: #9aa9b8; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --ground: #121a23; --panel: #19232e; --ink: #e6ecf2; --muted: #9aa9b8; --line: #3a4856;
-  --clean: #1d3a3a; --dp: #f0a35a; --pc: #7db4ee; color-scheme: dark;
+  --clean: #1d3a3a; --dp: #f0a35a; --pc: #7db4ee; --crit: #ff8a80; --warn: #e6b450; --note: #9aa9b8; color-scheme: dark;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 var(--body); }
@@ -55,6 +56,10 @@ code { font: 12.5px var(--mono); }
 .tag { display: inline-block; min-width: 34px; text-align: center; font: 500 12px var(--mono); padding: 1px 5px; border-radius: 3px; border: 1.5px solid; }
 .tag.dp { color: var(--dp); }
 .tag.pc { color: var(--pc); }
+ul.anomalies { list-style: none; padding: 0; max-width: none; display: flex; flex-direction: column; gap: 8px; }
+ul.anomalies li { display: grid; grid-template-columns: 68px 1fr; gap: 12px; align-items: baseline; margin: 0; font-size: 14px; }
+.sev { font: 600 11.5px var(--body); text-transform: uppercase; letter-spacing: .04em; text-align: center; padding: 2px 0; border-radius: 3px; border: 1.5px solid; }
+.sev.crit { color: var(--crit); } .sev.warn { color: var(--warn); } .sev.note { color: var(--note); }
 ul { margin: 0; padding-left: 18px; max-width: 72ch; }
 li + li { margin-top: 4px; }
 .small { font-size: 13px; color: var(--muted); }
@@ -244,16 +249,21 @@ li + li { margin-top: 4px; }
     </section>
   </div>
 
-  <section class="card">
-    <h2>What is assumed in this drawing</h2>
-    <ul>
-      <li>Room positions, clean-room classes and sensor positions P1 to P5 follow the plan. Door positions are approximate.</li>
-      <li>Access chains: PC6 (SAS) comes first, then PC7 (Payload), PC2 (Base Room) and PC8 (Mirror). On the detection side PC3 (SAS) comes before PC5 (clean room).</li>
-      <li>The Base Room clean room is one level below: it covers the path of the towers from underneath, and the inside of the towers is reached from there. The Central Zone holds the stairs down to it. Its outline here follows the tower path and is approximate.</li>
-      <li>The room the plan calls "Lab. Benches" is the Mirror Lab, where PC8 sits.</li>
-      <li>The Detection SAS (PC3) is placed at the acoustic-enclosure entrance east of the DT tower, where P2 sits. This is a guess too.</li>
-      <li>P1 is Main Hall minus outside and should be positive. It reads about 33 Pa negative.</li>
-      <li>P3 reads close to zero: the Personnel SAS is at Main Hall pressure.</li>
+  <section class="card" id="anomalies">
+    <h2>Anomalies, 7 Dec 2026 to 13 Dec 2026</h2>
+    <ul class="anomalies">
+      <li><span class="sev crit">High</span><span>Main Hall below outside pressure on 7 of 7 days (daily medians -45 to -26 Pa). It should be above; air conditioning to check.</span></li>
+      <li><span class="sev crit">High</span><span>SAS: overpressure changed from +26 to +1 Pa on 7 Dec (daily median).</span></li>
+      <li><span class="sev crit">High</span><span>7 Dec 10:55 UTC, SAS: overpressure lost for 35 min (+25 → -651 Pa); particles rose: PC6 0.5 µm 0 → 184, PC7 0.5 µm 0 → 44, PC8 0.5 µm 0 → 197. Logbook: #70300 10:51-12:00 activities in Clean Room to carry spare mirrors (a Compensation Plate and two Input test Masses) that will be…</span></li>
+      <li><span class="sev crit">High</span><span>10 Dec 16:21 UTC, Laser Lab (INJ): overpressure lost for 14 min (+113 → +66 Pa); particles rose: PC1 0.5 µm 0 → 524. No logbook mention.</span></li>
+      <li><span class="sev crit">High</span><span>SAS has no overpressure: -2 Pa against the Main Hall on the last day. It should be above.</span></li>
+      <li><span class="sev warn">Medium</span><span>7 Dec 05:49 UTC, Detection Lab: door opening (+124 → +104 Pa) followed by particles: PC3 0.5 µm 0 → 164. No logbook mention.</span></li>
+      <li><span class="sev warn">Medium</span><span>7 Dec 11:00 UTC, Payload clean room: door opening (+141 → -34 Pa) followed by particles: PC7 0.5 µm 0 → 44. Logbook: #70300 10:51-12:00 activities in Clean Room to carry spare mirrors (a Compensation Plate and two Input test Masses) that will be…</span></li>
+      <li><span class="sev warn">Medium</span><span>7 Dec 11:45 UTC, SAS: door opening (+0 → -820 Pa) followed by particles: PC2 0.3 µm 16 → 63. Logbook: #70300 10:51-12:00 activities in Clean Room to carry spare mirrors (a Compensation Plate and two Input test Masses) that will be…</span></li>
+      <li><span class="sev warn">Medium</span><span>10 Dec 15:40 UTC, Laser Lab (INJ): overpressure lost for 17 min (+113 → -113 Pa), no particle rise. No logbook mention.</span></li>
+      <li><span class="sev note">Low</span><span>Detection Lab: 30 particle rises with no pressure dip; the largest on 13 Dec 18:57 UTC (PC3 0.5 µm 0 → 2,123).</span></li>
+      <li><span class="sev note">Low</span><span>SAS: 7 particle rises with no pressure dip; the largest on 10 Dec 12:25 UTC (PC2 0.5 µm 0 → 73).</span></li>
+      <li><span class="sev note">Low</span><span>Laser Lab (INJ): 2 particle rises with no pressure dip; the largest on 13 Dec 19:59 UTC (PC1 0.5 µm 0 → 41).</span></li>
     </ul>
   </section>
 </main>

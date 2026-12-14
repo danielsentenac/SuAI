@@ -362,6 +362,56 @@ def describe(e):
         when(e["start"]), room, e["kind"], e["seconds"], e["level"], e["lowest"], tail, log)
 
 
+def _short(particles):
+    """One figure per counter: the 0.5 um rise when there is one, else the first size that rose."""
+    out = []
+    for pc, sizes in particles.items():
+        size = "0.5" if "0.5" in sizes else next(iter(sizes))
+        out.append("%s %s \u00b5m %d \u2192 %s" % (pc, size, sizes[size][0], "{:,.0f}".format(sizes[size][1])))
+    return ", ".join(out)
+
+
+def anomalies(events, hall, levels, rooms):
+    """The period in one sorted list: (severity, time, text), severity 1 first, then by time.
+    1: a pressure that is not where it should be, or lost with particles getting in.
+    2: a door opening followed by particles, or an overpressure lost without particles.
+    3: particles rising with no pressure dip, summed per room."""
+    out = []
+    name = lambda room: room.split(" (PC6")[0]
+    neg = [h for h in hall if h["negative"] > 0.5]
+    if neg:
+        out.append((1, neg[0]["day"] * 86400.0, "Main Hall below outside pressure on %d of %d days (daily medians %+.0f to %+.0f Pa). It should be above; air conditioning to check."
+                    % (len(neg), len(hall), min(h["median"] for h in neg), max(h["median"] for h in neg))))
+    latest = {}
+    for day, room, v in sorted(levels):
+        latest[room] = (day, v)
+    for r in rooms:
+        if r["deltap"] != HALL and r["room"] in latest and latest[r["room"]][1] < MIN_LEVEL:
+            out.append((1, latest[r["room"]][0] * 86400.0, "%s has no overpressure: %+.0f Pa against the Main Hall on the last day. It should be above."
+                        % (name(r["room"]), latest[r["room"]][1])))
+    for day, room, a, b in level_changes(levels):
+        out.append((1, day * 86400.0, "%s: overpressure changed from %+.0f to %+.0f Pa on %s (daily median)."
+                    % (name(room), a, b, time.strftime("%d %b", time.gmtime(day * 86400)).lstrip("0"))))
+    alone = {}
+    for e in events:
+        log = " Logbook: %s\u2026" % e["logbook"][0].rstrip() if e.get("logbook") else " No logbook mention."
+        stamp = when(e["start"]).lstrip("0")
+        if e["kind"] == "particles alone":
+            alone.setdefault(e["room"], []).append(e)
+        elif e["kind"] == "loss of overpressure":
+            text = "%s UTC, %s: overpressure lost for %.0f min (%+.0f \u2192 %+.0f Pa)" % (stamp, name(e["room"]), e["seconds"] / 60, e["level"], e["lowest"])
+            out.append((1, e["start"], text + "; particles rose: " + _short(e["particles"]) + "." + log) if e["particles"]
+                       else (2, e["start"], text + ", no particle rise." + log))
+        elif e["particles"]:
+            out.append((2, e["start"], "%s UTC, %s: door opening (%+.0f \u2192 %+.0f Pa) followed by particles: %s.%s"
+                        % (stamp, name(e["room"]), e["level"], e["lowest"], _short(e["particles"]), log)))
+    for room, ev in alone.items():
+        top = max(ev, key=lambda e: max(v[1] for sizes in e["particles"].values() for v in sizes.values()))
+        out.append((3, ev[0]["start"], "%s: %d particle rises with no pressure dip; the largest on %s UTC (%s)."
+                    % (name(room), len(ev), when(top["start"]).lstrip("0"), _short(top["particles"]))))
+    return sorted(out, key=lambda x: (x[0], x[1]))
+
+
 def save(con, events):
     for e in events:
         con.execute("INSERT OR REPLACE INTO events VALUES (?,?,?,?,?,?,?,?,?)",

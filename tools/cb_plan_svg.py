@@ -181,6 +181,33 @@ p = pathlib.Path(args.out)
 s = p.read_text()
 a, b = s.index("<svg"), s.index("</svg>") + 6
 s = s[:a] + svg + s[b:]
+
+# ---- anomalies of the period, sorted, in place of the notes under the tables
+import html
+import sqlite3
+store = Store(args.data)
+rooms_cfg = cleanwatch.load_rooms(pathlib.Path(__file__).resolve().parent.parent / "config/cleanrooms.csv")
+events = cleanwatch.analyse(store, rooms_cfg, t0, t1, TRAINED)
+db = pathlib.Path(args.data) / "cleanroom.sqlite"
+if db.exists():                                               # logbook entries already fetched by the watch
+    con = cleanwatch.open_db(db)
+    cleanwatch.cross_check(events, rooms_cfg, cleanwatch.logbook_items(con, t0, t1))
+found = cleanwatch.anomalies(events, cleanwatch.hall_from_store(store, t0, t1), cleanwatch.room_levels(store, rooms_cfg, t0 - 86400, t1), rooms_cfg)   # one day more, to see a change on the first day
+for i in range(1, 9):
+    if count(i, "UM03") == "no flow":
+        found.append((2, t0, "PC%d has no flow: it counted nothing in this period." % i))
+found.sort(key=lambda x: (x[0], x[1]))
+label = {1: ("crit", "High"), 2: ("warn", "Medium"), 3: ("note", "Low")}
+rows = "".join('      <li><span class="sev %s">%s</span><span>%s</span></li>\n' % (label[sev][0], label[sev][1], html.escape(text)) for sev, _, text in found)
+block = ('<section class="card" id="anomalies">\n    <h2>Anomalies, %s</h2>\n' % period
+         + ('    <ul class="anomalies">\n%s    </ul>\n' % rows if found else '    <p>None found in this period.</p>\n') + '  </section>')
+if 'id="anomalies"' in s:
+    a = s.index('<section class="card" id="anomalies">')
+else:
+    a = s.rindex('<section class="card">', 0, s.index("<h2>What is assumed in this drawing</h2>"))
+b = s.index("</section>", a) + len("</section>")
+s = s[:a] + block + s[b:]
+print(len(found), "anomalies listed")
 a, b = s.index("Pressures a"), s.index("</figcaption>")
 s = s[:a] + "Pressures and particle counts are means over %s; a counter is only counted while it has flow. A dip is a downward excursion of the pressure from its level of the hour before, as a door opening makes; a peak is an upward one. Only those larger than the size trained for each sensor are counted." % period + s[b:]
 p.write_text(s)
