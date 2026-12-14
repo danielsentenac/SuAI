@@ -134,6 +134,9 @@ KINDS = (("G", "Pressure gauges"), ("T", "Turbo pumps"), ("I", "Ion pumps"), ("R
 CATEGORY = {"TurboBox": "T", "TurboBoxTemp": "T", "TurboPower": "T", "TurboTemp": "T", "Ionic": "I", "Instrument com": "C", "Rack": "C",
             "RGA": "R", "Compress Air": "O", "Golden": "O", "Heating (SICEM)": "O", "Compressor": "O", "Valve": "O"}
 PLACES = (
+    (r"VAC_TUBE(?:LAL)?(\d+)(N|W)_", lambda m: "T%s%s" % m.groups()),
+    (r"VAC_(?:CRYO|RGA)1500W_", lambda m: "T1500W"),
+    (r"VAC_SAFE_TUBE_(NORTH|WEST)_", lambda m: "TUBE" + m.group(1)[0]),
     (r"VAC_TOWER(BS|PR|NI|WI|SR|IB|DET|MC|NE|WE)_", lambda m: m.group(1)),
     (r"VAC_(?:CRYO|VALVEBIG|LN2|VENTINGVALVE)(NI|WI|NE|WE)_", lambda m: "CRYO" + m.group(1)),
     (r"VAC_SAFE_TOWER(NE|WE)_", lambda m: m.group(1)),
@@ -146,7 +149,7 @@ PLACES = (
 NAMES = {"BS": "BS tower", "PR": "PR tower", "NI": "NI tower", "WI": "WI tower", "SR": "SR tower", "IB": "IB tower", "DET": "DET tower",
          "MC": "MC tower", "NE": "NE tower", "WE": "WE tower", "CRYONI": "NI cryotrap", "CRYOWI": "WI cryotrap", "CRYONE": "NE cryotrap",
          "CRYOWE": "WE cryotrap", "PR-BS": "PR link", "BS-SR": "SR link", "SR-DET": "DET link and cryolink", "IB-PR": "IB cryolink",
-         "CB": "Central Building, common", "LABRGA": "1500 N lab, RGA", "TUBEN": "North tube", "TUBEW": "West tube"}
+         "CB": "Central Building, common", "LABRGA": "1500 N lab, RGA", "TUBEN": "North tunnel, whole tube", "TUBEW": "West tunnel, whole tube"}
 BUILDING = {"NE": "NE", "CRYONE": "NE", "WE": "WE", "CRYOWE": "WE"}
 
 
@@ -159,10 +162,15 @@ def place(channel):
 
 
 def building(p):
+    if re.match(r"T\d|TUBE", p):
+        return "TUN"
     return "LAB" if p.startswith("LAB") else BUILDING.get(p, "CB")
 
 
 def place_name(p):
+    m = re.match(r"T(\d+)([NW])$", p)
+    if m:
+        return "%s tunnel, %s m station" % ("North" if m.group(2) == "N" else "West", m.group(1))
     return NAMES.get(p) or ("1500 N lab, unit %s" % p[3:] if p.startswith("LAB") else p)
 
 
@@ -201,9 +209,12 @@ def vacuum(args):
         return state, tip, len(bad)
 
     # gauges and pressures per volume
-    vol = {}
-    for v in dict.fromkeys(g["volume"] for g in gauges):
-        mine = [g for g in gauges if g["volume"] == v]
+    vol, sets = {}, {}
+    for g in gauges:
+        sets.setdefault(g["volume"], []).append(g)
+        if g["volume"].startswith("TUBE") and place(g["channel"]):
+            sets.setdefault(place(g["channel"]), []).append(g)          # the tube gauges, station by station
+    for v, mine in sets.items():
         valid = [(d.last(g["channel"]), g) for g in mine if d.last(g["status"]) == 0 and (d.last(g["channel"]) or 0) > 0]
         high = [p for p, g in valid if g.get("state") == "1" and p > pressurewatch.HIGH]
         low = [(p, g) for p, g in valid if p < pressurewatch.VAC]
@@ -226,11 +237,14 @@ def vacuum(args):
             return "not under vacuum, %.2g mbar" % s["high"], "var(--warn)"
         if s["best"]:
             return "%.1e mbar (%s)" % (s["best"][0], s["best"][1]["label"]), "currentColor"
+        if s["valid"]:
+            return "tube gauge off", "var(--note)"          # only the pumping-group gauges answer
         return "no valid reading", "var(--crit)"
 
     # RGAs
     rga_place = {"VAC_TOWERBS_RGAGd4": "BS", "VAC_LINK_DET_RGAGc4": "SR-DET", "VAC_LINK_PR_RGAGe4": "PR-BS",
-                 "VAC_RGA1500N_RGAGc4": "LABRGA", "VAC_RGA1500N_RGAGe4": "LABRGA"}
+                 "VAC_RGA1500N_RGAGc4": "LABRGA", "VAC_RGA1500N_RGAGe4": "LABRGA",
+                 "VAC_TUBE1200W_RGAGa5": "T1200W", "VAC_TUBE1200N_RGAGa5": "T1200N", "VAC_RGA1500W_RGAGe4": "T1500W"}
     leaks = []
     if (pathlib.Path(args.data) / "leak.sqlite").exists():
         leaks = leakwatch.Watch(pathlib.Path(args.data) / "leak.sqlite").evaluate(leakwatch.day_of(now) - 1)
@@ -246,14 +260,17 @@ def vacuum(args):
         worst = "bad" if any(r["status"] in ("alarm", "rising") for r in rs) else ("warn" if any(r["status"] in ("stuck", "silent") for r in rs) else "ok")
         return worst, "; ".join("%s: %s" % (r["label"], r["text"].split("   ")[0]) for r in rs), sum(r["status"] != "quiet" for r in rs)
 
-    def badges(p, x, y, anchor="start"):
-        """Row of icons for a place, starting (or centred, or ending) at x."""
+    def badges(p, x, y, anchor="start", cols=0):
+        """Row of icons for a place, starting (or centred, or ending) at x; cols: wrap into a grid centred on x."""
         items = []
         for kind, _ in KINDS:
             b = gauge_badge(p) if kind == "G" else (rga_badge(p) if kind == "R" else (group_state(p, kind) if (p, kind) in groups else None))
             if b:
                 items.append((kind,) + b)
         step = 25
+        if cols:
+            return "".join(badge(x - (min(cols, len(items) - cols * (i // cols)) - 1) * step / 2 + (i % cols) * step, y + 24 * (i // cols), k, s_, tip, n)
+                           for i, (k, s_, tip, n) in enumerate(items))
         x0 = x - (len(items) - 1) * step / 2 if anchor == "middle" else (x - (len(items) - 1) * step if anchor == "end" else x)
         return "".join(badge(x0 + i * step, y, k, s, tip, n) for i, (k, s, tip, n) in enumerate(items))
 
@@ -345,6 +362,26 @@ def vacuum(args):
     we = pipe(40, 150, 460, 150) + tube(456, 92, "West tube, 3 km", "TUBEW", "end")
     we += tower(80, 150, "WE", "WE", "S") + trap(260, 150, "CRYOWE", "WE cryotrap", False, "S")
     we += sep(170, 150, False, "WE", "CRYOWE") + sep(370, 150, False, "CRYOWE", "TUBEW")
+    # --- the two arm tunnels, station by station
+    def tunnel(y, arm, stations, far, far_trap):
+        X = lambda m: 110 + m * 840 / 3000.0
+        out = pipe(40, y, 1020, y) + txt(40, y - 44, "%s tunnel" % ("North" if arm == "N" else "West"), 13, "start", True)
+        out += badges("TUBE" + arm, 150, y - 48) + txt(36, y + 30, "Central", 10.5, "start", False, "var(--muted)") + txt(36, y + 43, "Building", 10.5, "start", False, "var(--muted)")
+        out += txt(1024, y + 30, far, 10.5, "end", False, "var(--muted)") + txt(1024, y + 43, "building", 10.5, "end", False, "var(--muted)")
+        out += sep(72, y, False, "CRYO%sI" % arm, "TUBE" + arm) + sep(988, y, False, far_trap, "TUBE" + arm)
+        for m in stations:
+            p = "T%d%s" % (m, arm)
+            x = X(m)
+            out += '<line x1="%.0f" y1="%d" x2="%.0f" y2="%d" stroke="currentColor" stroke-width="2"/>' % (x, y - 9, x, y + 9)
+            out += txt(x, y - 15, "%d m" % m, 11.5, "middle", True)
+            st = vol.get(p)
+            if st:
+                ptext, pcol = pressure_text(p)
+                out += "<g>%s<title>%s</title></g>" % (txt(x, y + 24, ptext.split(" mbar")[0] if "mbar (" in ptext else ptext.replace("not under vacuum, ", "> "), 10.5, "middle", False, pcol), esc(ptext))
+            out += badges(p, x, y + 44, cols=2)
+        return out
+    tun = tunnel(70, "N", (300, 600, 900, 1200, 1800, 2400, 3000), "North End", "CRYONE") + tunnel(250, "W", (0, 300, 600, 1200, 1500, 1800, 2400, 3000), "West End", "CRYOWE")
+    tun += txt(110 + 1500 * 840 / 3000.0, 55, "1500 m: lab, below", 10.5, "middle", False, "var(--muted)")
     # --- 1500 N lab: the control units as the channels name them
     units = sorted({p for p, _ in groups if p.startswith("LAB") and p != "LABRGA"})
     what = {"LAB1": "gauges, bake-out", "LAB2": "gauges, turbo pump", "LAB3": "turbo pump", "LAB4": "ion pumps, gauges", "LAB5": "gauges, bake-out"}
@@ -401,7 +438,7 @@ def vacuum(args):
             items.append((3, 2, "%s: %d status%s left normal and came back in the period: %s." % (
                 place_name(p), len(gone), "" if len(gone) == 1 else "es", ", ".join(sorted({e["label"].strip() for e in gone})[:10]))))
     if elsewhere:
-        items.append((3, 9, "%d more statuses are not normal outside these four places (arm tubes, squeezing line, 1500 W building); they are in the weekly report." % elsewhere))
+        items.append((3, 9, "%d more statuses are not normal outside these places (squeezing line, other systems); they are in the weekly report." % elsewhere))
 
     def legend_icon(inner, w=26):
         return '<svg width="%d" height="24" viewBox="0 0 %d 24">%s</svg>' % (w, w, inner)
@@ -420,12 +457,14 @@ def vacuum(args):
     body += '<div class="pair"><figure><h2>North End building</h2>%s</figure><figure><h2>West End building</h2>%s</figure></div>' % (
         svg(480, 450, "Vacuum volumes, separation valves and instruments of the North End building", ne),
         svg(480, 270, "Vacuum volumes, separation valves and instruments of the West End building", we))
+    body += '<figure><h2>North and West tunnels</h2>%s<figcaption>The 3 km tubes with their pumping stations, by distance from the Central Building. Under each station: lowest valid gauge reading in mbar, then its instruments. The squeezing line along the North tunnel is not drawn.</figcaption></figure>' % (
+        svg(1060, 400, "Pumping stations of the North and West tunnels with their pressures and instrument statuses", tun))
     body += '<figure><h2>1500 N lab</h2>%s<figcaption>The lab is shown by control unit, as the channels name them; the description under each unit is read from its channel list, and the physical layout is not known to the supervisor.</figcaption></figure>' % (
         svg(lab_w, lab_h, "Control units of the 1500 N lab and their instrument statuses", lab))
     body += '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend
     body += anomalies_card(items, period)
     lead = "State on %s UTC; anomalies of the period %s. Read-only watch by the SuAI supervisor." % (stamp(now), period)
-    return page("Vacuum system: Central, North End and West End buildings, 1500 N lab", lead, body)
+    return page("Vacuum system: buildings, tunnels and 1500 N lab", lead, body)
 
 
 # ------------------------------------------------------------------------------------------------ O2 sensors and tanks
