@@ -1,0 +1,611 @@
+"""Two report pages drawn from the supervisor's data: the vacuum system and the O2 sensors with the nitrogen tanks.
+
+Each page: one schematic per building (not to scale), icons on the instruments, a legend, the anomalies sorted.
+
+Run on the supervisor:
+    python3 tools/site_plans.py vacuum --data /var/lib/suai --out vacuum.html
+    python3 tools/site_plans.py safety --data /var/lib/suai --out safety.html
+"""
+import argparse
+import csv
+import html
+import pathlib
+import re
+import sqlite3
+import sys
+import time
+
+import numpy as np
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from suai import leakwatch, o2watch, pressurewatch, tanks  # noqa: E402
+from suai.store import Store  # noqa: E402
+
+esc = html.escape
+day = lambda t: time.strftime("%d %b", time.gmtime(t)).lstrip("0")
+stamp = lambda t: time.strftime("%d %b %H:%M", time.gmtime(t)).lstrip("0")
+
+CSS = """
+:root { --ground:#f4f6f8; --panel:#ffffff; --ink:#18222d; --muted:#5b6a79; --line:#c5ced8; --pipe:#aab6c2; --vol:#e9eef3;
+  --crit:#b3261e; --warn:#8a5a00; --note:#5b6a79; --good:#1e7a46; --liquid:#9cc3e6;
+  --display:"IBM Plex Sans Condensed","Arial Narrow",sans-serif; --body:"IBM Plex Sans","Segoe UI",sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ground:#121a23; --panel:#19232e; --ink:#e6ecf2; --muted:#9aa9b8;
+  --line:#3a4856; --pipe:#536374; --vol:#223040; --crit:#ff8a80; --warn:#e6b450; --note:#9aa9b8; --good:#7fd6a2; --liquid:#2f5f8a; color-scheme:dark; } }
+:root[data-theme="dark"] { --ground:#121a23; --panel:#19232e; --ink:#e6ecf2; --muted:#9aa9b8; --line:#3a4856; --pipe:#536374; --vol:#223040;
+  --crit:#ff8a80; --warn:#e6b450; --note:#9aa9b8; --good:#7fd6a2; --liquid:#2f5f8a; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--ground); color:var(--ink); font:15px/1.5 var(--body); }
+main { max-width:1120px; margin:0 auto; padding:28px 20px 48px; display:flex; flex-direction:column; gap:24px; }
+h1 { font:600 30px/1.15 var(--display); margin:0; text-wrap:balance; }
+h2 { font:600 19px/1.2 var(--display); margin:0 0 10px; text-wrap:balance; }
+p { margin:0; max-width:72ch; } .lead { color:var(--muted); }
+figure { margin:0; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:14px; min-width:0; }
+.scroll { overflow-x:auto; }
+svg.plan { display:block; width:100%; height:auto; color:var(--ink); font-family:var(--body); }
+figcaption { color:var(--muted); font-size:13.5px; margin-top:10px; max-width:84ch; }
+.pair { display:grid; grid-template-columns:1fr 1fr; gap:24px; } @media (max-width:820px) { .pair { grid-template-columns:1fr; } }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:16px; min-width:0; }
+ul.legend { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:6px 20px; font-size:13.5px; }
+ul.legend li { display:flex; gap:8px; align-items:center; } ul.legend svg { flex:none; color:var(--ink); }
+ul.anomalies { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+ul.anomalies li { display:grid; grid-template-columns:68px 1fr; gap:12px; align-items:baseline; font-size:14px; }
+.sev { font:600 11.5px var(--body); text-transform:uppercase; letter-spacing:.04em; text-align:center; padding:2px 0; border-radius:3px; border:1.5px solid; }
+.sev.crit { color:var(--crit); } .sev.warn { color:var(--warn); } .sev.note { color:var(--note); }
+code { font:12.5px var(--mono); } .small { font-size:13px; color:var(--muted); }
+"""
+COLOR = {"ok": "var(--good)", "bad": "var(--crit)", "warn": "var(--warn)", "none": "var(--note)"}
+
+
+def page(title, lead, body):
+    return ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            "<title>%s</title><style>%s</style></head><body><main>\n<header><h1>%s</h1><p class=\"lead\">%s</p></header>\n%s\n</main></body></html>\n"
+            % (esc(title), CSS, esc(title), lead, body))
+
+
+def anomalies_card(items, period):
+    order = {1: ("crit", "High"), 2: ("warn", "Medium"), 3: ("note", "Low")}
+    rows = "".join('<li><span class="sev %s">%s</span><span>%s</span></li>' % (order[s] + (esc(x),)) for s, _, x in sorted(items, key=lambda i: (i[0], i[1])))
+    return '<section class="card" id="anomalies"><h2>Anomalies, %s</h2><ul class="anomalies">%s</ul></section>' % (
+        period, rows or '<li><span class="sev note">None</span><span>Nothing to report.</span></li>')
+
+
+def txt(x, y, s, size=11.5, anchor="start", bold=False, fill="currentColor"):
+    return '<text x="%.0f" y="%.0f" font-size="%s" text-anchor="%s"%s fill="%s">%s</text>' % (
+        x, y, size, anchor, ' font-weight="600"' if bold else "", fill, esc(s))
+
+
+def badge(x, y, kind, state, tip="", n=0):
+    """One instrument icon, centre (x, y). Shape tells the kind, colour and filling the state; n = items not normal."""
+    c = COLOR[state]
+    fill = c if state in ("bad", "warn") else "none"
+    dash = ' stroke-dasharray="2.5 2"' if state == "none" else ""
+    shape = {
+        "G": '<circle cx="%f" cy="%f" r="8"' % (x, y),
+        "T": '<polygon points="%f,%f %f,%f %f,%f"' % (x, y - 9.5, x + 9.5, y + 7, x - 9.5, y + 7),
+        "I": '<rect x="%f" y="%f" width="15" height="15"' % (x - 7.5, y - 7.5),
+        "R": '<polygon points="%f,%f %f,%f %f,%f %f,%f"' % (x, y - 9.5, x + 9.5, y, x, y + 9.5, x - 9.5, y),
+        "C": '<rect x="%f" y="%f" width="19" height="13" rx="6.5"' % (x - 9.5, y - 6.5),
+        "O": '<polygon points="%f,%f %f,%f %f,%f %f,%f %f,%f %f,%f"' % (x - 4.5, y - 8, x + 4.5, y - 8, x + 9, y, x + 4.5, y + 8, x - 4.5, y + 8, x - 9, y),
+    }[kind]
+    letter = txt(x, y + (5 if kind == "T" else 3.8), kind, 9.5, "middle", True, "var(--panel)" if fill != "none" else c)
+    count = txt(x + 9, y - 7, str(n), 9.5, "start", True, c) if n else ""
+    return '<g>%s fill="%s" stroke="%s" stroke-width="1.6"%s/>%s%s<title>%s</title></g>' % (shape, fill, c, dash, letter, count, esc(tip))
+
+
+def valve(x, y, vertical, state, name, tip):
+    """Separation valve as a bow-tie across the pipe: hollow when open, filled when closed."""
+    c = {"open": "var(--good)", "closed": "var(--crit)"}.get(state, "var(--note)")
+    a = 11
+    pts = ((x - a, y - a, x + a, y - a, x, y), (x - a, y + a, x + a, y + a, x, y)) if vertical else ((x - a, y - a, x - a, y + a, x, y), (x + a, y - a, x + a, y + a, x, y))
+    tri = "".join('<polygon points="%d,%d %d,%d %d,%d" fill="%s" stroke="%s" stroke-width="1.8" stroke-linejoin="round"/>' % (
+        p + ("var(--panel)" if state != "closed" else c, c)) for p in pts)
+    label = txt(x - 16, y + 4, state, 11, "end", True, c) if vertical else txt(x, y - 16, state, 11, "middle", True, c)
+    return "<g>%s%s<title>%s</title></g>" % (tri, label, esc(name + ": " + tip))
+
+
+def svg(w, h, label, inner):
+    return '<div class="scroll"><svg class="plan" viewBox="0 0 %d %d" style="min-width:%dpx;max-width:%dpx;margin:0 auto" role="img" aria-label="%s">%s</svg></div>' % (w, h, min(w, 720), 1.1 * w, esc(label), inner)
+
+
+class Data:
+    """Latest values and the week's statistics of a set of channels, from the minute store."""
+
+    def __init__(self, store, names, now, days):
+        self.names = list(dict.fromkeys(names))
+        self.m = store.read_minutes(self.names, now - days * 86400, now)
+        self.t = np.asarray(self.m["t"], float)
+        self.k = {c: i for i, c in enumerate(self.names)}
+
+    def col(self, c, key="mean"):
+        return self.m[key][:, self.k[c]] if c in self.k and len(self.t) else np.array([])
+
+    def last(self, c, within=3 * 3600):
+        y = self.col(c)
+        ok = np.isfinite(y)
+        if len(y) and ok.any() and (len(self.t) == 0 or self.t[ok][-1] >= self.t[-1] - within):
+            return float(y[ok][-1])
+        return None
+
+
+# ------------------------------------------------------------------------------------------------ vacuum
+KINDS = (("G", "Pressure gauges"), ("T", "Turbo pumps"), ("I", "Ion pumps"), ("R", "Residual gas analyser"),
+         ("C", "Communication (rack, instruments)"), ("O", "Other statuses (compressed air, bake-out, service valves, safety state)"))
+CATEGORY = {"TurboBox": "T", "TurboBoxTemp": "T", "TurboPower": "T", "TurboTemp": "T", "Ionic": "I", "Instrument com": "C", "Rack": "C",
+            "RGA": "R", "Compress Air": "O", "Golden": "O", "Heating (SICEM)": "O", "Compressor": "O", "Valve": "O"}
+PLACES = (
+    (r"VAC_TOWER(BS|PR|NI|WI|SR|IB|DET|MC|NE|WE)_", lambda m: m.group(1)),
+    (r"VAC_(?:CRYO|VALVEBIG|LN2|VENTINGVALVE)(NI|WI|NE|WE)_", lambda m: "CRYO" + m.group(1)),
+    (r"VAC_SAFE_TOWER(NE|WE)_", lambda m: m.group(1)),
+    (r"VAC_LINK_PR_", lambda m: "PR-BS"), (r"VAC_LINK_SR_", lambda m: "BS-SR"), (r"VAC_LINK_DET_", lambda m: "SR-DET"),
+    (r"VAC_CRYOLINK_?DET_", lambda m: "SR-DET"), (r"VAC_CRYOLINK_?IB_", lambda m: "IB-PR"),
+    (r"VAC_TUBEMC_", lambda m: "MC"),
+    (r"VAC_(?:VALVECENTRAL|CRYOLINK|LINK|SAFE_CENTRAL)_", lambda m: "CB"),
+    (r"VAC_LAB1500N_(\d)_", lambda m: "LAB" + m.group(1)), (r"VAC_(?:RGA1500N|RG1500N)_", lambda m: "LABRGA"),
+)
+NAMES = {"BS": "BS tower", "PR": "PR tower", "NI": "NI tower", "WI": "WI tower", "SR": "SR tower", "IB": "IB tower", "DET": "DET tower",
+         "MC": "MC tower", "NE": "NE tower", "WE": "WE tower", "CRYONI": "NI cryotrap", "CRYOWI": "WI cryotrap", "CRYONE": "NE cryotrap",
+         "CRYOWE": "WE cryotrap", "PR-BS": "PR link", "BS-SR": "SR link", "SR-DET": "DET link and cryolink", "IB-PR": "IB cryolink",
+         "CB": "Central Building, common", "LABRGA": "1500 N lab, RGA", "TUBEN": "North tube", "TUBEW": "West tube"}
+BUILDING = {"NE": "NE", "CRYONE": "NE", "WE": "WE", "CRYOWE": "WE"}
+
+
+def place(channel):
+    for pattern, f in PLACES:
+        m = re.match(pattern, channel)
+        if m:
+            return f(m)
+    return None
+
+
+def building(p):
+    return "LAB" if p.startswith("LAB") else BUILDING.get(p, "CB")
+
+
+def place_name(p):
+    return NAMES.get(p) or ("1500 N lab, unit %s" % p[3:] if p.startswith("LAB") else p)
+
+
+def vacuum(args):
+    now, days = args.now, args.days
+    t0 = now - days * 86400
+    store = Store(args.data)
+    rules = list(csv.DictReader(open(ROOT / "config/status_rules.csv")))
+    gauges, valves = pressurewatch.load_config(ROOT / "config")
+    seps = [(v["valve"].split("+"), v["a"], v["b"], v["name"], float(v["closed"])) for v in valves]
+    sep_channels = {c for chs, *_ in seps for c in chs}
+    names = [g["channel"] for g in gauges] + [g["status"] for g in gauges] + sorted(sep_channels)
+    d = Data(store, names, now, days)
+
+    # status events
+    con = sqlite3.connect("file:%s?mode=ro" % (pathlib.Path(args.data) / "status.sqlite"), uri=True)
+    cols = ("channel", "category", "label", "kind", "start", "end", "preexisting", "last_value")
+    events = [dict(zip(cols, r)) for r in con.execute("SELECT %s FROM events WHERE end IS NULL OR end>=?" % ", ".join(cols), (t0,))]
+    first = con.execute("SELECT value FROM meta WHERE key='first_poll'").fetchone()
+    first = float(first[0]) if first else t0
+    open_ev = {e["channel"]: e for e in events if e["end"] is None}
+    groups = {}                                       # (place, kind) -> [rules]
+    for r in rules:
+        p = place(r["channel"])
+        if p and r["channel"] not in sep_channels and r["category"] in CATEGORY:
+            groups.setdefault((p, CATEGORY[r["category"]]), []).append(r)
+
+    def group_state(p, kind):
+        rs = groups.get((p, kind), [])
+        bad = [r for r in rs if r["channel"] in open_ev and open_ev[r["channel"]]["kind"] == "anomaly"]
+        nod = [r for r in rs if r["channel"] in open_ev and open_ev[r["channel"]]["kind"] == "nodata"]
+        state = "bad" if bad else ("none" if rs and len(nod) == len(rs) else "ok")
+        tip = "%s, %s: %d statuses followed, %d not normal, %d without data" % (place_name(p), dict(KINDS)[kind], len(rs), len(bad), len(nod))
+        if bad:
+            tip += ": " + ", ".join(r["label"].strip() for r in bad[:8])
+        return state, tip, len(bad)
+
+    # gauges and pressures per volume
+    vol = {}
+    for v in dict.fromkeys(g["volume"] for g in gauges):
+        mine = [g for g in gauges if g["volume"] == v]
+        valid = [(d.last(g["channel"]), g) for g in mine if d.last(g["status"]) == 0 and (d.last(g["channel"]) or 0) > 0]
+        high = [p for p, g in valid if g.get("state") == "1" and p > pressurewatch.HIGH]
+        low = [(p, g) for p, g in valid if p < pressurewatch.VAC]
+        seen = [g for g in mine if d.last(g["channel"]) is not None]
+        vol[v] = {"n": len(mine), "valid": len(valid), "seen": len(seen), "high": max(high) if high else None,
+                  "best": min(low, key=lambda x: x[0]) if low and not high else None}
+
+    def gauge_badge(v):
+        s = vol.get(v)
+        if not s:
+            return None
+        state = "none" if not s["seen"] else ("ok" if s["valid"] else "bad")
+        return state, "%s: %d of %d gauges give a valid reading" % (place_name(v), s["valid"], s["n"]), 0
+
+    def pressure_text(v):
+        s = vol.get(v)
+        if not s or not s["seen"]:
+            return "no data", "var(--note)"
+        if s["high"] is not None:
+            return "not under vacuum, %.2g mbar" % s["high"], "var(--warn)"
+        if s["best"]:
+            return "%.1e mbar (%s)" % (s["best"][0], s["best"][1]["label"]), "currentColor"
+        return "no valid reading", "var(--crit)"
+
+    # RGAs
+    rga_place = {"VAC_TOWERBS_RGAGd4": "BS", "VAC_LINK_DET_RGAGc4": "SR-DET", "VAC_LINK_PR_RGAGe4": "PR-BS",
+                 "VAC_RGA1500N_RGAGc4": "LABRGA", "VAC_RGA1500N_RGAGe4": "LABRGA"}
+    leaks = []
+    if (pathlib.Path(args.data) / "leak.sqlite").exists():
+        leaks = leakwatch.Watch(pathlib.Path(args.data) / "leak.sqlite").evaluate(leakwatch.day_of(now) - 1)
+    rga = {}
+    for r in leaks:
+        if r["prefix"] in rga_place:
+            rga.setdefault(rga_place[r["prefix"]], []).append(r)
+
+    def rga_badge(p):
+        rs = rga.get(p)
+        if not rs:
+            return None
+        worst = "bad" if any(r["status"] in ("alarm", "rising") for r in rs) else ("warn" if any(r["status"] in ("stuck", "silent") for r in rs) else "ok")
+        return worst, "; ".join("%s: %s" % (r["label"], r["text"].split("   ")[0]) for r in rs), sum(r["status"] != "quiet" for r in rs)
+
+    def badges(p, x, y, anchor="start"):
+        """Row of icons for a place, starting (or centred, or ending) at x."""
+        items = []
+        for kind, _ in KINDS:
+            b = gauge_badge(p) if kind == "G" else (rga_badge(p) if kind == "R" else (group_state(p, kind) if (p, kind) in groups else None))
+            if b:
+                items.append((kind,) + b)
+        step = 25
+        x0 = x - (len(items) - 1) * step / 2 if anchor == "middle" else (x - (len(items) - 1) * step if anchor == "end" else x)
+        return "".join(badge(x0 + i * step, y, k, s, tip, n) for i, (k, s, tip, n) in enumerate(items))
+
+    def valve_state(chs, closed):
+        vals = [d.last(c) for c in chs]
+        if any(v is None for v in vals):
+            return "no data", "no data"
+        tip = ", ".join("%s = %d" % (c.replace("VAC_", ""), v) for c, v in zip(chs, vals))
+        if any(v == closed for v in vals):
+            return "closed", tip
+        return ("open", tip) if all(v in (1, 2) for v in vals) else ("state %d" % vals[0], tip)
+
+    def changes(chs):
+        n = 0
+        for c in chs:
+            y = d.col(c)
+            y = y[np.isfinite(y)]
+            n += int((np.diff(np.round(y)) != 0).sum()) if len(y) > 1 else 0
+        return n
+
+    def tower(x, y, p, label, side):
+        """side: where the pressure and the icons go (N, S, E, W)."""
+        ptext, pcol = pressure_text(p)
+        out = '<circle cx="%d" cy="%d" r="27" fill="var(--vol)" stroke="currentColor" stroke-width="1.8"/>' % (x, y) + txt(x, y + 4.5, label, 13, "middle", True)
+        if side is None:
+            return out
+        if side == "E":
+            out += txt(x + 36, y - 6, ptext, 11, "start", False, pcol) + badges(p, x + 46, y + 12)
+        elif side == "W":
+            out += txt(x - 36, y - 6, ptext, 11, "end", False, pcol) + badges(p, x - 46, y + 12, "end")
+        elif side == "S":
+            out += txt(x, y + 44, ptext, 11, "middle", False, pcol) + badges(p, x, y + 60, "middle")
+        else:
+            out += txt(x, y - 54, ptext, 11, "middle", False, pcol) + badges(p, x, y - 40, "middle")
+        return out
+
+    def trap(x, y, p, label, vertical, side):
+        w, h = (46, 60) if vertical else (60, 46)
+        ptext, pcol = pressure_text(p)
+        out = '<rect x="%d" y="%d" width="%d" height="%d" rx="5" fill="var(--vol)" stroke="currentColor" stroke-width="1.8"/>' % (x - w / 2, y - h / 2, w, h)
+        out += txt(x, y - 2, label.split()[0], 12, "middle", True) + txt(x, y + 12, "cryotrap", 10, "middle")
+        if side == "E":
+            out += txt(x + w / 2 + 10, y - 6, ptext, 11, "start", False, pcol) + badges(p, x + w / 2 + 20, y + 12)
+        elif side == "S":
+            out += txt(x, y + h / 2 + 17, ptext, 11, "middle", False, pcol) + badges(p, x, y + h / 2 + 33, "middle")
+        else:
+            out += txt(x, y - h / 2 - 27, ptext, 11, "middle", False, pcol) + badges(p, x, y - h / 2 - 13, "middle")
+        return out
+
+    def pipe(x1, y1, x2, y2):
+        return '<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="var(--pipe)" stroke-width="9" stroke-linecap="round"/>' % (x1, y1, x2, y2)
+
+    def sep(x, y, vertical, a, b):
+        for chs, va, vb, name, closed in seps:
+            if {va, vb} == {a, b}:
+                state, tip = valve_state(chs, closed)
+                return valve(x, y, vertical, state, name, tip)
+        return ""
+
+    def tube(x, y, label, p, anchor="middle"):
+        ptext, pcol = pressure_text(p)
+        return txt(x, y, label, 11.5, anchor, True, "var(--muted)") + txt(x, y + 14, ptext, 11, anchor, False, pcol)
+
+    # --- Central Building
+    cb = "".join(pipe(*p) for p in ((560, 22, 560, 560), (70, 300, 980, 300), (300, 560, 560, 560)))
+    cb += tube(574, 30, "North tube, 3 km", "TUBEN", "start") + tube(64, 244, "West tube, 3 km", "TUBEW", "start")
+    cb += trap(560, 105, "CRYONI", "NI cryotrap", True, "E") + trap(250, 300, "CRYOWI", "WI cryotrap", False, "S")
+    cb += tower(560, 200, "NI", "NI", "E") + tower(400, 300, "WI", "WI", "S") + tower(560, 300, "BS", "BS", None)
+    cb += tower(770, 300, "SR", "SR", "S") + tower(970, 300, "DET", "DET", "S")
+    cb += tower(560, 420, "PR", "PR", "E") + tower(560, 560, "IB", "IB", "E") + tower(300, 560, "MC", "MC", "W")
+    for x, y, vert, a, b in ((560, 58, True, "CRYONI", "TUBEN"), (560, 153, True, "NI", "CRYONI"), (560, 250, True, "BS", "NI"),
+                             (560, 360, True, "PR", "BS"), (560, 490, True, "IB", "PR"), (430, 560, False, "IB", "MC"),
+                             (175, 300, False, "CRYOWI", "TUBEW"), (325, 300, False, "WI", "CRYOWI"), (480, 300, False, "BS", "WI"),
+                             (665, 300, False, "BS", "SR"), (870, 300, False, "SR", "DET")):
+        cb += sep(x, y, vert, a, b)
+    # BS pressure and icons in the free quadrant, links beside their valves
+    bt, bc = pressure_text("BS")
+    cb += txt(512, 238, bt, 11, "end", False, bc) + badges("BS", 503, 256, "end")
+    cb += txt(518, 384, "PR link", 10.5, "end", False, "var(--muted)") + badges("PR-BS", 508, 402, "end")
+    cb += txt(610, 480, "IB cryolink", 10.5, "start", False, "var(--muted)") + badges("IB-PR", 620, 498)
+    cb += txt(665, 264, "SR link", 10.5, "middle", False, "var(--muted)") + badges("BS-SR", 665, 242, "middle")
+    cb += txt(870, 264, "DET link, cryolink", 10.5, "middle", False, "var(--muted)") + badges("SR-DET", 870, 242, "middle")
+    cb += txt(110, 470, "Common to the building", 10.5, "start", False, "var(--muted)") + badges("CB", 120, 490)
+    cb += txt(300, 610, "Mode-cleaner building", 10.5, "middle", False, "var(--muted)")
+    # --- end buildings
+    ne = pipe(200, 30, 200, 430) + tube(214, 424, "North tube, 3 km", "TUBEN", "start")
+    ne += tower(200, 70, "NE", "NE", "E") + trap(200, 235, "CRYONE", "NE cryotrap", True, "E")
+    ne += sep(200, 150, True, "NE", "CRYONE") + sep(200, 330, True, "CRYONE", "TUBEN")
+    we = pipe(40, 150, 460, 150) + tube(456, 92, "West tube, 3 km", "TUBEW", "end")
+    we += tower(80, 150, "WE", "WE", "S") + trap(260, 150, "CRYOWE", "WE cryotrap", False, "S")
+    we += sep(170, 150, False, "WE", "CRYOWE") + sep(370, 150, False, "CRYOWE", "TUBEW")
+    # --- 1500 N lab: the control units as the channels name them
+    units = sorted({p for p, _ in groups if p.startswith("LAB") and p != "LABRGA"})
+    what = {"LAB1": "gauges, bake-out", "LAB2": "gauges, turbo pump", "LAB3": "turbo pump", "LAB4": "ion pumps, gauges", "LAB5": "gauges, bake-out"}
+    lab = ""
+    for i, u in enumerate(units + ["LABRGA"]):
+        x, y = 20 + 240 * (i % 4), 16 + 116 * (i // 4)
+        lab += '<rect x="%d" y="%d" width="220" height="96" rx="5" fill="var(--vol)" stroke="currentColor" stroke-width="1.5"/>' % (x, y)
+        lab += txt(x + 110, y + 24, "RGA (Gc4, Ge4)" if u == "LABRGA" else "Unit %s" % u[3:], 13, "middle", True)
+        lab += txt(x + 110, y + 41, "residual gas" if u == "LABRGA" else what.get(u, ""), 11, "middle", False, "var(--muted)") + badges(u, x + 110, y + 70, "middle")
+    lab_w, lab_h = 990, 16 + 116 * ((len(units) + 4) // 4)
+
+    # --- anomalies
+    items = []
+    for r in leaks:
+        p = rga_place.get(r["prefix"])
+        if p and r["status"] in ("alarm", "rising"):
+            items.append((1, 0, "%s, RGA: %s" % (r["label"], r["text"])))
+        elif p and r["status"] in ("stuck", "silent"):
+            items.append((2, 0, "%s, RGA: %s" % (r["label"], r["text"])))
+    pfile = pathlib.Path(args.data) / "pressure.sqlite"
+    if pfile.exists():
+        pcon = sqlite3.connect(str(pfile), timeout=30)
+        pcon.executescript(pressurewatch.SCHEMA)
+        for e in pressurewatch.stored(pcon, t0):
+            first_line = pressurewatch.describe(e).split("\n")
+            items.append((1 if pressurewatch.important(e) else 3, e["start"], " ".join(x.strip() for x in first_line[:2])))
+    for v, s in vol.items():
+        if s["high"] is not None and v not in ("TUBEN", "TUBEW"):
+            items.append((2, 0, "%s is not under vacuum (%.2g mbar)." % (place_name(v), s["high"])))
+        elif s["seen"] and not s["valid"]:
+            items.append((2, 0, "%s: none of its %d gauges gives a valid reading." % (place_name(v), s["n"])))
+    for chs, a, b, name, closed in seps:
+        n = changes(chs)
+        if n:
+            items.append((3, 0, "%s changed state %d time%s in the period; it is %s now." % (name, n, "" if n == 1 else "s", valve_state(chs, closed)[0])))
+    by_place = {}
+    for e in events:
+        p = place(e["channel"])
+        if p and e["category"] in CATEGORY:
+            by_place.setdefault((building(p), p), []).append(e)
+    elsewhere = sum(1 for e in events if e["end"] is None and not place(e["channel"]) and e["category"] in CATEGORY)
+    for (_, p), evs in sorted(by_place.items()):
+        new = [e for e in evs if e["end"] is None and not e["preexisting"] and e["start"] >= t0 and e["start"] > first + 60]
+        old = [e for e in evs if e["end"] is None and e not in new]
+        gone = [e for e in evs if e["end"] is not None]
+        show = lambda es: ", ".join("%s%s" % (e["label"].strip(), " (no data)" if e["kind"] == "nodata" else " = %s" % e["last_value"]) for e in es[:10]) + (
+            " and %d more" % (len(es) - 10) if len(es) > 10 else "")
+        if new:
+            items.append((2, min(e["start"] for e in new), "%s: %d status%s left normal in the period and still is: %s (first on %s UTC)." % (
+                place_name(p), len(new), "" if len(new) == 1 else "es", show(new), stamp(min(e["start"] for e in new)))))
+        if old:
+            items.append((3, 1, "%s: %d status%s not normal since before the period: %s." % (place_name(p), len(old), "" if len(old) == 1 else "es", show(old))))
+        if gone:
+            items.append((3, 2, "%s: %d status%s left normal and came back in the period: %s." % (
+                place_name(p), len(gone), "" if len(gone) == 1 else "es", ", ".join(sorted({e["label"].strip() for e in gone})[:10]))))
+    if elsewhere:
+        items.append((3, 9, "%d more statuses are not normal outside these four places (arm tubes, squeezing line, 1500 W building); they are in the weekly report." % elsewhere))
+
+    def legend_icon(inner, w=26):
+        return '<svg width="%d" height="24" viewBox="0 0 %d 24">%s</svg>' % (w, w, inner)
+    legend = "".join("<li>%s<span>%s</span></li>" % (legend_icon(badge(13, 12, k, "ok")), esc(label)) for k, label in KINDS)
+    legend += "<li>%s<span>all statuses normal</span></li>" % legend_icon(badge(13, 12, "G", "ok"))
+    legend += "<li>%s<span>a status not normal; the number counts them</span></li>" % legend_icon(badge(13, 12, "G", "bad", n=2), 34)
+    legend += "<li>%s<span>RGA gives no usable spectrum</span></li>" % legend_icon(badge(13, 12, "R", "warn"))
+    legend += "<li>%s<span>no data</span></li>" % legend_icon(badge(13, 12, "G", "none"))
+    legend += "<li>%s<span>separation valve open</span></li>" % legend_icon(valve(30, 22, False, "open", "", "").replace(">open<", "><"), 60).replace('height="24" viewBox="0 0 60 24"', 'height="24" viewBox="14 9 32 26"')
+    legend += "<li>%s<span>separation valve closed</span></li>" % legend_icon(valve(30, 22, False, "closed", "", "").replace(">closed<", "><"), 60).replace('height="24" viewBox="0 0 60 24"', 'height="24" viewBox="14 9 32 26"')
+    period = "%s to %s" % (day(t0), time.strftime("%d %b %Y", time.gmtime(now)).lstrip("0"))
+    note = ("Schematic, not to scale. Each volume shows the lowest valid gauge reading and one icon per kind of instrument; "
+            "an icon turns red when one of its statuses is not normal. Hover an icon or a valve for the detail. Only the valves that separate two volumes are drawn.")
+    body = '<figure><h2>Central Building</h2>%s<figcaption>%s The link and cryolink instruments are placed beside the passage they belong to; that placement is assumed from their names.</figcaption></figure>' % (
+        svg(1060, 630, "Vacuum volumes, separation valves and instruments of the Central Building", cb), note)
+    body += '<div class="pair"><figure><h2>North End building</h2>%s</figure><figure><h2>West End building</h2>%s</figure></div>' % (
+        svg(480, 450, "Vacuum volumes, separation valves and instruments of the North End building", ne),
+        svg(480, 270, "Vacuum volumes, separation valves and instruments of the West End building", we))
+    body += '<figure><h2>1500 N lab</h2>%s<figcaption>The lab is shown by control unit, as the channels name them; the description under each unit is read from its channel list, and the physical layout is not known to the supervisor.</figcaption></figure>' % (
+        svg(lab_w, lab_h, "Control units of the 1500 N lab and their instrument statuses", lab))
+    body += '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend
+    body += anomalies_card(items, period)
+    lead = "State on %s UTC; anomalies of the period %s. Read-only watch by the SuAI supervisor." % (stamp(now), period)
+    return page("Vacuum system: Central, North End and West End buildings, 1500 N lab", lead, body)
+
+
+# ------------------------------------------------------------------------------------------------ O2 sensors and tanks
+ZONES = {
+    "CB": (("Tank zone (A)", ("ZONE_A_H120", "ZONE_A_H60"), ("ZONE_A_PUSH",)),
+           ("West input zone (B, C)", ("ZONE_B_H120", "ZONE_B_H170", "ZONE_C_H120", "ZONE_C_H60"), ("ZONE_B_PUSH", "ZONE_C_PUSH")),
+           ("North input zone (D, E)", ("ZONE_D_H120", "ZONE_D_H170", "ZONE_E_H120", "ZONE_E_H60"), ("ZONE_D_PUSH_EXT", "ZONE_D_PUSH_INT", "ZONE_E_PUSH")),
+           ("Detection zone (F)", ("ZONE_F_H120", "ZONE_F_H60"), ("ZONE_F_PUSH",)),
+           ("Injection zone (G)", ("ZONE_G_H120", "ZONE_G_H60"), ("ZONE_G_PUSH",)),
+           ("Clean-room zone", ("CLEANROOM_UP", "CLEANROOM_DOWN"), ())),
+    "END": (("Base-room zone", ("BASEROOM_UP", "BASEROOM_DOWN"), ()),
+            ("Clean-room zone", ("CLEANROOM_UP", "CLEANROOM_DOWN"), ()),
+            ("Tower and cryotrap zone", ("TOWER_SX_UP", "TOWER_SX_DOWN", "TOWER_DX_UP", "TOWER_DX_DOWN"), ("MAIN_PUSH",)),
+            ("Tunnel zone", ("TUNNEL_UP", "TUNNEL_DOWN", "TUNNELDOOR_UP", "TUNNELDOOR_DOWN"), ("TUNNEL_PUSH",))),
+}
+POS = {"CB": ((30, 60), (30, 190), (330, 60), (630, 190), (330, 330), (630, 330)), "END": ((30, 60), (330, 60), (30, 175), (330, 175))}
+SHORT = lambda s: s.replace("ZONE_", "").replace("TOWER_SX", "tower left").replace("TOWER_DX", "tower right").replace("TUNNELDOOR", "tunnel door").replace(
+    "CLEANROOM_", "").replace("BASEROOM_", "").replace("_", " ").replace("UP", "up").replace("DOWN", "down").replace("TUNNEL", "tunnel").replace(
+    " H", " h").replace("PUSH", "push").replace("EXT", "ext").replace("INT", "int").replace("MAIN", "main")
+
+
+def safety(args):
+    now, days = args.now, args.days
+    t0 = now - days * 86400
+    store = Store(args.data)
+    sensors = o2watch.load_sensors(ROOT / "config/o2_sensors.csv")
+    names = []
+    for b in ("CB", "NE", "WE"):
+        for _, ss, pp in ZONES["CB" if b == "CB" else "END"]:
+            for s in ss + pp:
+                names += ["VAC_%s_O2_%s" % (b, s), "VAC_%s_O2_%s_ST" % (b, s)]
+        names += ["VAC_%s_O2_%s" % (b, c) for c, _ in o2watch.SYSTEM] + ["VAC_%s_O2_LN2VALVE" % b, "VAC_%s_O2_ELECTROVALVE_ST" % b]
+    d = Data(store, names, now, days)
+    ocon = o2watch.open_db(args.data)
+    aged = {a["channel"]: a for a in o2watch.ageing(ocon, sensors, int(now // 86400))}
+    tcon = tanks.open_db(args.data)
+    items, figures = [], []
+    statuses = [d.last("VAC_%s_O2_%s_ST" % (s["station"], s["channel"].split("_O2_")[1])) for s in sensors]
+    usual = max(set(x for x in statuses if x is not None), key=statuses.count) if any(x is not None for x in statuses) else None
+
+    def sensor(b, s, zone=""):
+        """state, value text, tooltip of one sensor."""
+        ch = "VAC_%s_O2_%s" % (b, s)
+        v, st, a = d.last(ch), d.last(ch + "_ST"), aged.get(ch)
+        label = "%s, %s%s" % ({"CB": "Central Building", "NE": "North End", "WE": "West End"}[b], zone + " " if SHORT(s) in ("up", "down") else "", SHORT(s))
+        if v is None:
+            return "none", "no data", label + ": no data"
+        why = []
+        if not o2watch.PLAUSIBLE[0] <= v <= o2watch.PLAUSIBLE[1]:
+            why.append((1, "reads %.1f %%, not a plausible value: sensor to replace" % v))
+        if v < o2watch.LOW and v >= o2watch.PLAUSIBLE[0]:
+            why.append((1, "reads %.1f %%, below %.1f %%" % (v, o2watch.LOW)))
+        if st is not None and usual is not None and st != usual:
+            why.append((2, "status %d, the other sensors read %d" % (st, usual)))
+        if a and a["drift"] is not None and a["drift"] <= o2watch.DRIFT and o2watch.PLAUSIBLE[0] <= a["value"] <= o2watch.PLAUSIBLE[1]:
+            when_ = time.strftime("%b %Y", time.gmtime(now + (a["value"] - o2watch.LOW) / -a["drift"] * 365.25 * 86400)) if a["value"] > o2watch.LOW else "now"
+            why.append((3 if a["value"] - o2watch.LOW > -a["drift"] * 0.5 else 2, "ageing: lost %.1f %% in %d days (%.1f %% per year), would read %.1f %% around %s" % (
+                a["loss"], a["span"], -a["drift"], o2watch.LOW, when_)))
+        if a and abs(a["offset"]) >= o2watch.OFFSET:
+            why.append((3, "%+.1f %% from the other sensors of the building" % a["offset"]))
+        for sev, w in why:
+            items.append((sev, 0, "%s: %s." % (label, w)))
+        state = "ok" if not why else ("bad" if min(x[0] for x in why) <= 2 else "warn")
+        return state, "%.1f %%" % v, label + ": " + ("; ".join(w for _, w in why) if why else "normal, status %s" % ("%d" % st if st is not None else "unknown"))
+
+    def dot(x, y, state):
+        c = COLOR[state]
+        return '<circle cx="%d" cy="%d" r="5.5" fill="%s" stroke="%s" stroke-width="1.6"%s/>' % (
+            x, y, c if state != "none" else "none", c, ' stroke-dasharray="2.5 2"' if state == "none" else "")
+
+    def push(x, y, b, s):
+        v = d.last("VAC_%s_O2_%s" % (b, s))
+        state = "none" if v is None else ("ok" if v == 0 else "bad")
+        if state == "bad":
+            items.append((1, 0, "%s, %s: push button reads %d." % (b, SHORT(s), v)))
+        c = COLOR[state]
+        return '<g><rect x="%d" y="%d" width="10" height="10" fill="%s" stroke="%s" stroke-width="1.6"/><title>%s</title></g>' % (
+            x - 5, y - 5, c if state == "bad" else "none", c, esc("%s: %s" % (SHORT(s), "no data" if v is None else ("not pressed" if v == 0 else "value %d" % v))))
+
+    def tank(x, y, code, title, valve_ch):
+        m = tanks.measure(tcon, code, t0, now)
+        out = '<rect x="%d" y="%d" width="64" height="150" rx="32" fill="none" stroke="currentColor" stroke-width="1.8"/>' % (x, y)
+        if m:
+            frac = max(0.0, min(1.0, m["level"] / m["top"])) if m["top"] else 0
+            h = 146 * frac
+            out = ('<clipPath id="tank%s"><rect x="%d" y="%d" width="60" height="146" rx="30"/></clipPath><rect x="%d" y="%.0f" width="60" height="%.0f" fill="var(--liquid)" clip-path="url(#tank%s)"/>'
+                   % (code, x + 2, y + 2, x + 2, y + 2 + 146 - h, h, code)) + out
+            out += txt(x + 32, y + 80, "%.1f m³" % m["level"], 13, "middle", True) + txt(x + 32, y + 96, "%d %% of %.1f" % (100 * frac, m["top"]), 10.5, "middle")
+            lines = ["%.2f bar" % m["bar"] if m["bar"] is not None else "pressure: no data"]
+            if m["rate"]:
+                lines.append("uses %.2f m³ a day" % m["rate"])
+                lines.append("lasts %.0f days" % (m["level"] / m["rate"]) if m["rate"] > 0 else "")
+            if m["fills"]:
+                lines.append("refilled %s, +%.1f m³" % (day(m["fills"][-1][0] * 3600), m["fills"][-1][2] - m["fills"][-1][1]))
+            for i, line in enumerate(lines):
+                out += txt(x + 32, y + 168 + 14 * i, line, 11, "middle")
+            for w in tanks.warnings(m):
+                items.append((1, 0, "Nitrogen tank, %s: %s." % (title, w.lower())))
+            if m["missing"] > 0.1 * days * 24:
+                items.append((3, 0, "Nitrogen tank, %s: no valid level reading for %d h of the period." % (title, m["missing"])))
+        else:
+            out += txt(x + 32, y + 80, "no data", 12, "middle", False, "var(--note)")
+        out += txt(x + 32, y - 10, "Nitrogen tank", 12, "middle", True)
+        v = d.last(valve_ch) if valve_ch in d.k else None
+        if valve_ch in d.k:
+            state = "no data" if v is None else "state %d" % v
+            out += valve(x + 32, y + 262, False, state, "Nitrogen valve of the O2 safety system", "status value as read; its meaning is not known to the supervisor")
+            out += txt(x + 32, y + 290, "safety valve", 10.5, "middle", False, "var(--muted)")
+        return out
+
+    for b, title, code in (("CB", "Central Building", "CB3"), ("NE", "North End building", "NE1"), ("WE", "West End building", "WE1")):
+        zones, pos = ZONES["CB" if b == "CB" else "END"], POS["CB" if b == "CB" else "END"]
+        inner, bottom = "", 0
+        for (zt, ss, pp), (x, y) in zip(zones, pos):
+            w, h = 270, 34 + 19 * (len(ss) + (1 if pp else 0))
+            inner += '<rect x="%d" y="%d" width="%d" height="%d" rx="5" fill="var(--vol)" stroke="currentColor" stroke-width="1.3"/>' % (x, y, w, h) + txt(x + 12, y + 20, zt, 12.5, "start", True)
+            for i, s in enumerate(ss):
+                state, value, tip = sensor(b, s, zt.lower())
+                yy = y + 40 + 19 * i
+                inner += "<g>%s%s%s<title>%s</title></g>" % (dot(x + 18, yy - 4, state), txt(x + 32, yy, SHORT(s).replace(zt.split(" (")[0].lower(), ""), 11.5),
+                                                              txt(x + w - 12, yy, value, 11.5, "end", state != "ok", COLOR[state] if state != "ok" else "currentColor"), esc(tip))
+            if pp:
+                yy = y + 40 + 19 * len(ss)
+                inner += txt(x + 32 + 16 * (len(pp) - 1), yy, "push button%s" % ("" if len(pp) == 1 else "s"), 11, "start", False, "var(--muted)")
+                inner += "".join(push(x + 18 + 16 * i, yy - 4, b, s) for i, s in enumerate(pp))
+            bottom = max(bottom, y + h)
+        # system line
+        sysline = []
+        for c, label in o2watch.SYSTEM:
+            y_ = d.col("VAC_%s_O2_%s" % (b, c), "max")
+            ok = np.isfinite(y_)
+            if not ok.any():
+                sysline.append((label, "no data", "none"))
+            else:
+                on = int((y_[ok] != 0).sum())
+                last = y_[ok][-1]
+                sysline.append((label, "none" if on == 0 else ("ON now (value %d)" % last if last != 0 else "on %d min in the period" % on), "ok" if on == 0 else "bad"))
+                if on:
+                    items.append((1 if c in ("ALARM", "SIREN_ST", "GSS_ALRM_ST") else 2, 0, "%s: %s %s." % (
+                        title, label, "is on now (value %d), seen on for %d min of the period covered by the buffer" % (last, on) if last != 0 else "was on for %d min in the period" % on)))
+        x = 30
+        for label, value, state in sysline:
+            inner += dot(x + 6, 28, state) + txt(x + 18, 32, "%s: %s" % (label, value), 12, "start", state == "bad", COLOR[state] if state == "bad" else "currentColor")
+            x += 44 + 6.6 * len("%s: %s" % (label, value))
+        tx = 940 if b == "CB" else 660
+        inner += tank(tx, 80, code, title, "VAC_%s_O2_LN2VALVE" % b if b != "CB" else "VAC_CB_O2_ELECTROVALVE_ST")
+        a = [aged[s["channel"]] for s in sensors if s["station"] == b and s["channel"] in aged]
+        steps = [x["since"] for x in a if x["since"] is not None and o2watch.PLAUSIBLE[0] <= x["value"] <= o2watch.PLAUSIBLE[1]]
+        cap = "Last calibration or replacement seen in the readings: %s, on %d of %d sensors. " % (
+            time.strftime("%d %b %Y", time.gmtime(max(steps) * 86400)).lstrip("0"), len(steps), len(a)) if steps else ""
+        figures.append('<figure><h2>%s</h2>%s<figcaption>%sReadings in %% of oxygen (air is %.1f %%).</figcaption></figure>' % (
+            title, svg(1040 if b == "CB" else 780, max(bottom, 380) + 20, "O2 sensors by zone and the nitrogen tank of the %s" % title, inner), cap, o2watch.AIR))
+
+    li = lambda inner, text: '<li><svg width="26" height="24" viewBox="0 0 26 24">%s</svg><span>%s</span></li>' % (inner, text)
+    legend = li(dot(13, 12, "ok"), "sensor normal") + li(dot(13, 12, "warn"), "sensor ageing: drifting down, or away from the others")
+    legend += li(dot(13, 12, "bad"), "reading or status not normal, or ageing with less than six months left") + li(dot(13, 12, "none"), "no data")
+    legend += li('<rect x="8" y="7" width="10" height="10" fill="none" stroke="var(--good)" stroke-width="1.6"/>', "push button, not pressed")
+    legend += li('<rect x="6" y="3" width="14" height="18" rx="7" fill="var(--liquid)" stroke="currentColor" stroke-width="1.5"/>', "nitrogen tank, filled to its level")
+    legend += "<li><span class=\"small\">A sensor lasts about %d months. Its age is not shown: the installation dates are not in the sensor list yet.</span></li>" % round(o2watch.LIFE_DAYS / 30.4)
+    period = "%s to %s" % (day(t0), time.strftime("%d %b %Y", time.gmtime(now)).lstrip("0"))
+    seen = {}
+    items = [seen.setdefault(i[2], i) for i in items if i[2] not in seen]
+    body = "".join(figures) + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend + anomalies_card(items, period)
+    lead = ("State on %s UTC; anomalies of the period %s. Zones as on the safety synoptic; the sensors named tower left and right are placed in the "
+            "tower and cryotrap zone, which is assumed. Hover a sensor for the detail." % (stamp(now), period))
+    return page("O2 sensors and nitrogen tanks: Central, North End and West End buildings", lead, body)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("what", choices=("vacuum", "safety"))
+    p.add_argument("--data", default="/var/lib/suai")
+    p.add_argument("--days", type=float, default=7)
+    p.add_argument("--now", type=float, default=None)
+    p.add_argument("--out", required=True)
+    a = p.parse_args()
+    a.now = a.now or time.time()
+    pathlib.Path(a.out).write_text(vacuum(a) if a.what == "vacuum" else safety(a))
+    print("written", a.out)
+
+
+if __name__ == "__main__":
+    main()
