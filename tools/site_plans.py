@@ -130,13 +130,15 @@ class Data:
 
 
 # ------------------------------------------------------------------------------------------------ vacuum
+IGNORED = "ignored"
 KINDS = (("G", "Pressure gauges"), ("T", "Turbo pumps"), ("I", "Ion pumps"), ("R", "Residual gas analyser"),
          ("C", "Communication (rack, instruments)"), ("O", "Other statuses (compressed air, bake-out, service valves, safety state)"))
 CATEGORY = {"TurboBox": "T", "TurboBoxTemp": "T", "TurboPower": "T", "TurboTemp": "T", "Ionic": "I", "Instrument com": "C", "Rack": "C",
             "RGA": "R", "Compress Air": "O", "Golden": "O", "Heating (SICEM)": "O", "Compressor": "O", "Valve": "O"}
 PLACES = (
+    (r"VAC_(?:CRYO|TUBE)1500W_", lambda m: IGNORED),             # the cryogenic and small-tube experiments at 1500 W: not the Virgo tube
     (r"VAC_TUBE(?:LAL)?(\d+)(N|W)_", lambda m: "T%s%s" % m.groups()),
-    (r"VAC_(?:CRYO|RGA)1500W_", lambda m: "T1500W"),
+    (r"VAC_RGA1500W_", lambda m: "T1500W"),                      # the RGA on the main tube
     (r"VAC_SAFE_TUBE_(NORTH|WEST)_", lambda m: "TUBE" + m.group(1)[0]),
     (r"VAC_TOWER(BS|PR|NI|WI|SR|IB|DET|MC|NE|WE)_", lambda m: m.group(1)),
     (r"VAC_(?:CRYO|VALVEBIG|LN2|VENTINGVALVE)(NI|WI|NE|WE)_", lambda m: "CRYO" + m.group(1)),
@@ -163,11 +165,12 @@ def gauge_kind(g):
     return GAUGE_KIND.get(g["label"].split()[-1], "")
 
 
-def place(channel):
+def place(channel, ignored=False):
+    """Where a channel is drawn; None when it is not in the figure. ignored=True tells apart what is left out on purpose."""
     for pattern, f in PLACES:
         m = re.match(pattern, channel)
         if m:
-            return f(m)
+            return (f(m) if ignored else None) if f(m) == IGNORED else f(m)
     return None
 
 
@@ -230,7 +233,8 @@ def vacuum(args):
         seen = [g for g in mine if d.last(g["channel"]) is not None]
         # reference: the hot cathode when it measures, else the lowest cold cathode; never a Pirani or a differential gauge
         hot = [(p, g) for p, g in valid if gauge_kind(g) == "hot cathode" and p < pressurewatch.HIGH]
-        cold = [(p, g) for p, g in valid if gauge_kind(g) in ("cold cathode", "") and p < pressurewatch.HIGH]
+        cold = [(p, g) for p, g in valid if gauge_kind(g) != "hot cathode" and (gauge_kind(g) in ("cold cathode", "") or p < pressurewatch.VAC)
+                and p < pressurewatch.HIGH]                      # a reading below 1e-4 mbar is an ionisation gauge whatever its label
         best = min(hot, key=lambda x: x[0]) if hot else (min(cold, key=lambda x: x[0]) if cold else None)
         wrong = [(p, g) for p, g in cold if best and best[0] < 1e-6 and p >= COLD_MAX]
         if not hot and cold and all(p >= COLD_MAX for p, g in cold):
@@ -451,7 +455,7 @@ def vacuum(args):
         p = place(e["channel"])
         if p and e["category"] in CATEGORY:
             by_place.setdefault((building(p), p), []).append(e)
-    elsewhere = sum(1 for e in events if e["end"] is None and not place(e["channel"]) and e["category"] in CATEGORY)
+    elsewhere = sum(1 for e in events if e["end"] is None and not place(e["channel"], True) and e["category"] in CATEGORY)
     for (_, p), evs in sorted(by_place.items()):
         new = [e for e in evs if e["end"] is None and not e["preexisting"] and e["start"] >= t0 and e["start"] > first + 60]
         old = [e for e in evs if e["end"] is None and e not in new]
@@ -486,7 +490,7 @@ def vacuum(args):
     body += '<div class="pair"><figure><h2>North End building</h2>%s</figure><figure><h2>West End building</h2>%s</figure></div>' % (
         svg(480, 450, "Vacuum volumes, separation valves and instruments of the North End building", ne),
         svg(480, 270, "Vacuum volumes, separation valves and instruments of the West End building", we))
-    body += '<figure><h2>North and West tunnels</h2>%s<figcaption>The 3 km tubes with their pumping stations, by distance from the Central Building. Under each station: the hot-cathode reading (Ga4) in mbar when it measures, otherwise the lowest cold cathode, then its instruments. The squeezing line along the North tunnel is not drawn.</figcaption></figure>' % (
+    body += '<figure><h2>North and West tunnels</h2>%s<figcaption>The 3 km tubes with their pumping stations, by distance from the Central Building. Under each station: the hot-cathode reading (Ga4) in mbar when it measures, otherwise the lowest cold cathode, then its instruments. At 1500 m West only the RGA on the main tube is shown; the cryogenic and small-tube experiments there, and the squeezing line along the North tunnel, are left out.</figcaption></figure>' % (
         svg(1060, 400, "Pumping stations of the North and West tunnels with their pressures and instrument statuses", tun))
     body += '<figure><h2>1500 N lab</h2>%s<figcaption>The lab is shown by control unit, as the channels name them; the description under each unit is read from its channel list, and the physical layout is not known to the supervisor.</figcaption></figure>' % (
         svg(lab_w, lab_h, "Control units of the 1500 N lab and their instrument statuses", lab))
