@@ -1,6 +1,57 @@
 """Draws the simplified Central Building plan (level 1) into reports/cb_cleanrooms/index.html.
 Positions are read off EGO-DWG-INF-AdV-016 (plan image 1500 px wide) and scaled."""
+import argparse
+import calendar
 import pathlib
+import sys
+import time
+
+import numpy as np
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from suai.store import Store  # noqa: E402
+
+ap = argparse.ArgumentParser(description="Clean-room plan with the pressures and particle counts of one period (default: the last 7 full days).")
+ap.add_argument("--data", default="/var/lib/suai", help="store with the per-minute values")
+ap.add_argument("--end", help="first day after the period, YYYY-MM-DD (default: today, UTC)")
+ap.add_argument("--days", type=int, default=7)
+ap.add_argument("--out", default=str(pathlib.Path(__file__).resolve().parent.parent / "reports/cb_cleanrooms/index.html"))
+args = ap.parse_args()
+t1 = calendar.timegm(time.strptime(args.end, "%Y-%m-%d")) if args.end else time.time() // 86400 * 86400
+t0 = t1 - args.days * 86400
+day = lambda t: time.strftime("%d %b %Y", time.gmtime(t)).lstrip("0")
+period = "%s to %s" % (day(t0), day(t1 - 86400))
+names = ["VAC_DELTAP%d_PRESSURE" % i for i in range(1, 6)] + ["VAC_PCOUNTERCB_PC%d_%s" % (i, c) for i in range(1, 9) for c in ("UM03", "UM05", "FLOW")]
+m = Store(args.data).read_minutes(names, t0, t1)
+col = lambda n: m["mean"][:, names.index(n)] if len(m["t"]) else np.array([])
+
+
+def pressure(i):
+    y = col("VAC_DELTAP%d_PRESSURE" % i) * 1000
+    y = y[np.isfinite(y)]
+    if not len(y):
+        return "no data"
+    v = round(float(np.median(y)))
+    return "0 Pa" if v == 0 else ("%+d Pa" % v).replace("-", "\u2212")
+
+
+def count(i, size):
+    """Mean count over the period, only while the counter had flow."""
+    y, flow = col("VAC_PCOUNTERCB_PC%d_%s" % (i, size)), col("VAC_PCOUNTERCB_PC%d_FLOW" % i)
+    if not len(y) or not np.isfinite(y).any():
+        return "no data"
+    ok = np.isfinite(y) & (flow > 1000)
+    if not ok.any():
+        return "no flow"
+    v = float(y[ok].mean())
+    return "%.1f" % v if v < 10 else "{:,.0f}".format(v).replace(",", "\u202f")
+
+
+p1 = col("VAC_DELTAP1_PRESSURE") * 1000
+p1 = p1[np.isfinite(p1)]
+hall_note = ("no data on the hall pressure", "") if not len(p1) else (
+    ("hall %.0f Pa BELOW outside" % -np.median(p1), "(should be above)") if np.median(p1) < 0 else ("hall %.0f Pa above outside" % np.median(p1), ""))
+
 X = lambda x: round((x - 330) * 1.75 + 110)
 Y = lambda y: round((y - 300) * 1.75 + 100)
 o = []
@@ -86,7 +137,7 @@ for n, x, y in P:
     o.append('<circle cx="%d" cy="%d" r="13" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="%d" y="%d" font-size="10" fill="var(--pc)">%s</text>' % (X(x), Y(y), X(x), Y(y) + 4, n))
 o.append('</g>')
 o.append('<g font-size="11" fill="var(--dp)">')
-for x, y, s in ((407, 324, "hall 33 Pa BELOW outside"), (407, 332, "(should be above)"), (742, 478, ""), (0, 0, "")):
+for x, y, s in ((407, 324, hall_note[0]), (407, 332, hall_note[1])):
     if s: o.append('<text x="%d" y="%d">%s</text>' % (X(x), Y(y), s))
 o.append('</g>')
 # legend
@@ -98,16 +149,32 @@ o.append('<g font-size="12" fill="currentColor">'
          '<line x1="%d" y1="176" x2="%d" y2="196" stroke="currentColor" stroke-width="1.5"/><line x1="%d" y1="176" x2="%d" y2="186" stroke="currentColor" stroke-width="1.5"/><text x="%d" y="191">door</text>'
          '<rect x="%d" y="208" width="20" height="16" fill="var(--clean)" fill-opacity=".55" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/><text x="%d" y="221">clean room, level below</text></g>'
          % (lx, lx + 20, lx + 20, lx, lx + 20, lx - 10, lx + 20, lx - 6, lx - 6, lx - 6, lx + 11, lx + 20, lx - 10, lx + 20))
-rows = (("P1", "outside", "−33 Pa"), ("P2", "Detection Lab", "+125 Pa"), ("P3", "Personnel SAS", "−1 Pa"), ("P4", "Payload Assembly", "+137 Pa"), ("P5", "Laser Lab", "+114 Pa"))
-o.append('<g font-size="12" fill="currentColor"><text x="%d" y="262" font-weight="600">Median, 14 Dec 2026</text>' % (lx - 10))
-for k, (n, r, v) in enumerate(rows):
+rows = (("P1", "hall \u2212 outside"), ("P2", "Detection Lab"), ("P3", "Personnel SAS"), ("P4", "Payload Assembly"), ("P5", "Laser Lab"))
+o.append('<g font-size="12" fill="currentColor"><text x="%d" y="262" font-weight="600">%s</text><text x="%d" y="280" font-size="11" opacity=".75">median pressure against Main Hall</text>' % (lx - 10, period, lx - 10))
+for k, (n, r) in enumerate(rows):
     o.append('<text x="%d" y="%d" fill="var(--dp)" font-family="var(--mono)">%s</text><text x="%d" y="%d">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>' % (
-        lx - 10, 284 + 20 * k, n, lx + 18, 284 + 20 * k, r, lx + 215, 284 + 20 * k, v))
+        lx - 10, 300 + 19 * k, n, lx + 18, 300 + 19 * k, r, lx + 215, 300 + 19 * k, pressure(k + 1)))
+rooms = ("Laser Lab", "Base Room", "DET SAS", "Main Hall", "DET Lab", "SAS", "Payload", "Mirror Lab")
+y0 = 420
+o.append('<text x="%d" y="%d" font-size="11" opacity=".75">mean particle counts</text><text x="%d" y="%d" font-size="11" opacity=".75" text-anchor="end">\u2265 0.3 \u00b5m</text><text x="%d" y="%d" font-size="11" opacity=".75" text-anchor="end">\u2265 0.5 \u00b5m</text>'
+         % (lx - 10, y0, lx + 160, y0 + 18, lx + 215, y0 + 18))
+for k, r in enumerate(rooms):
+    y = y0 + 38 + 19 * k
+    a03, a05 = count(k + 1, "UM03"), count(k + 1, "UM05")
+    o.append('<text x="%d" y="%d" fill="var(--pc)" font-family="var(--mono)">PC%d</text><text x="%d" y="%d">%s</text>' % (lx - 10, y, k + 1, lx + 22, y, r))
+    if a03 in ("no flow", "no data"):
+        o.append('<text x="%d" y="%d" text-anchor="end" opacity=".75">%s</text>' % (lx + 215, y, a03))
+    else:
+        o.append('<text x="%d" y="%d" text-anchor="end">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>' % (lx + 160, y, a03, lx + 215, y, a05))
 o.append('</g>')
 svg = ('<svg viewBox="0 0 1140 800" role="img" aria-label="Plan of the Central Building at tower level. The Main Hall holds the seven towers and is the pressure reference. '
        'Under the path of the towers, one level below, lies the Base Room clean room. South-east of the towers is the clean-room block: Central Zone with the stairs down, Personnel SAS, Assembly SAS, Payload Assembly Lab and Mirror Lab. The Laser Lab is south-west, '
        'the Detection Lab north-east. Five differential-pressure sensors and eight particle counters are marked.">\n      ' + "\n      ".join(o) + "\n    </svg>")
-p = pathlib.Path(__file__).resolve().parent.parent / "reports/cb_cleanrooms/index.html"
+p = pathlib.Path(args.out)
 s = p.read_text()
 a, b = s.index("<svg"), s.index("</svg>") + 6
-p.write_text(s[:a] + svg + s[b:])
+s = s[:a] + svg + s[b:]
+a, b = s.index("Pressures are medians"), s.index("</figcaption>")
+s = s[:a] + "Pressures are medians and particle counts are means over %s; a counter is only counted while it has flow." % period + s[b:]
+p.write_text(s)
+print("plan written for", period)
