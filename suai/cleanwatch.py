@@ -98,6 +98,26 @@ def dips(t, mean, lo):
     return out
 
 
+def peaks(t, mean, lo, hi):
+    """Pressure excursions of any sign, for rooms with or without overpressure: minutes whose extreme leaves the
+    level of the previous hour by more than 15 Pa, 30 % of the level and 5 times the usual scatter.
+    Returns dicts start, end, level, extreme."""
+    lev = level(t, mean)
+    ok = np.isfinite(lev) & np.isfinite(mean)
+    if ok.sum() < 30:
+        return []
+    scatter = 1.4826 * np.median(np.abs(mean[ok] - lev[ok]))
+    limit = np.maximum(np.maximum(DROP_PA, (1 - DROP) * np.abs(lev)), 5 * scatter)
+    with np.errstate(invalid="ignore"):
+        dev = np.where(np.abs(lo - lev) > np.abs(hi - lev), lo - lev, hi - lev)
+        out_of = np.abs(dev) > limit
+    out = []
+    for a, b in _runs(out_of, t):
+        k = a + int(np.nanargmax(np.abs(dev[a:b + 1])))
+        out.append({"start": float(t[a]), "end": float(t[b] + 60), "level": float(lev[a]), "extreme": float(lev[k] + dev[k])})
+    return out
+
+
 def particle_response(t, cols, t0, t1):
     """Counts of each size: largest value from t0 to t1 + 12 min against the median of the hour before t0.
     cols: {size label: per-minute array}. Returns {size: (before, peak)} for the sizes that rose."""

@@ -70,3 +70,14 @@ def test_level_change_and_lost_overpressure():
     rooms = [dict(room="SAS", deltap="VAC_DELTAP3_PRESSURE", counters="6", logbook="clean ?room")]
     text = cw.section([], rooms, 3, levels=lv[:3])
     assert "OVERPRESSURE CHANGED" in text and "NO OVERPRESSURE" in text
+
+
+def test_peaks_count_both_signs_and_ignore_noise():
+    rng = np.random.default_rng(1)
+    t = 60.0 * np.arange(600)
+    mean = 2 * rng.standard_normal(600)                    # a room at hall pressure, 2 Pa of noise
+    lo, hi = mean - 3, mean + 3
+    lo[200:202] = -80                                      # one dip of two minutes
+    hi[400] = 60                                           # one positive spike
+    found = cw.peaks(t, mean, lo, hi)
+    assert [(p["start"], round(p["extreme"])) for p in found] == [(12000.0, -80), (24000.0, 60)]

@@ -9,6 +9,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from suai import cleanwatch  # noqa: E402
 from suai.store import Store  # noqa: E402
 
 ap = argparse.ArgumentParser(description="Clean-room plan with the pressures and particle counts of one period (default: the last 7 full days).")
@@ -22,22 +23,25 @@ t0 = t1 - args.days * 86400
 day = lambda t: time.strftime("%d %b %Y", time.gmtime(t)).lstrip("0")
 period = "%s to %s" % (day(t0), day(t1 - 86400))
 names = ["VAC_DELTAP%d_PRESSURE" % i for i in range(1, 6)] + ["VAC_PCOUNTERCB_PC%d_%s" % (i, c) for i in range(1, 9) for c in ("UM03", "UM05", "FLOW")]
-m = Store(args.data).read_minutes(names, t0, t1)
+m = Store(args.data).read_minutes(names, t0 - 3600, t1)       # one hour more, for the level before the first peak
+tm = np.asarray(m["t"], float)
+week = tm >= t0
 col = lambda n: m["mean"][:, names.index(n)] if len(m["t"]) else np.array([])
 
 
 def pressure(i):
-    y = col("VAC_DELTAP%d_PRESSURE" % i) * 1000
-    y = y[np.isfinite(y)]
-    if not len(y):
-        return "no data"
-    v = round(float(np.median(y)))
-    return "0 Pa" if v == 0 else ("%+d Pa" % v).replace("-", "\u2212")
+    """Mean over the period, and the number of peaks (excursions from the level of the hour before)."""
+    k = names.index("VAC_DELTAP%d_PRESSURE" % i)
+    if not len(tm) or not np.isfinite(m["mean"][week, k]).any():
+        return "no data", ""
+    v = round(float(np.nanmean(m["mean"][week, k] * 1000)))
+    found = [x for x in cleanwatch.peaks(tm, m["mean"][:, k] * 1000, m["min"][:, k] * 1000, m["max"][:, k] * 1000) if x["start"] >= t0]
+    return ("0 Pa" if v == 0 else ("%+d Pa" % v).replace("-", "\u2212")), str(len(found))
 
 
 def count(i, size):
     """Mean count over the period, only while the counter had flow."""
-    y, flow = col("VAC_PCOUNTERCB_PC%d_%s" % (i, size)), col("VAC_PCOUNTERCB_PC%d_FLOW" % i)
+    y, flow = col("VAC_PCOUNTERCB_PC%d_%s" % (i, size))[week], col("VAC_PCOUNTERCB_PC%d_FLOW" % i)[week]
     if not len(y) or not np.isfinite(y).any():
         return "no data"
     ok = np.isfinite(y) & (flow > 1000)
@@ -47,10 +51,6 @@ def count(i, size):
     return "%.1f" % v if v < 10 else "{:,.0f}".format(v).replace(",", "\u202f")
 
 
-p1 = col("VAC_DELTAP1_PRESSURE") * 1000
-p1 = p1[np.isfinite(p1)]
-hall_note = ("no data on the hall pressure", "") if not len(p1) else (
-    ("hall %.0f Pa BELOW outside" % -np.median(p1), "(should be above)") if np.median(p1) < 0 else ("hall %.0f Pa above outside" % np.median(p1), ""))
 
 X = lambda x: round((x - 330) * 1.75 + 110)
 Y = lambda y: round((y - 300) * 1.75 + 100)
@@ -149,11 +149,12 @@ o.append('<g font-size="12" fill="currentColor">'
          '<line x1="%d" y1="176" x2="%d" y2="196" stroke="currentColor" stroke-width="1.5"/><line x1="%d" y1="176" x2="%d" y2="186" stroke="currentColor" stroke-width="1.5"/><text x="%d" y="191">door</text>'
          '<rect x="%d" y="208" width="20" height="16" fill="var(--clean)" fill-opacity=".55" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/><text x="%d" y="221">clean room, level below</text></g>'
          % (lx, lx + 20, lx + 20, lx, lx + 20, lx - 10, lx + 20, lx - 6, lx - 6, lx - 6, lx + 11, lx + 20, lx - 10, lx + 20))
-rows = (("P1", "hall \u2212 outside"), ("P2", "Detection Lab"), ("P3", "Personnel SAS"), ("P4", "Payload Assembly"), ("P5", "Laser Lab"))
-o.append('<g font-size="12" fill="currentColor"><text x="%d" y="262" font-weight="600">%s</text><text x="%d" y="280" font-size="11" opacity=".75">median pressure against Main Hall</text>' % (lx - 10, period, lx - 10))
+rows = (("P1", "hall \u2212 outside"), ("P2", "Detection Lab"), ("P3", "Personnel SAS"), ("P4", "Payload"), ("P5", "Laser Lab"))
+o.append('<g font-size="12" fill="currentColor"><text x="%d" y="262" font-weight="600">%s</text><text x="%d" y="280" font-size="11" opacity=".75">pressure against Main Hall</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">mean</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">peaks</text>' % (lx - 10, period, lx - 10, lx + 168, lx + 215))
 for k, (n, r) in enumerate(rows):
-    o.append('<text x="%d" y="%d" fill="var(--dp)" font-family="var(--mono)">%s</text><text x="%d" y="%d">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>' % (
-        lx - 10, 300 + 19 * k, n, lx + 18, 300 + 19 * k, r, lx + 215, 300 + 19 * k, pressure(k + 1)))
+    mean_pa, n_peaks = pressure(k + 1)
+    o.append('<text x="%d" y="%d" fill="var(--dp)" font-family="var(--mono)">%s</text><text x="%d" y="%d">%s</text><text x="%d" y="%d" text-anchor="end">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>' % (
+        lx - 10, 300 + 19 * k, n, lx + 18, 300 + 19 * k, r, lx + 168, 300 + 19 * k, mean_pa, lx + 215, 300 + 19 * k, n_peaks))
 rooms = ("Laser Lab", "Base Room", "DET SAS", "Main Hall", "DET Lab", "SAS", "Payload", "Mirror Lab")
 y0 = 420
 o.append('<text x="%d" y="%d" font-size="11" opacity=".75">mean particle counts</text><text x="%d" y="%d" font-size="11" opacity=".75" text-anchor="end">\u2265 0.3 \u00b5m</text><text x="%d" y="%d" font-size="11" opacity=".75" text-anchor="end">\u2265 0.5 \u00b5m</text>'
@@ -174,7 +175,7 @@ p = pathlib.Path(args.out)
 s = p.read_text()
 a, b = s.index("<svg"), s.index("</svg>") + 6
 s = s[:a] + svg + s[b:]
-a, b = s.index("Pressures are medians"), s.index("</figcaption>")
-s = s[:a] + "Pressures are medians and particle counts are means over %s; a counter is only counted while it has flow." % period + s[b:]
+a, b = s.index("Pressures a"), s.index("</figcaption>")
+s = s[:a] + "Pressures and particle counts are means over %s; a counter is only counted while it has flow. A peak is an excursion of the pressure, up or down, from its level of the hour before." % period + s[b:]
 p.write_text(s)
 print("plan written for", period)
