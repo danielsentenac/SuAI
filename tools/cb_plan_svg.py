@@ -40,8 +40,6 @@ for n, x, y in (("NI", 490, 388), ("WI", 420, 460), ("BS", 490, 460), ("SR", 565
     o.append('<rect x="%d" y="%d" width="38" height="38" fill="var(--panel)" stroke="currentColor" stroke-width="1.5"/>' % (X(x) - 19, Y(y) - 19))
     text(x, y, n, 11, anchor="middle", dy=4)
 # plain rooms
-rect(365, 338, 432, 402, sw=1.2); text(398, 372, "pump room", 10.5, anchor="middle", op=.7)
-rect(612, 330, 700, 378, sw=1.2); text(656, 357, "mechanical lab", 10.5, anchor="middle", op=.7)
 rect(365, 522, 432, 588, sw=1.2); text(398, 558, "EE room", 10.5, anchor="middle", op=.7)
 rect(700, 520, 742, 560, sw=1.2); rect(700, 560, 742, 660, sw=1.2); text(721, 612, "stairs", 10.5, anchor="middle", op=.7)
 # detection lab + its entrance
