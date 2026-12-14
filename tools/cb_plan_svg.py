@@ -56,7 +56,7 @@ rect(548, 625, 605, 662, C); text(554, 640, "BENCH LAB", 11.5, True); text(554, 
 door(664, 540, False, "var(--panel)"); door(605, 540, False); door(652, 560, True, w=6); door(652, 585, True, w=6)
 door(605, 607, False, w=7); door(577, 625, True, w=7)
 # sensors
-D = (("P1", 512, 320, "var(--dp)"), ("P2", 660, 478, "var(--dp)"), ("P3", 648, 512, "var(--dp)"), ("P4", 668, 600, "var(--dp)"), ("P5", 500, 624, "var(--dp)"))
+D = (("P1", 395, 312, "var(--dp)"), ("P2", 630, 430, "var(--dp)"), ("P3", 648, 512, "var(--dp)"), ("P4", 668, 600, "var(--dp)"), ("P5", 470, 612, "var(--dp)"))
 o.append('<g font-family="var(--mono)" font-size="11" font-weight="500" text-anchor="middle">')
 for n, x, y, c in D:
     o.append('<path d="M%d %d l15 15 l-15 15 l-15 -15 z" fill="var(--panel)" stroke="%s" stroke-width="2"/><text x="%d" y="%d" fill="%s">%s</text>' % (X(x), Y(y) - 15, c, X(x), Y(y) + 4, c, n))
@@ -81,7 +81,7 @@ for n, x, y in P:
     o.append('<circle cx="%d" cy="%d" r="13" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="%d" y="%d" font-size="10" fill="var(--pc)">%s</text>' % (X(x), Y(y), X(x), Y(y) + 4, n))
 o.append('</g>')
 o.append('<g font-size="11" fill="var(--dp)">')
-for x, y, s in ((524, 322, "hall 33 Pa BELOW"), (524, 330, "outside (should be above)"), (742, 478, ""), (0, 0, "")):
+for x, y, s in ((407, 324, "hall 33 Pa BELOW outside"), (407, 332, "(should be above)"), (742, 478, ""), (0, 0, "")):
     if s: o.append('<text x="%d" y="%d">%s</text>' % (X(x), Y(y), s))
 o.append('</g>')
 # legend
