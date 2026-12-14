@@ -217,7 +217,7 @@ def vacuum(args):
     for v, mine in sets.items():
         valid = [(d.last(g["channel"]), g) for g in mine if d.last(g["status"]) == 0 and (d.last(g["channel"]) or 0) > 0]
         high = [p for p, g in valid if g.get("state") == "1" and p > pressurewatch.HIGH]
-        low = [(p, g) for p, g in valid if p < pressurewatch.VAC]
+        low = [(p, g) for p, g in valid if p < pressurewatch.HIGH]       # any reading below 1e-2 mbar is a vacuum reading
         seen = [g for g in mine if d.last(g["channel"]) is not None]
         vol[v] = {"n": len(mine), "valid": len(valid), "seen": len(seen), "high": max(high) if high else None,
                   "best": min(low, key=lambda x: x[0]) if low and not high else None}
@@ -238,7 +238,7 @@ def vacuum(args):
         if s["best"]:
             return "%.1e mbar (%s)" % (s["best"][0], s["best"][1]["label"]), "currentColor"
         if s["valid"]:
-            return "tube gauge off", "var(--note)"          # only the pumping-group gauges answer
+            return "no vacuum reading", "var(--note)"       # the valid gauges read near atmosphere: not gauges of the volume
         return "no valid reading", "var(--crit)"
 
     # RGAs
