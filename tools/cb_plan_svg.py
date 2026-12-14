@@ -47,8 +47,9 @@ rect(588, 388, 735, 430, C); text(596, 404, "DETECTION LAB", 12, True); text(596
 rect(672, 430, 735, 505, C, dash="5 3"); text(703, 452, "DET SAS", 11, True, anchor="middle"); text(703, 452, "(place assumed)", 10, anchor="middle", op=.75, dy=13)
 door(672, 482, False, "var(--panel)"); door(703, 430, True)
 # laser lab
-rect(365, 612, 545, 662, C); text(375, 630, "LASER LAB (INJ)", 12, True); text(375, 630, "class 100,000", 10.5, op=.75, dy=14)
-door(440, 612, True, "var(--panel)", 8)
+rect(365, 612, 395, 662, C); text(380, 640, "SAS", 11, True, anchor="middle")
+rect(395, 612, 545, 662, C); text(405, 630, "LASER LAB (INJ)", 12, True); text(405, 630, "class 100,000", 10.5, op=.75, dy=14)
+door(380, 612, True, "var(--panel)", 6); door(395, 650, False, w=6)
 # clean-room block
 rect(548, 518, 605, 625, C);
 # stairs down to the Base Room: treads, and an arrow in the direction of descent
@@ -80,7 +81,7 @@ def chain(*pts):
     o.append('<polyline points="%s" fill="none" stroke="var(--pc)" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#chain)"/>'
              % " ".join("%.0f,%.0f" % a for a in q))
 o.append('<g font-family="var(--mono)" font-size="11" font-weight="500" text-anchor="middle">')
-P = (("PC1", 440, 645), ("PC2", 528, 460), ("PC3", 703, 487), ("PC4", 440, 400), ("PC5", 715, 410), ("PC6", 652, 546), ("PC7", 645, 645), ("PC8", 593, 651))
+P = (("PC1", 470, 648), ("PC2", 528, 460), ("PC3", 703, 487), ("PC4", 440, 400), ("PC5", 715, 410), ("PC6", 652, 546), ("PC7", 645, 645), ("PC8", 593, 651))
 for n, x, y in P:
     o.append('<circle cx="%d" cy="%d" r="13" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="%d" y="%d" font-size="10" fill="var(--pc)">%s</text>' % (X(x), Y(y), X(x), Y(y) + 4, n))
 o.append('</g>')
