@@ -80,4 +80,13 @@ def test_peaks_count_both_signs_and_ignore_noise():
     lo[200:202] = -80                                      # one dip of two minutes
     hi[400] = 60                                           # one positive spike
     found = cw.peaks(t, mean, lo, hi)
-    assert [(p["start"], round(p["extreme"])) for p in found] == [(12000.0, -80), (24000.0, 60)]
+    assert [(p["start"], round(p["extreme"]), p["kind"]) for p in found] == [(12000.0, -80, "dip"), (24000.0, 60, "peak")]
+    # with trained sizes: a dip must exceed 100 Pa, a peak 40 Pa
+    assert [p["kind"] for p in cw.peaks(t, mean, lo, hi, dip=100, peak=40)] == ["peak"]
+
+
+def test_thresholds_file(tmp_path):
+    f = tmp_path / "th.csv"
+    f.write_text("# trained\nsensor;dip_pa;peak_pa\nA;23;49\nB;;13\n")
+    assert cw.load_thresholds(f) == {"A": (23.0, 49.0), "B": (None, 13.0)}
+    assert cw.load_thresholds(tmp_path / "missing.csv") == {}

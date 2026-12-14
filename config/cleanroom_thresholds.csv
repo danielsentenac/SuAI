@@ -1,0 +1,8 @@
+# Size (Pa) from which a dip or a peak of the differential pressure is significant, per sensor.
+# Trained by tools/train_cleanroom.py on 2026-11-01 to 2026-12-14: smallest size leaving at most 1 night excursion per week.
+sensor;dip_pa;peak_pa
+VAC_DELTAP5_PRESSURE;23;49
+VAC_DELTAP2_PRESSURE;20;28
+VAC_DELTAP3_PRESSURE;13;13
+VAC_DELTAP4_PRESSURE;25;21
+VAC_DELTAP1_PRESSURE;300;500

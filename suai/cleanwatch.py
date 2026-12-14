@@ -98,24 +98,34 @@ def dips(t, mean, lo):
     return out
 
 
-def peaks(t, mean, lo, hi):
-    """Pressure excursions of any sign, for rooms with or without overpressure: minutes whose extreme leaves the
-    level of the previous hour by more than 15 Pa, 30 % of the level and 5 times the usual scatter.
-    Returns dicts start, end, level, extreme."""
+def load_thresholds(path="config/cleanroom_thresholds.csv"):
+    """Trained sizes (Pa) from which a dip or a peak counts, per sensor: {channel: (dip, peak)}."""
+    if not pathlib.Path(path).exists():
+        return {}
+    rows = csv.DictReader((l for l in open(path) if not l.startswith("#")), delimiter=";")
+    return {r["sensor"]: (float(r["dip_pa"]) if r["dip_pa"] else None, float(r["peak_pa"]) if r["peak_pa"] else None) for r in rows}
+
+
+def peaks(t, mean, lo, hi, dip=None, peak=None):
+    """Significant excursions of the pressure from its level of the previous hour: dips (downwards, as a door
+    opening makes) and peaks (upwards). dip and peak are the sizes in Pa from which each counts, normally the
+    trained ones; without them the size is 15 Pa, 30 % of the level and 5 times the usual scatter.
+    Returns dicts start, end, level, extreme, kind ("dip" or "peak")."""
     lev = level(t, mean)
     ok = np.isfinite(lev) & np.isfinite(mean)
     if ok.sum() < 30:
         return []
     scatter = 1.4826 * np.median(np.abs(mean[ok] - lev[ok]))
-    limit = np.maximum(np.maximum(DROP_PA, (1 - DROP) * np.abs(lev)), 5 * scatter)
-    with np.errstate(invalid="ignore"):
-        dev = np.where(np.abs(lo - lev) > np.abs(hi - lev), lo - lev, hi - lev)
-        out_of = np.abs(dev) > limit
+    default = np.maximum(np.maximum(DROP_PA, (1 - DROP) * np.abs(lev)), 5 * scatter)
     out = []
-    for a, b in _runs(out_of, t):
-        k = a + int(np.nanargmax(np.abs(dev[a:b + 1])))
-        out.append({"start": float(t[a]), "end": float(t[b] + 60), "level": float(lev[a]), "extreme": float(lev[k] + dev[k])})
-    return out
+    for kind, dev, size in (("dip", lev - lo, dip), ("peak", hi - lev, peak)):
+        with np.errstate(invalid="ignore"):
+            flag = dev > (default if size is None else size)
+        for a, b in _runs(flag, t):
+            k = a + int(np.nanargmax(dev[a:b + 1]))
+            out.append({"start": float(t[a]), "end": float(t[b] + 60), "level": float(lev[a]), "kind": kind,
+                        "extreme": float(lev[k] - dev[k] if kind == "dip" else lev[k] + dev[k])})
+    return sorted(out, key=lambda x: x["start"])
 
 
 def particle_response(t, cols, t0, t1):
