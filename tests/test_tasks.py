@@ -20,7 +20,7 @@ def test_tank_refills_consumption_and_warning(tmp_path):
     text = tanks.section(con, 20 * DAY, 20)
     assert "Central Building: level" in text and "consumption: 0.50 m3 per day" in text and "North End building: no data" in text
     m["level"] = 1.0
-    assert "EMPTY IN 2.0 DAYS" in tanks.warnings(m)[0] and "LEVEL LOW" in tanks.warnings(m)[1]
+    assert len(tanks.warnings(m)) == 1 and "LEVEL LOW" in tanks.warnings(m)[0] and "lasts" not in text
 
 
 def test_o2_ageing(tmp_path):

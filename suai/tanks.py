@@ -2,7 +2,7 @@
 
 One value per tank and per hour is kept (median level and pressure of the valid readings), from the archive
 for the past and from the buffer every day. The report gives the level, the refills seen, the consumption
-between refills and how long the tank lasts at that rate.
+between refills. No time-to-empty is given: the level is an extrapolated quantity, the consumption is what is known.
 
 Run:  python3 -m suai.tanks seed --archive FOLDER --data /var/lib/suai
       python3 -m suai.tanks daily --data /var/lib/suai [--mail FILE]
@@ -20,7 +20,6 @@ from .store import Store
 TANKS = (("CB3", "Central Building"), ("NE1", "North End building"), ("WE1", "West End building"))
 REFILL = 0.15       # rise of the level within 3 hours that counts as a refill, as a fraction of the highest level seen
                     # (the Central Building level wanders by 1 to 2 units in a day without any filling)
-DAYS_LEFT = 4.0     # warning when the tank would be empty sooner than this at the present consumption
 LOW = 0.15          # warning when the level is below this fraction of the highest level seen
 
 SCHEMA = """
@@ -171,8 +170,6 @@ def evolution_lines(con, tank, now):
 
 def warnings(m):
     out = []
-    if m["rate"] and m["rate"] > 0 and m["level"] / m["rate"] < DAYS_LEFT:
-        out.append("EMPTY IN %.1f DAYS at the present consumption" % (m["level"] / m["rate"]))
     if m["top"] and m["level"] < LOW * m["top"]:
         out.append("LEVEL LOW: %.1f m3, the highest seen is %.1f m3" % (m["level"], m["top"]))
     return out
@@ -200,8 +197,6 @@ def section(con, now, days):
             if before and before["rate"]:
                 change = m["rate"] / before["rate"] - 1
                 text += " (%.2f in the period before%s)" % (before["rate"], ", %+.0f %%" % (100 * change) if abs(change) >= 0.25 else "")
-            if m["rate"] > 0:
-                text += "; lasts %.0f days at this rate" % (m["level"] / m["rate"])
             out.append(text)
         for w in warnings(m):
             out.append("  " + w)

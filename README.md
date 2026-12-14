@@ -35,7 +35,7 @@ The work is organised by task; the weekly and monthly reports follow the same or
 | 2. Clean rooms | Central building | `suai/cleanwatch.py` | Door openings seen as dips of the differential pressure between each clean room and the main hall, set against the particle counters, the logbook and the wind. Checks that the hall stays above outside pressure. |
 | | Every building | `suai/cleanwatch.py` | Mean and highest particle counts and the instrument status of each fixed counter; mobile counters when in use. |
 | 3. O2 sensors | | `suai/o2watch.py` | Alarms and system statuses per building, lowest reading, sensors whose status differs, and ageing: a sensor drifting down or away from its neighbours. |
-| 4. Nitrogen tanks | | `suai/tanks.py` | Level, refills, consumption between refills and days left; a warning when a tank runs low. |
+| 4. Nitrogen tanks | | `suai/tanks.py` | Level, refills, consumption between refills and their evolution over the years; a warning when a tank runs low. |
 | 5. Power supplies | | `suai/ups.py` | Battery charge, remaining time, minutes on battery, for each UPS. |
 
 Every finding is compared with what people wrote in the logbook at that time, so a

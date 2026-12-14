@@ -599,7 +599,6 @@ def safety(args):
             lines = ["%.2f bar" % m["bar"] if m["bar"] is not None else "pressure: no data"]
             if m["rate"]:
                 lines.append("uses %.2f m³ a day" % m["rate"])
-                lines.append("lasts %.0f days" % (m["level"] / m["rate"]) if m["rate"] > 0 else "")
             if m["fills"]:
                 lines.append("refilled %s, +%.1f m³" % (day(m["fills"][-1][0] * 3600), m["fills"][-1][2] - m["fills"][-1][1]))
             for i, line in enumerate(lines):
