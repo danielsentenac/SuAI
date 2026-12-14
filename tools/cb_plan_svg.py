@@ -348,6 +348,9 @@ if wx is not None:
     strong = int((wx["wind"] >= cleanwatch.WIND_STRONG).sum() / 60)
     head = "Temperature %.0f to %.0f \u00b0C (mean %.0f). Wind: mean %.0f km/h, strongest gust %.0f km/h, %d h at %d km/h or more." % (
         round(np.nanmin(wx["temp"])) + 0.0, round(np.nanmax(wx["temp"])) + 0.0, np.nanmean(wx["temp"]), np.nanmean(wx["wind"]), np.nanmax(wx["gust"]), strong, cleanwatch.WIND_STRONG)
+    if np.isfinite(wx["hum"]).any():
+        lo5, hi95 = np.nanpercentile(wx["hum"], [5, 95])          # the sensor has dropouts: not the extremes
+        head += " Humidity mostly %.0f to %.0f %% (median %.0f, %s)." % (lo5, hi95, np.nanmedian(wx["hum"]), wx["hum_source"])
     weather_card = '''<section class="card" id="weather">
     <h2>Outside weather and the Main Hall pressure, %s</h2>
     <p>%s</p>

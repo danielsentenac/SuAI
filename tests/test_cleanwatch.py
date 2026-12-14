@@ -189,3 +189,14 @@ def test_wind_is_attached_to_events_and_the_hall_follows_it():
     by_speed, by_dir = cw.hall_by_wind(t, mean, mean - swing / 2, mean + swing / 2, w)
     assert [(r[0].split(",")[0], r[1], round(r[2]), round(r[3])) for r in by_speed] == [("calm", 5, -30, 10), ("strong", 5, 80, 200)]
     assert [(r[0], round(r[2])) for r in by_dir] == [("W", 80)] and cw.sector(350) == "N" and cw.hall_by_wind(t, mean, mean, mean, None) == ([], [])
+
+
+def test_humidity_falls_back_to_the_west_end_station(tmp_path):
+    names = [cw.WIND, cw.WIND_DIR, cw.TEMP, "ENV_METEO_HU", "ENV_METEO_WE_HU"]
+    st = Store(tmp_path)
+    for k in range(60):
+        v = np.array([5.0, 90.0, 10.0, 0.0 if k < 40 else 55.0, 73.0])       # central sensor out for 40 minutes
+        st.add_minute(1.8e9 + 60 * k, names, v, v, v, np.ones(5))
+    st.close()
+    w = cw.weather(Store(tmp_path), 1.8e9, 1.8e9 + 3600)
+    assert w["hum"][:40].tolist() == [73.0] * 40 and w["hum"][40:].tolist() == [55.0] * 20 and w["hum_source"] == "West End station"

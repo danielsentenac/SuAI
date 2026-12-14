@@ -270,6 +270,7 @@ def cross_check(events, rooms, items):
 # and, when strong, the clean rooms too; its direction sets the sign of the hall pressure. Vacuum logbook entry
 # 253 (Aug 2026) relates the dust of the hall to the same wind.
 WIND, WIND_DIR, TEMP = "ENV_METEO_WIND_SPD", "ENV_METEO_WIND_DIR", "ENV_METEO_TE"
+HUMIDITY = (("ENV_METEO_HU", "central station"), ("ENV_METEO_WE_HU", "West End station"))   # the first that works is used
 WIND_STRONG = 20.0                   # km/h, hourly mean: from here the clean-room sensors swing more than at rest
 WIND_CLASSES = ((0, 10, "calm, below 10 km/h"), (10, 20, "10 to 20 km/h"), (20, 1000, "strong, 20 km/h and more"))
 SECTORS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
@@ -280,12 +281,21 @@ def sector(deg):
 
 
 def weather(store, t0, t1):
-    """Per-minute wind speed (km/h), direction (degrees) and temperature, or None when the store has none."""
-    m = store.read_minutes([WIND, WIND_DIR, TEMP], t0, t1)
+    """Per-minute wind speed (km/h), direction (degrees), temperature and relative humidity (%), or None when the
+    store has none. Humidity comes from the central station; where that one is missing or reads 0 (sensor out),
+    the West End station is used. hum_source names the station used most."""
+    m = store.read_minutes([WIND, WIND_DIR, TEMP] + [c for c, _ in HUMIDITY], t0, t1)
     t = np.asarray(m["t"], float)
     if not len(t) or not np.isfinite(m["mean"][:, 0]).any():
         return None
-    return {"t": t, "wind": m["mean"][:, 0], "gust": m["max"][:, 0], "dir": m["mean"][:, 1], "temp": m["mean"][:, 2]}
+    hum, used = np.full(len(t), np.nan), np.full(len(t), -1)
+    for k, (c, _) in enumerate(HUMIDITY):
+        y = m["mean"][:, 3 + k]
+        take = np.isnan(hum) & np.isfinite(y) & (m["min"][:, 3 + k] > 0) & (y <= 100)     # a 0 within the minute: sensor out
+        hum[take], used[take] = y[take], k
+    source = HUMIDITY[int(np.bincount(used[used >= 0]).argmax())][1] if (used >= 0).any() else None
+    return {"t": t, "wind": m["mean"][:, 0], "gust": m["max"][:, 0], "dir": m["mean"][:, 1], "temp": m["mean"][:, 2],
+            "hum": hum, "hum_source": source}
 
 
 def attach_wind(events, w):
