@@ -9,7 +9,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-from suai import cleanwatch  # noqa: E402
+from suai import cleanwatch, site  # noqa: E402
 from suai.store import Store  # noqa: E402
 
 ap = argparse.ArgumentParser(description="Clean-room plan with the pressures and particle counts of one period (default: the last 7 full days).")
@@ -236,7 +236,7 @@ if mentions and not any(d["used"] for d in mobile):
     found.append((3, t0, "The logbook speaks of a particle counter while no mobile counter was connected: %s\u2026" % " | ".join(mentions[:3])))
 found.sort(key=lambda x: (x[0], x[1]))
 label = {1: ("crit", "High"), 2: ("warn", "Medium"), 3: ("note", "Low")}
-rows = "".join('      <li><span class="sev %s">%s</span><span>%s</span></li>\n' % (label[sev][0], label[sev][1], html.escape(text)) for sev, _, text in found)
+rows = "".join('      <li><span class="sev %s">%s</span><span>%s</span></li>\n' % (label[sev][0], label[sev][1], site.linked(html.escape(text))) for sev, _, text in found)
 block = ('<section class="card" id="anomalies">\n    <h2>Anomalies, %s</h2>\n' % period
          + ('    <ul class="anomalies">\n%s    </ul>\n' % rows if found else '    <p>None found in this period.</p>\n') + '  </section>')
 if 'id="anomalies"' in s:

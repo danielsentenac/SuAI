@@ -14,6 +14,10 @@ def load(path):
 
 
 def send(cfg, subject, body):
+    from . import site
+    refs = site.cited(body)
+    if refs and "LOGBOOK ENTRIES CITED" not in body:              # every mail gives the address of the entries it names
+        body = body.rstrip("\n") + "\n\n" + "\n".join(refs) + "\n"
     msg = EmailMessage()
     msg["From"] = cfg["from"]
     msg["To"] = cfg["to"]

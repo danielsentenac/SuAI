@@ -82,12 +82,12 @@ class Minutes:
         return getattr(self, kind)[:, self.names[name]]
 
     def valid(self, gauge):
-        """Readings to trust: finite, positive, and the gauge status says OK (0) when a status exists."""
+        """Readings to trust: finite, positive, and the gauge status says OK (0, or the gauge's own code) when a status exists."""
         p = self.col(gauge["channel"])
         ok = np.isfinite(p) & (p > 0)
         st = self.col(gauge["status"], "hi")
         # without a status, drop 0.02: what a MaxiGauge channel shows when its sensor is off or absent
-        return ok & np.where(np.isfinite(st), st == 0, np.abs(p - 0.02) > 1e-6)
+        return ok & np.where(np.isfinite(st), st == float(gauge.get("ok") or 0), np.abs(p - 0.02) > 1e-6)
 
     def closed(self, valve):
         """True where the passage is closed (any of its valves closed); unsettled minutes keep the last state."""

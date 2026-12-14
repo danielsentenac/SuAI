@@ -19,7 +19,7 @@ import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from suai import leakwatch, o2watch, pressurewatch, tanks  # noqa: E402
+from suai import leakwatch, o2watch, pressurewatch, site, tanks  # noqa: E402
 from suai.store import Store  # noqa: E402
 
 esc = html.escape
@@ -52,6 +52,7 @@ ul.anomalies { list-style:none; margin:0; padding:0; display:flex; flex-directio
 ul.anomalies li { display:grid; grid-template-columns:68px 1fr; gap:12px; align-items:baseline; font-size:14px; }
 .sev { font:600 11.5px var(--body); text-transform:uppercase; letter-spacing:.04em; text-align:center; padding:2px 0; border-radius:3px; border:1.5px solid; }
 .sev.crit { color:var(--crit); } .sev.warn { color:var(--warn); } .sev.note { color:var(--note); }
+a { color:inherit; text-decoration-thickness:1px; text-underline-offset:2px; }
 code { font:12.5px var(--mono); } .small { font-size:13px; color:var(--muted); }
 """
 COLOR = {"ok": "var(--good)", "bad": "var(--crit)", "warn": "var(--warn)", "none": "var(--note)"}
@@ -65,7 +66,7 @@ def page(title, lead, body):
 
 def anomalies_card(items, period):
     order = {1: ("crit", "High"), 2: ("warn", "Medium"), 3: ("note", "Low")}
-    rows = "".join('<li><span class="sev %s">%s</span><span>%s</span></li>' % (order[s] + (esc(x),)) for s, _, x in sorted(items, key=lambda i: (i[0], i[1])))
+    rows = "".join('<li><span class="sev %s">%s</span><span>%s</span></li>' % (order[s] + (site.linked(esc(x)),)) for s, _, x in sorted(items, key=lambda i: (i[0], i[1])))
     return '<section class="card" id="anomalies"><h2>Anomalies, %s</h2><ul class="anomalies">%s</ul></section>' % (
         period, rows or '<li><span class="sev note">None</span><span>Nothing to report.</span></li>')
 
@@ -153,6 +154,15 @@ NAMES = {"BS": "BS tower", "PR": "PR tower", "NI": "NI tower", "WI": "WI tower",
 BUILDING = {"NE": "NE", "CRYONE": "NE", "WE": "WE", "CRYOWE": "WE"}
 
 
+GAUGE_KIND = dict([(k, "hot cathode") for k in ("Ga4", "Gc3", "Gd3")] + [(k, "cold cathode") for k in ("Ga3", "Ge3", "Gd2", "G21", "G31", "G51", "G71", "G81")]
+                  + [(k, "Pirani") for k in ("Ga1", "Gc1", "Gd1", "Ge1", "G22", "G41", "G61")] + [(k, "differential") for k in ("Ga2", "Gc2", "Ge2", "G72")])
+COLD_MAX = 1e-4          # a cold cathode that says it is valid and reads above this beside a UHV reference is in error
+
+
+def gauge_kind(g):
+    return GAUGE_KIND.get(g["label"].split()[-1], "")
+
+
 def place(channel):
     for pattern, f in PLACES:
         m = re.match(pattern, channel)
@@ -215,19 +225,29 @@ def vacuum(args):
         if g["volume"].startswith("TUBE") and place(g["channel"]):
             sets.setdefault(place(g["channel"]), []).append(g)          # the tube gauges, station by station
     for v, mine in sets.items():
-        valid = [(d.last(g["channel"]), g) for g in mine if d.last(g["status"]) == 0 and (d.last(g["channel"]) or 0) > 0]
+        valid = [(d.last(g["channel"]), g) for g in mine if d.last(g["status"]) == float(g.get("ok") or 0) and (d.last(g["channel"]) or 0) > 0]
         high = [p for p, g in valid if g.get("state") == "1" and p > pressurewatch.HIGH]
-        low = [(p, g) for p, g in valid if p < pressurewatch.HIGH]       # any reading below 1e-2 mbar is a vacuum reading
         seen = [g for g in mine if d.last(g["channel"]) is not None]
-        vol[v] = {"n": len(mine), "valid": len(valid), "seen": len(seen), "high": max(high) if high else None,
-                  "best": min(low, key=lambda x: x[0]) if low and not high else None}
+        # reference: the hot cathode when it measures, else the lowest cold cathode; never a Pirani or a differential gauge
+        hot = [(p, g) for p, g in valid if gauge_kind(g) == "hot cathode" and p < pressurewatch.HIGH]
+        cold = [(p, g) for p, g in valid if gauge_kind(g) in ("cold cathode", "") and p < pressurewatch.HIGH]
+        best = min(hot, key=lambda x: x[0]) if hot else (min(cold, key=lambda x: x[0]) if cold else None)
+        wrong = [(p, g) for p, g in cold if best and best[0] < 1e-6 and p >= COLD_MAX]
+        if not hot and cold and all(p >= COLD_MAX for p, g in cold):
+            wrong, best = cold, None                             # no reference, and the cold cathodes read where they cannot measure
+        hot_off = [g for g in mine if gauge_kind(g) == "hot cathode" and d.last(g["status"]) is not None and g not in [x[1] for x in hot]]
+        vol[v] = {"n": len(mine), "valid": len(valid) - len(wrong), "seen": len(seen), "high": max(high) if high else None,
+                  "best": best if not high else None, "wrong": wrong, "hot_off": hot_off}
 
     def gauge_badge(v):
         s = vol.get(v)
         if not s:
             return None
-        state = "none" if not s["seen"] else ("ok" if s["valid"] else "bad")
-        return state, "%s: %d of %d gauges give a valid reading" % (place_name(v), s["valid"], s["n"]), 0
+        state = "none" if not s["seen"] else ("bad" if s["wrong"] or not s["valid"] else "ok")
+        tip = "%s: %d of %d gauges give a valid reading" % (place_name(v), s["valid"], s["n"])
+        if s["wrong"]:
+            tip += "; in error: " + ", ".join("%s (%s) reads %.1e mbar" % (g["label"], gauge_kind(g) or "gauge", p) for p, g in s["wrong"])
+        return state, tip, len(s["wrong"])
 
     def pressure_text(v):
         s = vol.get(v)
@@ -236,7 +256,9 @@ def vacuum(args):
         if s["high"] is not None:
             return "not under vacuum, %.2g mbar" % s["high"], "var(--warn)"
         if s["best"]:
-            return "%.1e mbar (%s)" % (s["best"][0], s["best"][1]["label"]), "currentColor"
+            return "%.1e mbar (%s)" % (s["best"][0], s["best"][1]["label"].split()[-1]), "currentColor"
+        if s["hot_off"]:
+            return "hot cathode off", "var(--note)"
         if s["valid"]:
             return "no vacuum reading", "var(--note)"       # the valid gauges read near atmosphere: not gauges of the volume
         return "no valid reading", "var(--crit)"
@@ -411,8 +433,15 @@ def vacuum(args):
     for v, s in vol.items():
         if s["high"] is not None and v not in ("TUBEN", "TUBEW"):
             items.append((2, 0, "%s is not under vacuum (%.2g mbar)." % (place_name(v), s["high"])))
-        elif s["seen"] and not s["valid"]:
+        elif s["seen"] and not s["valid"] and not s["wrong"]:
             items.append((2, 0, "%s: none of its %d gauges gives a valid reading." % (place_name(v), s["n"])))
+        if re.match(r"T\d", v) or not v.startswith("TUBE"):
+            for p, g in s["wrong"]:
+                items.append((2, 0, "%s: gauge %s (%s) says it is valid and reads %.1e mbar%s. A cold cathode cannot read there: gauge in error." % (
+                    place_name(v), g["label"].split()[-1], gauge_kind(g) or "gauge", p,
+                    ", while the reference %s reads %.1e mbar" % (s["best"][1]["label"].split()[-1], s["best"][0]) if s["best"] else "")))
+            if s["hot_off"] and not s["best"] and re.match(r"T\d", v):
+                items.append((3, 0, "%s: hot cathode Ga4 has its emission off and no cold cathode measures: no pressure reading at this station." % place_name(v)))
     for chs, a, b, name, closed in seps:
         n = changes(chs)
         if n:
@@ -450,14 +479,14 @@ def vacuum(args):
     legend += "<li>%s<span>separation valve open</span></li>" % legend_icon(valve(30, 22, False, "open", "", "").replace(">open<", "><"), 60).replace('height="24" viewBox="0 0 60 24"', 'height="24" viewBox="14 9 32 26"')
     legend += "<li>%s<span>separation valve closed</span></li>" % legend_icon(valve(30, 22, False, "closed", "", "").replace(">closed<", "><"), 60).replace('height="24" viewBox="0 0 60 24"', 'height="24" viewBox="14 9 32 26"')
     period = "%s to %s" % (day(t0), time.strftime("%d %b %Y", time.gmtime(now)).lstrip("0"))
-    note = ("Schematic, not to scale. Each volume shows the lowest valid gauge reading and one icon per kind of instrument; "
+    note = ("Schematic, not to scale. Each volume shows its hot-cathode reading when there is one measuring, otherwise the lowest cold-cathode reading, and one icon per kind of instrument; "
             "an icon turns red when one of its statuses is not normal. Hover an icon or a valve for the detail. Only the valves that separate two volumes are drawn.")
     body = '<figure><h2>Central Building</h2>%s<figcaption>%s The link and cryolink instruments are placed beside the passage they belong to; that placement is assumed from their names.</figcaption></figure>' % (
         svg(1060, 630, "Vacuum volumes, separation valves and instruments of the Central Building", cb), note)
     body += '<div class="pair"><figure><h2>North End building</h2>%s</figure><figure><h2>West End building</h2>%s</figure></div>' % (
         svg(480, 450, "Vacuum volumes, separation valves and instruments of the North End building", ne),
         svg(480, 270, "Vacuum volumes, separation valves and instruments of the West End building", we))
-    body += '<figure><h2>North and West tunnels</h2>%s<figcaption>The 3 km tubes with their pumping stations, by distance from the Central Building. Under each station: lowest valid gauge reading in mbar, then its instruments. The squeezing line along the North tunnel is not drawn.</figcaption></figure>' % (
+    body += '<figure><h2>North and West tunnels</h2>%s<figcaption>The 3 km tubes with their pumping stations, by distance from the Central Building. Under each station: the hot-cathode reading (Ga4) in mbar when it measures, otherwise the lowest cold cathode, then its instruments. The squeezing line along the North tunnel is not drawn.</figcaption></figure>' % (
         svg(1060, 400, "Pumping stations of the North and West tunnels with their pressures and instrument statuses", tun))
     body += '<figure><h2>1500 N lab</h2>%s<figcaption>The lab is shown by control unit, as the channels name them; the description under each unit is read from its channel list, and the physical layout is not known to the supervisor.</figcaption></figure>' % (
         svg(lab_w, lab_h, "Control units of the 1500 N lab and their instrument statuses", lab))

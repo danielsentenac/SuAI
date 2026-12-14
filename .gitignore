@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 site.conf
 deploy/build/
+reports/*/index.html

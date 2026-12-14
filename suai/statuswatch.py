@@ -271,6 +271,10 @@ def report(args):
     }
     text = task_report(tracker.events(), sections, now, days=days, known_days=args.known_days, full=args.monthly,
                        first_poll=tracker.first_poll)
+    from . import site
+    refs = site.cited(text)
+    if refs:
+        text += _bar("LOGBOOK") + "\n".join(refs[1:]) + "\n"
     if args.mail:
         from . import mailer
         subject = "[SuAI] %s report, %s" % ("Monthly" if args.monthly else "Weekly", time.strftime("%d %b %Y", time.gmtime(now)))

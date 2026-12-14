@@ -69,3 +69,10 @@ def test_tank_evolution_shows_a_rising_use(tmp_path):
     assert len(rows) >= 11 and 0.08 < trend["slope"] < 0.12 and trend["last"] > trend["first"] + 0.15
     assert abs(rows[5]["delivered"] - rows[5]["used"]) < 0.12 and trend["refills_last"] > trend["refills_first"]
     assert "over" in tanks.evolution_lines(con, "CB3", hours[-1] * 3600.0)[-1]
+
+
+def test_logbook_entries_get_their_address():
+    from suai import site
+    base = site.get("SUAI_LOGBOOK_URL").rstrip("/")
+    assert site.cited("door at 10:55, logbook #70300 and #70336; again #70300") == ["LOGBOOK ENTRIES CITED", "  #70300  %s/report/70300" % base, "  #70336  %s/report/70336" % base]
+    assert site.cited("valve #12 moved") == [] and '<a href="%s/report/70300"' % base in site.linked("see #70300")
