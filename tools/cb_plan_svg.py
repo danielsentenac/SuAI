@@ -80,11 +80,11 @@ rect(292, 572, 342, 622, sw=1.5); text(317, 597, "MC GALLERY", 10.5, anchor="mid
 text(300, 290, "OUTSIDE THE BUILDING", 12, True, op=.7)
 # building
 o.append('<rect x="%d" y="%d" width="%d" height="%d" rx="14" fill="none" stroke="currentColor" stroke-width="3"/>' % (X(342), Y(312), X(760) - X(342), Y(690) - Y(312)))
-text(352, 494, "MAIN HALL", 14, True); text(352, 494, "tower level, reference", 11, op=.75, dy=15); text(352, 494, "side of every sensor", 11, op=.75, dy=28)
+text(352, 494, "MAIN HALL", 14, True)
 # Base Room clean room: one level below, under the path of the towers (tower internals are reached from below)
 cross = [(470, 366), (510, 366), (510, 441), (648, 441), (648, 479), (510, 479), (510, 618), (470, 618), (470, 479), (399, 479), (399, 441), (470, 441)]
 o.append('<polygon points="%s" fill="var(--clean)" fill-opacity=".55" stroke="currentColor" stroke-width="1.5" stroke-dasharray="6 4"/>' % " ".join("%d,%d" % (X(x), Y(y)) for x, y in cross))
-text(517, 340, "BASE ROOM", 11.5, True); text(517, 340, "clean room, level below", 10.5, op=.75, dy=13); text(517, 340, "under the tower path", 10.5, op=.75, dy=26)
+text(517, 340, "BASE ROOM", 11.5, True)
 # beam lines and towers
 for a, b, c, d in ((490, 312, 490, 597), (342, 460, 627, 460), (342, 597, 490, 597)):
     o.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="currentColor" stroke-width="1.2"/>' % (X(a), Y(b), X(c), Y(d)))
@@ -94,8 +94,8 @@ for n, x, y in (("NI", 490, 388), ("WI", 420, 460), ("BS", 490, 460), ("SR", 565
 # plain rooms
 rect(365, 522, 432, 588, sw=1.2); text(398, 558, "EE room", 10.5, anchor="middle", op=.7)
 # detection lab + its entrance
-rect(588, 388, 735, 430, C); text(596, 404, "DETECTION LAB", 12, True); text(596, 404, "detection clean room", 10.5, op=.75, dy=14)
-rect(672, 430, 735, 505, C, dash="5 3"); text(703, 452, "DET SAS", 11, True, anchor="middle"); text(703, 452, "(place assumed)", 10, anchor="middle", op=.75, dy=13)
+rect(588, 388, 735, 430, C); text(596, 404, "DETECTION LAB", 12, True)
+rect(672, 430, 735, 505, C, dash="5 3"); text(703, 452, "DET SAS", 11, True, anchor="middle")
 door(672, 482, False, "var(--panel)"); door(703, 430, True)
 # laser lab
 rect(365, 612, 395, 662, C); text(380, 640, "SAS", 11, True, anchor="middle")
@@ -137,7 +137,7 @@ for n, x, y in P:
     o.append('<circle cx="%d" cy="%d" r="13" fill="var(--panel)" stroke="var(--pc)" stroke-width="2"/><text x="%d" y="%d" font-size="10" fill="var(--pc)">%s</text>' % (X(x), Y(y), X(x), Y(y) + 4, n))
 o.append('</g>')
 o.append('<g font-size="11" fill="var(--dp)">')
-for x, y, s in ((407, 324, hall_note[0]), (407, 332, hall_note[1])):
+for x, y, s in ():
     if s: o.append('<text x="%d" y="%d">%s</text>' % (X(x), Y(y), s))
 o.append('</g>')
 # legend
