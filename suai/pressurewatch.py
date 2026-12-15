@@ -142,6 +142,14 @@ def watched(m, g, gauges):
     return ok
 
 
+def state_valid(m, g):
+    """Readings of a state gauge to trust for the operation state. Besides a normal reading (status 0), a
+    MaxiGauge channel below its range (1) or above it (2) still tells the state; an error or a sensor
+    that is off does not."""
+    p, st = m.col(g["channel"]), m.col(g["status"], "hi")
+    return np.where(np.isfinite(st), np.isfinite(p) & (p >= 0) & np.isin(st, (0, 1, 2)), m.valid(g))
+
+
 def operation(p):
     """Operation state for a state-gauge reading, with the app's words and limits."""
     return "under vacuum" if p < HIGH else "at intermediate pressure" if p < AIR else "in air"
@@ -160,8 +168,9 @@ def volume_states(m, gauges):
             ok, p = m.valid(g), m.col(g["channel"])
             with np.errstate(invalid="ignore"):
                 if g.get("state") == "1":
-                    high |= ok & (p > HIGH)
-                    ps = np.fmax(ps, np.where(ok, p, np.nan))
+                    sok = state_valid(m, g)
+                    high |= sok & (p > HIGH)
+                    ps = np.fmax(ps, np.where(sok, p, np.nan))
                 vac |= ok & (p < VAC)
         out[vol] = (high, vac & ~high, ps)
     return out
