@@ -39,6 +39,46 @@ def channels():
     return ["ENV_%s_%s_VOLT_%s_max" % (b, k, p) for b, _ in BUILDINGS for k in ("IPS", "UPS") for p in PHASES]
 
 
+FEEDERS = ("CEB", "UPS1", "UPS2", "MCB", "COB", "SERVICES", "COLDPUMPS", "HEATER")   # outgoing lines of the TB1 board
+SWITCH = "SUAI_TEB1_SWITCH"     # a reading computed by the status watch, not a channel of the servlet
+SWITCH_TEXT = {0: "normal: the grid feeds the outgoing lines", 1: "on the generator: the switch has moved the load to the generator",
+               2: "SWITCH DID NOT TRANSFER: grid present at the board but every outgoing line at zero, equipment on batteries only",
+               3: "no grid at the board", -1: "a reading is missing"}
+
+
+def switch_channels():
+    return ["INF_ELE_TEB1_%s_Ptot_rms" % f for f in FEEDERS] + ["INF_ELE_TEB1_QGBT_Ptot_rms"] + \
+        ["INF_ELE_TEB1_QGBT_V%dN_rms" % i for i in (1, 2, 3)]
+
+
+def switch_state(values):
+    """Where the Technical Building 1 board takes its load from, from one reading of its meters.
+
+    The incoming meter (QGBT) is on the grid side of the changeover switch, the outgoing lines on the building side
+    (as the 10-11 November 2026 night shows). 0 grid feeds the lines; 1 the lines are fed while the grid gives less
+    than they take (on the grid it gives about twice, on the generator 0.2-0.6 times): the generator; 2 the grid is
+    at the board (150 V or more) but the lines take below 1 kW in total: the switch connects the buildings to nothing; 3 no grid at the board; -1 a reading missing."""
+    def num(c):
+        try:
+            x = float(str(values.get(c)).strip())
+            return x if np.isfinite(x) else None
+        except (TypeError, ValueError):
+            return None
+    lines = [num("INF_ELE_TEB1_%s_Ptot_rms" % f) for f in FEEDERS]
+    grid = num("INF_ELE_TEB1_QGBT_Ptot_rms")
+    volts = [num("INF_ELE_TEB1_QGBT_V%dN_rms" % i) for i in (1, 2, 3)]
+    if None in lines or grid is None or None in volts:
+        return -1
+    out = sum(lines)
+    if max(volts) < ABSENT:
+        return 3
+    if out < 1000.0:
+        return 2
+    if grid < out:                      # on the grid it gives about twice what the lines take, on the generator 0.2-0.6
+        return 1
+    return 0
+
+
 def board_channels():
     return ["INF_ELE_%s_QGBT_V%dN_rms" % (b, i) for b, _ in BOARDS for i in (1, 2, 3)]
 

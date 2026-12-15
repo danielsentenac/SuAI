@@ -384,3 +384,23 @@ def test_enel_voltage_at_the_boards():
     assert status.breaks(rule["rule"], "248.2", rule["limit"]) is True and status.breaks(rule["rule"], "230.1", rule["limit"]) is False
     assert status.explain("Grid", rule["label"], rule["channel"], "248.2").startswith(
         "ENEL voltage at Technical Building board 1 phase 1: 248.2 V: above 240 V")
+
+
+def test_changeover_switch_state():
+    from suai import mains, status
+    v = {"INF_ELE_TEB1_%s_Ptot_rms" % f: "0" for f in mains.FEEDERS}
+    v.update({"INF_ELE_TEB1_QGBT_Ptot_rms": "30000", "INF_ELE_TEB1_QGBT_V1N_rms": "248", "INF_ELE_TEB1_QGBT_V2N_rms": "248",
+              "INF_ELE_TEB1_QGBT_V3N_rms": "247.8"})
+    assert mains.switch_state(v) == 2                                     # 11 Nov 2026 02:19: grid there, nothing goes out
+    v.update({"INF_ELE_TEB1_CEB_Ptot_rms": "37000", "INF_ELE_TEB1_UPS1_Ptot_rms": "45000", "INF_ELE_TEB1_MCB_Ptot_rms": "15000"})
+    assert mains.switch_state(v) == 1                                     # lines fed, the grid gives 30 kW only: generator
+    v["INF_ELE_TEB1_QGBT_Ptot_rms"] = "245000"
+    assert mains.switch_state(v) == 0
+    v.update({"INF_ELE_TEB1_QGBT_V%dN_rms" % i: "0" for i in (1, 2, 3)})
+    assert mains.switch_state(v) == 3
+    v["INF_ELE_TEB1_HEATER_Ptot_rms"] = "NOTEXIST"
+    assert mains.switch_state(v) == -1
+    rule = [r for r in status.load_rules("config/status_rules.csv") if r["rule"] == "in:2" and r["channel"] == mains.SWITCH][0]
+    assert status.explain("Switch", rule["label"], rule["channel"], "2") == (
+        "Technical Building 1 changeover switch DID NOT TRANSFER: grid present at the board but every outgoing line at zero, "
+        "equipment on batteries only (SUAI_TEB1_SWITCH = 2)")

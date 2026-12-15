@@ -1218,3 +1218,6 @@ Grid,Technical Building board 2 phase 3,INF_ELE_TEB2_QGBT_V3N_rms,ge_max,240
 Grid,West End Building board phase 1,INF_ELE_WEB_QGBT_V1N_rms,ge_max,240
 Grid,West End Building board phase 2,INF_ELE_WEB_QGBT_V2N_rms,ge_max,240
 Grid,West End Building board phase 3,INF_ELE_WEB_QGBT_V3N_rms,ge_max,240
+Switch,Technical Building 1 changeover switch on generator,SUAI_TEB1_SWITCH,in:1,
+Switch,Technical Building 1 changeover switch DID NOT TRANSFER,SUAI_TEB1_SWITCH,in:2,
+Switch,Technical Building 1 board without grid,SUAI_TEB1_SWITCH,in:3,

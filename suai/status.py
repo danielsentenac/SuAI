@@ -74,7 +74,7 @@ def meaning(category, channel, value, path="config/error_codes.csv"):
 
 # What a status is, in words, and what its values mean (texts of the Vacuum Supervisor app). "*" = any other value.
 NOUN = {"Valve": "valve", "TurboBox": "turbo pump controller", "TurboBoxTemp": "turbo controller box temperature",
-        "TurboTemp": "turbo pump temperature", "TurboPower": "turbo pump power", "Ionic": "ion pump", "Golden": "golden state", "Mains": "voltage of", "Grid": "ENEL voltage at",
+        "TurboTemp": "turbo pump temperature", "TurboPower": "turbo pump power", "Ionic": "ion pump", "Golden": "golden state", "Mains": "voltage of", "Grid": "ENEL voltage at", "Switch": "",
         "Heating (SICEM)": "bake-out heating", "Compressor": "compressor", "Compress Air": "compressed air", "RGA": "RGA",
         "Instrument com": "communication with", "Rack": "rack", "Safety action": "safety action"}
 VALUES = {
@@ -85,6 +85,9 @@ VALUES = {
     "TurboTemp": {"1": "excess temperature"}, "TurboBoxTemp": {"1": "excess temperature"},
     "TurboPower": {"*": "W, at or above its limit"},
     "Mains": {"*": "V peak: voltage absent or far below normal"},
+    "Switch": {"1": "the switch has moved the load to the generator",
+               "2": "grid present at the board but every outgoing line at zero, equipment on batteries only",
+               "3": "no grid at the Technical Building 1 board", "-1": "a reading of the board is missing"},
     "Grid": {"*": "V: above 240 V (230 V nominal; generator 1 started at about 241 V on 10 Nov 2026)"},
     "Instrument com": {"1": "communication failure"},
     "Compress Air": {"*": "pressure not normal"},
@@ -97,7 +100,7 @@ def explain(category, label, channel, value, kind="anomaly", now=False):
     """One status in words: what it is, which one, what is wrong, with the channel and its value as reference.
     Example: "turbo pump controller CRYONE P2: Excess Current (VAC_CRYONE_P2BERR = 41)".
     now: the status is in this state at present, so what fails inside a golden state can be read and named."""
-    name = "%s %s" % (NOUN.get(category, category.lower()), label.strip().replace("COMPRESSAIR:", ""))
+    name = ("%s %s" % (NOUN.get(category, category.lower()), label.strip().replace("COMPRESSAIR:", ""))).strip()
     if kind == "nodata":
         return "%s: no data (%s = %s)" % (name, channel, "no answer" if value in (None, "") else value)
     text = meaning(category, channel, value)

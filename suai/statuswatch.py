@@ -142,12 +142,29 @@ def trigger_mail(a, t, readings):
     return "[SuAI] SAFETY ACTION TRIGGERED: %s" % a["label"], "\n".join(lines) + "\n"
 
 
+def switch_mail(since, values):
+    """Mail sent when the Technical Building 1 changeover switch connects the buildings to nothing."""
+    from . import mains
+    lines = ["Since %s UTC the grid is present at the Technical Building 1 main board, but no power leaves it:" % time.strftime(
+                 "%d %b %Y %H:%M:%S", time.gmtime(since)),
+             "every outgoing line is at zero. The changeover switch has connected the buildings neither to the grid nor to",
+             "the generator. Equipment on UPS runs on batteries only; everything else (pumps, heating, cooling, compressors,",
+             "lighting) is without power. On 11 November 2026 this lasted until the batteries were empty, 2 h 10 min later.", ""]
+    for c in mains.switch_channels():
+        lines.append("  %-34s %s" % (c, values.get(c)))
+    lines += ["", "SuAI only reports: it has not acted on the plant."]
+    return "[SuAI] POWER: Technical Building changeover switch did not transfer", "\n".join(lines) + "\n"
+
+
 def run(args):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     rules = load_rules(args.rules)
     from . import golden
     gdefs, glabels = golden.load(), golden.names()             # members are read with the statuses, in the same reading
-    names = sorted({r["channel"] for r in rules} | {c for conds in gdefs.values() for c, _ in conds})
+    from . import mains
+    names = sorted(({r["channel"] for r in rules} | {c for conds in gdefs.values() for c, _ in conds}
+                    | set(mains.switch_channels())) - {mains.SWITCH})                # the switch state is computed here
+    switch_since, switch_mailed = None, False
     root = pathlib.Path(args.data)
     root.mkdir(parents=True, exist_ok=True)
     tracker = Tracker(root / "status.sqlite")
@@ -164,7 +181,20 @@ def run(args):
                 skip -= 1
             else:
                 values = dict(zip(names, vals))
+                values[mains.SWITCH] = str(mains.switch_state(values))
                 changes = tracker.update(t0, rules, values)
+                # the changeover switch connects the buildings to nothing: mail after 2 min (a return to the grid can take 44 s)
+                if values[mains.SWITCH] == "2":
+                    switch_since = switch_since or t0
+                    if args.mail and not switch_mailed and t0 - switch_since >= 120:
+                        try:
+                            from . import mailer
+                            mailer.send(mailer.load(args.mail), *switch_mail(switch_since, values))
+                            switch_mailed = True
+                        except Exception as exc:
+                            log.warning("switch mail failed: %s", str(exc)[:200])
+                else:
+                    switch_since, switch_mailed = None, False
                 tracker.note_golden(gdefs, glabels, values, changes)
                 if first:
                     tracker.note_golden(gdefs, glabels, values)
@@ -311,7 +341,7 @@ TASKS = (
     ("CLEAN ROOMS", (("Differential-pressure statuses", ("Clean-room delta P",)),)),
     ("O2 SENSORS", (("Alarm channels", ("O2 Sensor",)),)),
     ("NITROGEN TANKS", ()),
-    ("POWER SUPPLIES (UPS)", (("Mains and UPS output: interruptions; ENEL voltage high", ("Mains", "Grid")), ("UPS statuses", ("UPS",)))),
+    ("POWER SUPPLIES (UPS)", (("Mains and UPS output: interruptions; ENEL voltage high; changeover switch", ("Mains", "Grid", "Switch")), ("UPS statuses", ("UPS",)))),
     ("AIR CONDITIONING (HVAC)", ()),
 )
 
