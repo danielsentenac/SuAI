@@ -925,7 +925,36 @@ def power(args):
         ("warn", 100, "alarm (overload, temperature), bypass, or not in normal function"), ("none", None, "the UPS does not answer the server")))
     legend = legend.replace('<svg width="64"', '<svg width="34"').replace('viewBox="0 0 64 24"', 'viewBox="0 0 34 24"')
     body = major_card(args.data, t0, now) + figure + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend
+    # mains of the buildings (IPS) and what the UPS delivers there, from the voltage probes
+    from suai import mains as mains_task
+    net = mains_task.measure(Store(args.data), now, days)
+    rms = lambda v: "–" if v is None or not np.isfinite(v) else "%.0f" % (v / 2 ** 0.5)
+    for r in net:
+        for k, x in (("IPS", r["IPS"]), ("UPS", r["UPS"])):
+            what = "%s, %s" % (r["place"], "mains (IPS)" if k == "IPS" else "UPS output")
+            if x is None:
+                items.append((2, now, "%s: no data from the voltage probe (ENV_%s_%s_VOLT_R_max)." % (what, r["building"], k), MAINS))
+                continue
+            for c in x["cuts"]:
+                items.append((1, c["start"], "%s: voltage absent for %s, phase%s %s, on %s UTC (ENV_%s_%s_VOLT_%s_max)." % (
+                    what, mains_task._dur(c["seconds"]), "" if len(c["phases"]) == 1 else "s", ", ".join(c["phases"]), stamp(c["start"]),
+                    r["building"], k, c["phases"][0]), MAINS))
+            if np.isfinite(x["start"]) and np.isfinite(x["end"]) and x["start"] and abs(x["end"] / x["start"] - 1) >= mains_task.DRIFT:
+                items.append((2, now, "%s: level went from %s to %s V in the period (%+.1f %%)." % (
+                    what, rms(x["start"]), rms(x["end"]), 100 * (x["end"] / x["start"] - 1)), MAINS))
     body += anomalies_card(items, "%s to %s" % (day(t0), day(now)), (MAINS, FAULT, COMM_UPS, AUTONOMY))
+    trs = ""
+    for r in net:
+        for k, x in (("Mains (IPS)", r["IPS"]), ("UPS output", r["UPS"])):
+            trs += "<tr><td>%s</td><td>%s</td><td><code>ENV_%s_%s_VOLT_R/S/T_max</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
+                esc(r["place"]), k, r["building"], "IPS" if k.startswith("Mains") else "UPS",
+                rms(x["level"] if x else None), rms(x["low"] if x else None), rms(x["high"] if x else None),
+                "–" if not x else len(x["cuts"]), "–" if not x else x["out"])
+    body += ('<section class="card"><h2>Mains and UPS output, per building</h2><div class="scroll"><table class="list"><thead><tr><th>Building</th><th>Network</th><th>Channels</th>'
+             '<th class=n>Level, V</th><th class=n>Lowest, V</th><th class=n>Highest, V</th><th class=n>Interruptions</th><th class=n>Minutes outside &plusmn;10 %%</th></tr></thead><tbody>%s</tbody></table></div>'
+             '<p class="small" style="margin-top:10px">Voltage probes, independent of the UPS units: the peak of each second, given here as rms, not calibrated (to be read as relative). '
+             'The Central Building, and the buildings around it with the offices, take their UPS power from the largest batteries of the site, in the Technical Building '
+             '(<code>TB_UPS1</code>, <code>TB_UPS3</code>); the Technical Building itself has no voltage probe.</p></section>') % trs
     num = lambda v, f="%.0f": "–" if v is None else f % v
     trs = ""
     for u in units:
