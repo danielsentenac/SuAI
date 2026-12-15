@@ -113,3 +113,32 @@ def test_gauge_trend_keeps_one_median_a_day_of_valid_minutes(tmp_path):
     assert [r[0] for r in found["P"]] == [0] and abs(found["P"][0][1] - 1e-8) < 1e-12        # the day the gauge was off is left out
     con = gaugetrend.open_db(tmp_path)
     assert gaugetrend.save(con, found) == 1 and gaugetrend.series(con, "P", 0, 5)[0][0] == 0
+
+
+def test_safety_actions_report_state_and_margin():
+    import numpy as np
+    from suai import safeactions as sa
+
+    rows = [r for r in sa.load("config/safe_actions.csv") if r["channel"] in ("VAC_SAFE_TUBE_NORTH", "VAC_SAFE_LN2TANKVALVE_NI")]
+    chans = sa.channels(rows)
+    n, now = 600, 1.8e9
+    t = now - 60.0 * np.arange(n)[::-1]
+
+    class Fake:
+        def read_minutes(self, names, t0, t1):
+            a = np.zeros((n, len(names)))
+            for k, c in enumerate(names):
+                a[:, k] = {"VAC_SAFE_TUBE_NORTH_GOLDENST": 1, "VAC_LN2NI_TT07_HEATER_OUT": 8.0}.get(c, 2e-9 if "Ga4" in c else 0)
+            a[100:160, names.index("VAC_SAFE_TUBE_NORTH")] = 1            # switched OFF for an hour
+            a[300:, names.index("VAC_SAFE_TUBE_NORTH_GOLDENST")] = 0      # a gauge stops working
+            a[400, names.index("VAC_LN2NI_TT07_HEATER_OUT")] = -60.0
+            return {"t": t, "min": a, "mean": a, "max": a}
+
+    got = {d["channel"]: d for d in sa.measure(Fake(), rows, now, 1)}
+    north, tank = got["VAC_SAFE_TUBE_NORTH"], got["VAC_SAFE_LN2TANKVALVE_NI"]
+    assert north["now"] == 0 and len(north["off"]) == 1 and north["off"][0][1] - north["off"][0][0] == 3600
+    assert north["golden"] == 0 and north["golden_bad"] and not north["triggered"] and north["met"] == 0
+    assert tank["inputs"][0]["closest"] == -60.0 and sa.problems(tank, now) == []
+    text = sa.section(list(got.values()), now, 1)
+    assert "OFF (not armed)" in text and "one of its gauges not in working state" in text and "min -60 °C" in text
+    assert chans[0] == "VAC_SAFE_TUBE_NORTH"

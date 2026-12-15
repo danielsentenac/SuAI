@@ -221,7 +221,8 @@ TASKS = (
     ("VACUUM", (("Valves", ("Valve",)),
                 ("Instrument statuses", ("TurboBox", "TurboBoxTemp", "TurboPower", "TurboTemp", "Ionic", "Golden",
                                          "Heating (SICEM)", "Compressor", "Compress Air", "RGA")),
-                ("Communication statuses", ("Instrument com", "Rack")))),
+                ("Communication statuses", ("Instrument com", "Rack")),
+                ("Safety actions: changes of state", ("Safety action",)))),
     ("CLEAN ROOMS", (("Differential-pressure statuses", ("Clean-room delta P",)),)),
     ("O2 SENSORS", (("Alarm channels", ("O2 Sensor",)),)),
     ("NITROGEN TANKS", ()),
@@ -269,10 +270,11 @@ def report(args):
     tracker = Tracker(pathlib.Path(args.data) / "status.sqlite")
     now = tracker.last_poll or time.time()
     days = args.days or (30 if args.monthly else 7)
-    from . import cleanwatch, leakwatch, o2watch, pressurewatch, tanks, ups
+    from . import cleanwatch, leakwatch, o2watch, pressurewatch, safeactions, tanks, ups
     sections = {
         "VACUUM": [("Leaks", leakwatch.report_section(args.data, now, days)),
-                   ("Pressures around the separation valves", pressurewatch.report_section(args.data, now, days, args.monthly))],
+                   ("Pressures around the separation valves", pressurewatch.report_section(args.data, now, days, args.monthly)),
+                   ("Automatic safety actions (Global Safety, LN2 Tank Safety)", safeactions.report_section(args.data, now, days, args.monthly))],
         "CLEAN ROOMS": [("Central Building: doors, overpressure, hall pressure", cleanwatch.report_section(args.data, now, days, args.monthly)),
                         ("Particle counters, by building", cleanwatch.buildings_section(args.data, now, days))],
         "O2 SENSORS": [("Sensors", o2watch.report_section(args.data, now, days))],
