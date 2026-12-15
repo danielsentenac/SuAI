@@ -84,7 +84,7 @@ def measure(store, rows, now, days, names=None):
         met = np.zeros(len(t), int)
         for low, ch, high in a["conds"]:
             vmin, vmax = r["min"][:, col[ch]], r["max"][:, col[ch]]
-            ok = np.isfinite(vmax)
+            ok = np.isfinite(vmax) & ((vmax > 0) | (low <= 0))    # a gauge that is off reads 0
             inside = ok & (vmax > low) & (vmin < high)
             met += inside
             item = {"channel": ch, "name": _short(ch, names), "low": low, "high": high, "minutes": int(ok.sum()),
