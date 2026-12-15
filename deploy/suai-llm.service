@@ -1,0 +1,16 @@
+[Unit]
+Description=SuAI local language model server (Ollama, answers on this computer only)
+After=network.target
+
+[Service]
+User=@USER@
+Group=@USER@
+Environment=OLLAMA_HOST=127.0.0.1:11434
+Environment=OLLAMA_MODELS=@DIR@/../ollama/models
+Environment=OLLAMA_KEEP_ALIVE=5m
+ExecStart=@DIR@/../ollama/bin/ollama serve
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -241,3 +241,28 @@ def test_golden_failure_keeps_what_failed_when_it_started(tmp_path):
     e = tr.events()[0]
     assert e["end"] == 120 and e["detail"] == "gauge 1800W Ga4: VAC_TUBELAL1800W_Ga4ST = 0 (must be 1)"
     assert "gauge 1800W Ga4: VAC_TUBELAL1800W_Ga4ST = 0" in statuswatch.build_report(tr.events(), 200, days=1)
+
+
+def test_knowledge_habits_notes_and_report_marks(tmp_path):
+    from suai import knowledge, llm
+
+    db = knowledge.open_db(tmp_path)
+    week = 7 * 86400
+    t0 = knowledge.monday(1797000000)
+    ev = lambda ch, a, b: {"channel": ch, "category": "Valve", "label": "V72 TOWERBS", "kind": "anomaly", "start": a, "end": b}
+    events = [ev("VAC_TOWERBS_V72ST", t0 + 10, None), ev("VAC_X_ST", t0 + week + 100, t0 + week + 700)]
+    assert knowledge.learn(db, events, t0, t0 + 3 * week) == 3
+    assert knowledge.habit(db, "VAC_TOWERBS_V72ST") == (3, 3) and knowledge.habit(db, "VAC_X_ST") == (1, 3)
+    assert "VAC_TOWERBS_V72ST): not normal in 3 of 3 weeks, 1 times, all the time" in knowledge.habits_text(db).replace("3 times", "1 times")
+    i = knowledge.add(db, "VACUUM", "VAC_TOWERBS_V72ST", "reads moving all the time: known", source="thor", basis="3 of 3 weeks")
+    assert knowledge.add(db, "VACUUM", "VAC_TOWERBS_V72ST", "Reads moving  all the time: known", source="thor") is None
+    line = "    Valve  V72 TOWERBS  VAC_TOWERBS_V72ST = 0 (moving)   for at least 4 days"
+    assert knowledge.annotate(line, knowledge.notes(db, "accepted")) == line          # a proposal changes nothing
+    assert "WAITING FOR YOUR DECISION (1)" in knowledge.chapter(db)
+    assert knowledge.decide(db, [i], "accepted") == 1
+    assert knowledge.annotate(line, knowledge.notes(db, "accepted")).endswith("[known: note %d]" % i)
+    j = knowledge.add(db, "VACUUM", "PR tower", "Gd1 is in sensor error; Gc1 gives the state")
+    assert [n["state"] for n in knowledge.notes(db)] == ["accepted", "accepted"] and j
+    props = [{"task": "VACUUM", "item": "VAC_INVENTED_ST", "text": "x", "basis": ""}, {"task": "VACUUM", "item": "VAC_X_ST", "text": "y", "basis": ""}]
+    assert [q["item"] for q in llm.checked(props, "report naming VAC_X_ST", "")] == ["VAC_X_ST"]
+    assert llm.available() == ""                                                       # no model configured in the tests

@@ -1,0 +1,87 @@
+"""The language model that runs on the supervisor computer: weekly synthesis and proposals of knowledge.
+
+The model is served locally (Ollama, on 127.0.0.1 only): nothing leaves the supervisor computer. It is given
+the report of the period (built by code), the habits of the statuses, the accepted notes and the syntheses of
+the previous reports. It answers with a short synthesis and with proposals of notes. It has no tool: it cannot
+read a channel, change a file or act on anything. What it writes is marked as such in the report, and its
+proposals wait for a person.
+
+Settings (environment): SUAI_LLM_URL (default http://127.0.0.1:11434), SUAI_LLM_MODEL. No model name = no model.
+"""
+import json
+import os
+import urllib.request
+
+URL = os.environ.get("SUAI_LLM_URL", "http://127.0.0.1:11434")
+MODEL = os.environ.get("SUAI_LLM_MODEL", "")
+MAX_REPORT = 60000          # characters of report given to the model
+TASKS = ("VACUUM", "CLEAN ROOMS", "O2 SENSORS", "NITROGEN TANKS", "POWER SUPPLIES (UPS)", "AIR CONDITIONING (HVAC)")
+
+SYSTEM = """You assist the people in charge of the vacuum system and of the infrastructure of a gravitational-wave interferometer.
+A supervisor program follows the slow-control channels and writes a report by fixed rules. You receive that report, the habits \
+of the statuses over the past weeks, the notes of knowledge already accepted by the people in charge, and your previous syntheses.
+
+Write two things.
+
+1. "synthesis": at most 12 lines of plain text for the top of the report. Say what deserves attention this period, most important \
+first, and what changed compared with the previous periods. Give the exact channel name and the value for every item you mention. \
+Leave out what an accepted note already explains. If nothing deserves attention, say so in one line.
+
+2. "proposals": at most 5 new notes of knowledge, each a fact about the plant that would make the next reports better: an item \
+that is in the same abnormal state week after week and is probably a known condition, two items that go wrong together, a reading \
+that drifts over the weeks. Each has "task" (one of the task names), "item" (the exact channel name when it is about one \
+channel, otherwise a short name), "text" (one sentence, a statement, not an instruction) and "basis" (the lines or numbers \
+it is drawn from). Do not repeat a note already listed as accepted, proposed or refused. Propose nothing rather than something weak.
+
+Rules: use only what is in the material you are given; never invent a channel, a value, a cause or a date. When you suppose a \
+cause, say that it is a supposition. Never tell anyone to operate a valve, a pump or any equipment. Plain sentences, no markdown."""
+
+SCHEMA = {"type": "object", "required": ["synthesis", "proposals"], "properties": {
+    "synthesis": {"type": "string"},
+    "proposals": {"type": "array", "maxItems": 5, "items": {"type": "object", "required": ["task", "item", "text", "basis"], "properties": {
+        "task": {"type": "string", "enum": list(TASKS)}, "item": {"type": "string"}, "text": {"type": "string"}, "basis": {"type": "string"}}}}}}
+
+
+def available():
+    """Name of the model when the local server answers and has it; '' otherwise."""
+    if not MODEL:
+        return ""
+    try:
+        with urllib.request.urlopen(URL + "/api/tags", timeout=5) as r:
+            names = [m.get("name", "") for m in json.load(r).get("models", [])]
+    except Exception:
+        return ""
+    return MODEL if MODEL in names or MODEL + ":latest" in names else ""
+
+
+def material(report, habits, known, pending, refused, previous):
+    parts = ["REPORT OF THE PERIOD (written by the supervisor program)\n" + report[:MAX_REPORT]]
+    if len(report) > MAX_REPORT:
+        parts[0] += "\n[report cut here: %d more characters]" % (len(report) - MAX_REPORT)
+    parts.append("HABITS OF THE STATUSES OVER THE PAST WEEKS\n" + (habits or "none yet"))
+    fmt = lambda ns: "\n".join("- %s, %s: %s" % (n["task"], n["item"], n["text"]) for n in ns) or "none"
+    parts.append("NOTES ACCEPTED BY THE PEOPLE IN CHARGE\n" + fmt(known))
+    parts.append("NOTES ALREADY PROPOSED, WAITING\n" + fmt(pending))
+    parts.append("NOTES REFUSED (do not propose them again)\n" + fmt(refused))
+    parts.append("YOUR PREVIOUS SYNTHESES\n" + ("\n\n".join("%s:\n%s" % p for p in previous) or "none: this is the first one"))
+    return "\n\n==========\n\n".join(parts)
+
+
+def ask(text, timeout=1800):
+    """Send the material to the local model. Returns (synthesis, proposals) or None when it cannot answer."""
+    body = {"model": MODEL, "stream": False, "format": SCHEMA, "options": {"temperature": 0.2, "num_ctx": 32768},
+            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": text}]}
+    req = urllib.request.Request(URL + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            got = json.loads(json.load(r)["message"]["content"])
+    except Exception:
+        return None
+    props = [p for p in got.get("proposals", []) if isinstance(p, dict) and p.get("task") in TASKS and p.get("item") and p.get("text")]
+    return str(got.get("synthesis", "")).strip(), props[:5]
+
+
+def checked(props, report, habits):
+    """Keep only the proposals about something that is in the material: a channel-like item must appear in it."""
+    seen = report + "\n" + habits
+    return [p for p in props if not (p["item"].isupper() and "_" in p["item"]) or p["item"] in seen]

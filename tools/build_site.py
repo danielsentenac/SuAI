@@ -44,7 +44,7 @@ nav.top { font-size:13.5px; color:var(--muted); } nav.top a { margin-right:14px;
 .tasks a:hover { border-color:var(--ink); } .tasks b { font:600 17px/1.2 var(--display); display:block; margin-bottom:4px; }
 .tasks span { color:var(--muted); font-size:13.5px; display:block; } .tasks .when { font:12px var(--mono); margin-top:8px; }
 table.list td { white-space:normal; } table.list td.d { white-space:nowrap; font-variant-numeric:tabular-nums; }
-pre.report { margin:0; font:12.5px/1.45 var(--mono); white-space:pre; overflow-x:auto; }
+pre.report { margin:0; font:12.5px/1.45 var(--mono); white-space:pre; overflow-x:auto; } pre.wrap { white-space:pre-wrap; max-width:110ch; } .when { color:var(--muted); font-size:12.5px; }
 .flag:first-child { margin-left:0; }
 .flag { font:600 11px var(--body); text-transform:uppercase; letter-spacing:.04em; border:1.5px solid; border-radius:3px; padding:1px 5px; color:var(--crit); margin-left:6px; white-space:nowrap; }
 .flag.note { color:var(--note); }
@@ -172,8 +172,45 @@ def history(rows, kind, empty):
     return out + "</tbody></table>"
 
 
-def landing(out, made, rows, now):
+def knowledge_page(out, data, now):
+    """What the supervisor has learned: notes accepted, proposals waiting, last synthesis, habits of the statuses."""
+    from suai import knowledge
+    db = knowledge.open_db(data)
+    acc, prop, ref = (knowledge.notes(db, k) for k in ("accepted", "proposed", "refused"))
+    day = lambda t: stamp(t, "%d %b %Y") if t else ""
+
+    def table(ns, last):
+        if not ns:
+            return "<p>None.</p>"
+        rows = "".join("<tr><td>%d</td><td>%s</td><td><code>%s</code></td><td>%s%s</td><td>%s</td></tr>" % (
+            n["id"], esc(n["task"].capitalize()), esc(n["item"]), esc(n["text"]),
+            '<br><span class="when">drawn from: %s</span>' % esc(n["basis"]) if n["basis"] else "", esc(last(n))) for n in ns)
+        return '<div class="scroll"><table class="list"><thead><tr><th>Note</th><th>Task</th><th>Item</th><th>What is known</th><th></th></tr></thead><tbody>%s</tbody></table></div>' % rows
+    who = lambda n: "%s, %s" % ("taught by a person" if n["source"] == "person" else "proposed by the Thor, accepted", day(n["decided"] or n["created"]))
+    body = '<section class="card"><h2>Known: %d notes accepted</h2>%s</section>' % (len(acc), table(acc, who))
+    body += ('<section class="card"><h2>Proposed by the Thor, waiting for a decision: %d</h2>%s<p>A proposal changes nothing in the reports until it is accepted. '
+             'To decide, on the supervisor computer: <code>python3 -m suai.knowledge accept N</code> or <code>refuse N</code>.</p></section>') % (
+        len(prop), table(prop, lambda n: "proposed on " + day(n["created"])))
+    syn = db.execute("SELECT day, kind, model, text FROM syntheses ORDER BY day DESC LIMIT 1").fetchone()
+    if syn:
+        body += '<section class="card"><h2>Last synthesis by the language model</h2><p class="when">%s report of %s, model %s, running on the supervisor computer</p><pre class="report wrap">%s</pre></section>' % (
+            esc(syn[1].capitalize()), esc(syn[0]), esc(syn[2]), esc(syn[3]))
+    if ref:
+        body += '<section class="card"><h2>Refused: %d</h2>%s</section>' % (len(ref), table(ref, lambda n: "refused on " + day(n["decided"])))
+    habits = knowledge.habits_text(db, limit=200)
+    if habits:
+        body += '<section class="card"><h2>Habits of the statuses</h2><pre class="report">%s</pre></section>' % esc(habits)
+    lead = ("What the supervisor has learned week after week: facts taught by a person, facts proposed by the language model of the "
+            "supervisor computer and accepted, and how often each status leaves its normal value. Page built on %s." % stamp(now))
+    (out / "knowledge.html").write_text(shell("SuAI: knowledge", lead, body, ""))
+    return len(acc), len(prop)
+
+
+def landing(out, made, rows, now, known=None):
     docs = cards(made, only="docs")
+    if known is not None:
+        docs += '<a href="knowledge.html"><b>Knowledge</b><span>What the supervisor has learned: %d notes accepted, %d proposed and waiting</span><span class="when">updated on %s</span></a>' % (
+            known[0], known[1], stamp(now))
     body = '<section><h2>Documentation</h2><div class="tasks">%s</div></section>' % docs if docs else ""
     body += '<section><h2>Tasks: state now</h2><div class="tasks">%s</div></section>' % cards(made)
     body += '<section><h2>History</h2><div class="pair"><div class="card"><h2>Weekly reports</h2>%s</div><div class="card"><h2>Monthly reports</h2>%s</div></div></section>' % (
@@ -209,7 +246,7 @@ def main():
     else:
         made = task_pages(out, a.data, now)
     rows = report_pages(out, reportdb.open_db(a.data), a.data)
-    landing(out, made, rows, now)
+    landing(out, made, rows, now, knowledge_page(out, a.data, now))
     print("site written to %s: %d task pages, %d reports" % (out, sum(v is not None for v in made.values()), len(rows)))
     publish(out)
     if FAILED:

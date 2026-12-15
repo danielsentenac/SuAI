@@ -1,0 +1,210 @@
+"""What the supervisor learns week after week, kept on the supervisor computer.
+
+Two layers:
+  habits   filled by code after every report: for each status, in which weeks it left normal, how often and
+           for how long. A report can then say "seen in 5 of the last 6 weeks" or "first time".
+  notes    pieces of knowledge about the tasks, in sentences. A note is written by a person, or proposed by the
+           language model that runs on the supervisor computer (suai.llm). A proposal changes nothing until a
+           person accepts it; accepted and refused notes are kept with their dates.
+
+The language model, when it is installed, reads the week's report, the habits and the accepted notes, writes a
+short synthesis for the top of the report and proposes new notes. Without it everything else still works.
+
+Run:  python3 -m suai.knowledge list --data /var/lib/suai
+      python3 -m suai.knowledge accept 3 [4 ...]      refuse 5      add --task VACUUM --item CHANNEL "text"
+      python3 -m suai.knowledge learn --data /var/lib/suai           (habits, from the status events)
+"""
+import argparse
+import pathlib
+import sqlite3
+import time
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS habits (
+    week TEXT NOT NULL,              -- Monday of the week, YYYY-MM-DD (UTC)
+    channel TEXT NOT NULL, category TEXT, label TEXT, kind TEXT,
+    n INTEGER NOT NULL,              -- times it left normal in that week
+    seconds REAL NOT NULL,           -- time spent not normal in that week
+    PRIMARY KEY (week, channel, kind)
+);
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY,
+    task TEXT NOT NULL, item TEXT NOT NULL,     -- item: a channel name when the note is about one channel, else free
+    text TEXT NOT NULL, basis TEXT,             -- basis: what it was drawn from
+    state TEXT NOT NULL,                        -- proposed | accepted | refused
+    source TEXT NOT NULL,                       -- thor (language model) | person
+    created REAL NOT NULL, decided REAL
+);
+CREATE TABLE IF NOT EXISTS syntheses (day TEXT, kind TEXT, model TEXT, text TEXT, PRIMARY KEY (day, kind));
+"""
+WEEK = 7 * 86400
+
+
+def open_db(data):
+    db = sqlite3.connect(str(pathlib.Path(data) / "knowledge.sqlite"), timeout=30)
+    db.executescript(SCHEMA)
+    return db
+
+
+def monday(t):
+    """Unix time of the Monday 00:00 UTC of the week of t."""
+    day = int(t // 86400)
+    return (day - (day + 3) % 7) * 86400
+
+
+def _day(t):
+    return time.strftime("%Y-%m-%d", time.gmtime(t))
+
+
+# ---------------------------------------------------------------- habits
+
+def learn(db, events, first_poll, now):
+    """Recompute the weekly habits from the status events. Returns the number of weeks covered."""
+    if first_poll is None:
+        return 0
+    weeks, w = [], monday(first_poll)
+    while w < now:
+        weeks.append(w)
+        w += WEEK
+    db.execute("DELETE FROM habits")
+    for w in weeks:
+        acc = {}
+        for e in events:
+            a, b = max(e["start"], w, first_poll), min(e["end"] if e["end"] is not None else now, w + WEEK, now)
+            if b <= a:
+                continue
+            k = (e["channel"], e["kind"])
+            n, s = acc.get(k, (0, 0.0))[:2]
+            acc[k] = (n + 1, s + b - a, e["category"], e["label"].strip())
+        db.executemany("INSERT INTO habits VALUES (?,?,?,?,?,?,?)",
+                       [(_day(w), ch, cat, label, kind, n, s) for (ch, kind), (n, s, cat, label) in acc.items()])
+    db.execute("DELETE FROM habits WHERE week NOT IN (%s)" % ",".join("?" * len(weeks)), [_day(w) for w in weeks])
+    db.commit()
+    return len(weeks)
+
+
+def weeks_followed(db):
+    return [r[0] for r in db.execute("SELECT DISTINCT week FROM habits ORDER BY week")]
+
+
+def habit(db, channel):
+    """(weeks in which the status left normal, weeks followed)."""
+    seen = db.execute("SELECT COUNT(DISTINCT week) FROM habits WHERE channel=?", (channel,)).fetchone()[0]
+    return seen, len(weeks_followed(db))
+
+
+def habits_text(db, limit=60):
+    """The habits in a few lines, for the language model and for the report."""
+    weeks = weeks_followed(db)
+    if not weeks:
+        return ""
+    out = ["Weeks followed: %d (first week starting %s)." % (len(weeks), weeks[0])]
+    rows = db.execute("SELECT channel, category, label, kind, COUNT(DISTINCT week), SUM(n), SUM(seconds) FROM habits"
+                      " GROUP BY channel, kind ORDER BY COUNT(DISTINCT week) DESC, SUM(seconds) DESC").fetchall()
+    for ch, cat, label, kind, nw, n, s in rows[:limit]:
+        share = s / (len(weeks) * WEEK)
+        out.append("%s %s (%s)%s: not normal in %d of %d weeks, %d times, %s" % (
+            cat, label, ch, " [no data]" if kind == "nodata" else "", nw, len(weeks), n,
+            "all the time" if share > 0.97 else "%.0f h in total" % (s / 3600) if s >= 5400 else "%d min in total" % round(s / 60)))
+    if len(rows) > limit:
+        out.append("... and %d more statuses." % (len(rows) - limit))
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------- notes
+
+def notes(db, state=None):
+    cols = ("id", "task", "item", "text", "basis", "state", "source", "created", "decided")
+    q = "SELECT %s FROM notes %s ORDER BY id" % (", ".join(cols), "WHERE state=?" if state else "")
+    return [dict(zip(cols, r)) for r in db.execute(q, (state,) if state else ())]
+
+
+def add(db, task, item, text, source="person", basis="", state=None, now=None):
+    """Add a note. A person's note is accepted at once; one from the language model waits for a decision.
+    The same text for the same item is not proposed twice, whatever was decided the first time."""
+    now = now or time.time()
+    text = " ".join(text.split())
+    if db.execute("SELECT 1 FROM notes WHERE item=? AND lower(text)=lower(?)", (item, text)).fetchone():
+        return None
+    state = state or ("accepted" if source == "person" else "proposed")
+    c = db.execute("INSERT INTO notes (task, item, text, basis, state, source, created, decided) VALUES (?,?,?,?,?,?,?,?)",
+                   (task, item, text, basis, state, source, now, now if state != "proposed" else None))
+    db.commit()
+    return c.lastrowid
+
+
+def decide(db, ids, state, now=None):
+    done = 0
+    for i in ids:
+        done += db.execute("UPDATE notes SET state=?, decided=? WHERE id=?", (state, now or time.time(), i)).rowcount
+    db.commit()
+    return done
+
+
+def annotate(text, accepted):
+    """Mark the lines of a report that name the channel of an accepted note: '[known: note 3]'."""
+    marks = {n["item"]: n["id"] for n in accepted if n["item"].isupper() and "_" in n["item"]}
+    if not marks:
+        return text
+    out = []
+    for line in text.split("\n"):
+        for item, i in marks.items():
+            if item in line.split() or (item + " ") in line or line.rstrip().endswith(item):
+                line += "   [known: note %d]" % i
+                break
+        out.append(line)
+    return "\n".join(out)
+
+
+def chapter(db, new_ids=()):
+    """The KNOWLEDGE chapter of a report: what is known, what is proposed and how to decide."""
+    acc, prop = notes(db, "accepted"), notes(db, "proposed")
+    weeks = weeks_followed(db)
+    out = ["Habits of the statuses: %d week%s followed%s." % (
+        len(weeks), "" if len(weeks) == 1 else "s", ", since %s" % weeks[0] if weeks else "")]
+    out.append("")
+    out.append("KNOWN (%d notes accepted; lines of this report marked [known: note N] refer to them)" % len(acc))
+    for n in acc:
+        out.append("  note %d  %s, %s: %s  (%s, %s)" % (n["id"], n["task"], n["item"], n["text"],
+                                                      "taught by a person" if n["source"] == "person" else "proposed by the Thor, accepted",
+                                                      _day(n["decided"] or n["created"])))
+    out.append("")
+    out.append("PROPOSED BY THE THOR, WAITING FOR YOUR DECISION (%d)" % len(prop))
+    for n in prop:
+        out.append("  note %d%s  %s, %s: %s" % (n["id"], " (new)" if n["id"] in new_ids else "", n["task"], n["item"], n["text"]))
+        if n["basis"]:
+            out.append("          drawn from: %s" % n["basis"])
+    if prop:
+        out.append("  To decide, on the supervisor computer:  python3 -m suai.knowledge accept N [N ...]   or   refuse N [N ...]")
+        out.append("  A proposal changes nothing in the reports until it is accepted.")
+    return "\n".join(out) + "\n"
+
+
+def main():
+    p = argparse.ArgumentParser(prog="suai.knowledge")
+    p.add_argument("cmd", choices=("list", "accept", "refuse", "add", "learn", "habits"))
+    p.add_argument("args", nargs="*")
+    p.add_argument("--data", default="/var/lib/suai")
+    p.add_argument("--task", default="VACUUM")
+    p.add_argument("--item", default="general")
+    a = p.parse_args()
+    db = open_db(a.data)
+    if a.cmd == "list":
+        print(chapter(db), end="")
+        for n in notes(db, "refused"):
+            print("  refused: note %d  %s, %s: %s" % (n["id"], n["task"], n["item"], n["text"]))
+    elif a.cmd in ("accept", "refuse"):
+        print("%d note(s) %s" % (decide(db, [int(x) for x in a.args], a.cmd + ("ed" if a.cmd == "accept" else "d")), a.cmd + ("ed" if a.cmd == "accept" else "d")))
+    elif a.cmd == "add":
+        i = add(db, a.task, a.item, " ".join(a.args))
+        print("note %s added" % i if i else "already there")
+    elif a.cmd == "learn":
+        from .statuswatch import Tracker
+        tr = Tracker(pathlib.Path(a.data) / "status.sqlite")
+        print("%d week(s) of habits" % learn(db, tr.events(), tr.first_poll, tr.last_poll or time.time()))
+    elif a.cmd == "habits":
+        print(habits_text(db))
+
+
+if __name__ == "__main__":
+    main()

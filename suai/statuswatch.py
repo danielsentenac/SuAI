@@ -377,6 +377,34 @@ def report(args):
         head, rest = text.split("\n", 1)
         text = head + "\n\n" + major + rest
 
+    # what was learned: habits by code, synthesis and proposals by the local language model when there is one
+    from . import knowledge, llm
+    kdb = knowledge.open_db(args.data)
+    knowledge.learn(kdb, tracker.events(), tracker.first_poll, now)
+    text = knowledge.annotate(text, knowledge.notes(kdb, "accepted"))
+    kind, day, new_ids, synth = "monthly" if args.monthly else "weekly", time.strftime("%Y-%m-%d", time.gmtime(now)), [], None
+    model = llm.available() if (args.mail or args.save or args.model) else ""
+    if model:
+        habits = knowledge.habits_text(kdb)
+        previous = kdb.execute("SELECT day, text FROM syntheses WHERE day<? ORDER BY day DESC LIMIT 4", (day,)).fetchall()[::-1]
+        got = llm.ask(llm.material(text, habits, knowledge.notes(kdb, "accepted"), knowledge.notes(kdb, "proposed"),
+                                   knowledge.notes(kdb, "refused"), previous))
+        if got:
+            synth = got[0]
+            for q in llm.checked(got[1], text, habits):
+                i = knowledge.add(kdb, q["task"], q["item"], q["text"], source="thor", basis=q.get("basis", ""), now=now)
+                new_ids += [i] if i else []
+            kdb.execute("INSERT OR REPLACE INTO syntheses VALUES (?,?,?,?)", (day, kind, model, synth))
+            kdb.commit()
+    else:                                                       # a plain print shows the synthesis already written for that day
+        row = kdb.execute("SELECT model, text FROM syntheses WHERE day=? AND kind=?", (day, kind)).fetchone()
+        model, synth = row if row else ("", None)
+    if synth:
+        head, rest = text.split("\n", 1)
+        text = head + "\n\nSYNTHESIS (written by the language model %s on the supervisor computer, from the chapters below; the chapters are the reference)\n%s\n" % (
+            model, "\n".join("  " + l for l in synth.split("\n") if l.strip())) + rest
+    text += _bar("KNOWLEDGE (what the supervisor has learned)") + knowledge.chapter(kdb, new_ids)
+
     from . import site
     refs = site.cited(text)
     if refs:
@@ -411,6 +439,7 @@ def main():
     q.add_argument("--days", type=float, default=0)
     q.add_argument("--known-days", type=float, default=21)
     q.add_argument("--mail", help="mail settings file; send the report instead of printing it")
+    q.add_argument("--model", action="store_true", help="ask the local language model even for a plain print")
     q.add_argument("--save", action="store_true", help="store the report in the database of reports without mailing it")
     q.add_argument("--channels", default="config/channels.txt", help="buffer channel list (for the UPS section)")
     q.set_defaults(func=report)
