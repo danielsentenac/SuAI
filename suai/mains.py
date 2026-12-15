@@ -46,6 +46,63 @@ SWITCH_TEXT = {0: "normal: the grid feeds the outgoing lines", 1: "on the genera
                3: "no grid at the board", -1: "a reading is missing"}
 
 
+# Main boards that do not go through the Technical Building 1 changeover switch (they kept the grid on 11 Nov 2026):
+# total power taken by each, and its outgoing lines where the archive has them.
+OTHER_BOARDS = (("TEB2", "Technical Building, board 2", ()),
+                ("NAB", "NAB board (North arm)", ("QT1", "OFFIC", "LABV", "CDZ")),
+                ("WAB", "WAB board (West arm)", ("QT1", "QT2", "QC1", "CRYO")))
+DEAD = 1000.0           # W: a board taking less than this has lost its supply
+
+
+def other_board_channels():
+    out = []
+    for b, _, lines in OTHER_BOARDS:
+        out += ["INF_ELE_%s_QGBT_Ptot_rms" % b] + ["INF_ELE_%s_%s_Ptot_rms" % (b, x) for x in lines]
+    return out
+
+
+def measure_other_boards(store, now, days):
+    """Per board: power level (kW), lowest minute, minutes without power, and the level of each outgoing line."""
+    names = other_board_channels()
+    m = store.read_minutes(names, now - days * 86400, now)
+    t = np.asarray(m["t"], float)
+    out = []
+    for b, place, lines in OTHER_BOARDS:
+        k = names.index("INF_ELE_%s_QGBT_Ptot_rms" % b)
+        row = {"board": b, "place": place, "channel": names[k], "data": None, "lines": []}
+        if len(t) and np.isfinite(m["mean"][:, k]).any():
+            p, lo = m["mean"][:, k], m["min"][:, k]
+            ok = np.isfinite(p)
+            # a minute counts as without power when its mean is below DEAD: the meters read 0 for 1-4 s now and then
+            # while the board's lines keep their power (West arm board, 10-11 Nov 2026)
+            row["data"] = {"level": float(np.median(p[ok])), "lowest": float(np.nanmin(p[ok])), "dead": int((ok & (p < DEAD)).sum()),
+                           "spans": [(a, int(round((e - a) / 60))) for a, e in _spans(t, ok & (p < DEAD))]}
+            for x in lines:
+                j = names.index("INF_ELE_%s_%s_Ptot_rms" % (b, x))
+                q = m["mean"][:, j]
+                row["lines"].append((x, float(np.nanmedian(q)) if np.isfinite(q).any() else float("nan")))
+        out.append(row)
+    return out
+
+
+def other_board_section(rows):
+    if not rows:
+        return ""
+    out = ["Other main boards (not behind the changeover switch): power taken, kW."]
+    for r in rows:
+        x = r["data"]
+        if not x:
+            out.append("  %-30s no data (%s)" % (r["place"], r["channel"]))
+            continue
+        lines = ", ".join("%s %.1f" % (n, v / 1000) for n, v in r["lines"] if np.isfinite(v))
+        out.append("  %-30s level %.1f kW, lowest %.1f kW%s%s" % (
+            r["place"], x["level"] / 1000, x["lowest"] / 1000,
+            "   WITHOUT POWER %d min" % x["dead"] if x["dead"] else "", "   (lines: %s)" % lines if lines else ""))
+        for a, mins in x["spans"][:12]:
+            out.append("      %s  board without power for %s (%s below %.0f W)" % (_when(a), _dur(60 * max(mins, 1)), r["channel"], DEAD))
+    return "\n".join(out) + "\n"
+
+
 def switch_channels():
     return ["INF_ELE_TEB1_%s_Ptot_rms" % f for f in FEEDERS] + ["INF_ELE_TEB1_QGBT_Ptot_rms"] + \
         ["INF_ELE_TEB1_QGBT_V%dN_rms" % i for i in (1, 2, 3)]
@@ -256,7 +313,8 @@ def report_section(data, now, days, full=False):
         return ""
     store = Store(data)
     text = board_section(measure_boards(store, now, days), now)
-    return (text + "\n" if text else "") + section(measure(store, now, days), now, days, full)
+    other = other_board_section(measure_other_boards(store, now, days))
+    return "".join(x + "\n" for x in (text, other) if x) + section(measure(store, now, days), now, days, full)
 
 
 if __name__ == "__main__":

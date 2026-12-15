@@ -404,3 +404,26 @@ def test_changeover_switch_state():
     assert status.explain("Switch", rule["label"], rule["channel"], "2") == (
         "Technical Building 1 changeover switch DID NOT TRANSFER: grid present at the board but every outgoing line at zero, "
         "equipment on batteries only (SUAI_TEB1_SWITCH = 2)")
+
+
+def test_other_boards():
+    import numpy as np
+    from suai import mains, status
+    names = mains.other_board_channels()
+    n, now = 1440, 1797400000.0
+    t = now - 60 * np.arange(n, 0, -1)
+    mean = np.full((n, len(names)), 20000.0)
+    mean[:, names.index("INF_ELE_NAB_QGBT_Ptot_rms")] = np.nan                 # not on the servlet
+    mean[600:605, names.index("INF_ELE_WAB_QGBT_Ptot_rms")] = 0.0              # the West arm board loses its supply 5 min
+
+    class FakeStore:
+        def read_minutes(self, ch, a, b):
+            return {"t": t, "min": mean, "mean": mean, "max": mean}
+    rows = mains.measure_other_boards(FakeStore(), now, 1)
+    text = mains.other_board_section(rows)
+    assert "NAB board (North arm)          no data (INF_ELE_NAB_QGBT_Ptot_rms)" in text
+    assert "WITHOUT POWER 5 min" in text and "board without power for 5 min" in text
+    rule = [r for r in status.load_rules("config/status_rules.csv") if r["channel"] == "INF_ELE_WAB_QGBT_Ptot_rms"][0]
+    assert status.breaks(rule["rule"], "0.4", rule["limit"]) is True and status.breaks(rule["rule"], "19435", rule["limit"]) is False
+    assert status.explain("Board", rule["label"], rule["channel"], "0.4") == \
+        "WAB board (West arm) without power: 0.4 W: the board takes almost no power, its supply is lost (INF_ELE_WAB_QGBT_Ptot_rms = 0.4)"

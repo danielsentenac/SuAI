@@ -165,6 +165,8 @@ def run(args):
     names = sorted(({r["channel"] for r in rules} | {c for conds in gdefs.values() for c, _ in conds}
                     | set(mains.switch_channels())) - {mains.SWITCH})                # the switch state is computed here
     switch_since, switch_mailed = None, False
+    held = {r["channel"] for r in rules if r["category"] == "Board"}    # board meters read 0 for 1-4 s now and then
+    previous = {}
     root = pathlib.Path(args.data)
     root.mkdir(parents=True, exist_ok=True)
     tracker = Tracker(root / "status.sqlite")
@@ -182,6 +184,14 @@ def run(args):
             else:
                 values = dict(zip(names, vals))
                 values[mains.SWITCH] = str(mains.switch_state(values))
+                for c in held:                  # a board is without power only if two readings in a row say so
+                    now_v, before = values.get(c), previous.get(c)
+                    previous[c] = now_v
+                    try:
+                        if before is not None and float(before) > float(now_v):
+                            values[c] = before
+                    except (TypeError, ValueError):
+                        pass
                 changes = tracker.update(t0, rules, values)
                 # the changeover switch connects the buildings to nothing: mail after 2 min (a return to the grid can take 44 s)
                 if values[mains.SWITCH] == "2":
@@ -341,7 +351,7 @@ TASKS = (
     ("CLEAN ROOMS", (("Differential-pressure statuses", ("Clean-room delta P",)),)),
     ("O2 SENSORS", (("Alarm channels", ("O2 Sensor",)),)),
     ("NITROGEN TANKS", ()),
-    ("POWER SUPPLIES (UPS)", (("Mains and UPS output: interruptions; ENEL voltage high; changeover switch", ("Mains", "Grid", "Switch")), ("UPS statuses", ("UPS",)))),
+    ("POWER SUPPLIES (UPS)", (("Mains and UPS output: interruptions; ENEL voltage high; changeover switch; other boards", ("Mains", "Grid", "Switch", "Board")), ("UPS statuses", ("UPS",)))),
     ("AIR CONDITIONING (HVAC)", ()),
 )
 
