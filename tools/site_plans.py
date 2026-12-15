@@ -23,7 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from suai import gaugetrend, leakwatch, o2watch, pressurewatch, site, siteevents, tanks  # noqa: E402
 from suai import hvac as hvac_task  # noqa: E402
-from suai import status  # noqa: E402
+from suai import status, statuswatch  # noqa: E402
 from suai.store import Store  # noqa: E402
 
 esc = html.escape
@@ -557,9 +557,18 @@ def vacuum(args):
                 place_name(p), len(new), "" if len(new) == 1 else "es", show(new), stamp(min(e["start"] for e in new))), topic))
         if old:
             items.append((3, 1, "%s: %d status%s not normal since before the period: %s." % (place_name(p), len(old), "" if len(old) == 1 else "es", show(old)), topic))
-        if gone:
-            items.append((3, 2, "%s: %d status%s left normal and came back in the period: %s." % (
-                place_name(p), len(gone), "" if len(gone) == 1 else "es", "; ".join(sorted({status.explain(e["category"], e["label"], e["channel"], e["last_value"], e["kind"]) for e in gone})[:8])), topic))
+        if gone:                                                # one line per status: how often it went wrong, for how long
+            per = {}
+            for e in gone:
+                per.setdefault(e["channel"], []).append(e)
+            parts = []
+            for ch, es in sorted(per.items()):
+                last = max(es, key=lambda e: e["end"])
+                total = sum(e["end"] - max(e["start"], t0) for e in es)
+                what = status.explain(last["category"], last["label"], ch, last["last_value"], last["kind"])
+                parts.append("%s, %s, %s in total, last on %s UTC" % (what, "once" if len(es) == 1 else "%d times" % len(es),
+                                                                      statuswatch._dur(total), stamp(last["end"])))
+            items.append((3, 2, "%s: not normal for a moment in the period and normal again now: %s." % (place_name(p), "; ".join(parts[:8])), topic))
     if elsewhere:
         items.append((3, 9, "%d more statuses are not normal outside these places (squeezing line, other systems); they are in the weekly report." % elsewhere, "Elsewhere"))
 
