@@ -76,11 +76,17 @@ def measure(store, rows, now, days, names=None):
                  now=int(hi[seen][-1]) if seen.any() else None,
                  off=_spans(seen & (hi == 1), t), triggered=_spans(seen & (hi == 2), t), missing=_spans(seen & (lo == -1), t),
                  golden=None, golden_bad=[], inputs=[], met=0)
+        gauges_ok = np.ones(len(t), bool)                     # an action without golden flag has no gauge to wait for
         if a["golden"]:
             g = r["min"][:, col[a["golden"]]]
             gs = np.isfinite(g)
             d["golden"] = int(g[gs][-1]) if gs.any() else None
             d["golden_bad"] = _spans(gs & (g != 1), t)
+            gauges_ok = gs & (g == 1)
+        # OFF although nothing prevents arming it: it should be ACTIVE
+        d["off_ready"] = _spans(seen & (hi == 1) & gauges_ok, t)
+        d["off_other"] = _spans(seen & (hi == 1) & ~gauges_ok, t)
+        d["should_arm"] = bool(d["now"] == 1 and (not a["golden"] or d["golden"] == 1))
         met = np.zeros(len(t), int)
         for low, ch, high in a["conds"]:
             vmin, vmax = r["min"][:, col[ch]], r["max"][:, col[ch]]
@@ -114,8 +120,11 @@ def problems(d, now):
         return ["no data"]
     if d["triggered"]:
         out.append("TRIGGERED %s" % _span_text(d["triggered"], now))
-    if d["off"]:
-        out.append("OFF (not armed) %s" % _span_text(d["off"], now))
+    if d["off_ready"]:
+        out.append("NOT ARMED%s: should be ACTIVE (OFF %s)" % (
+            " while all its gauges are in working state" if d["golden"] is not None else "", _span_text(d["off_ready"], now)))
+    if d["off_other"]:
+        out.append("OFF with one of its gauges not in working state (%s)" % _span_text(d["off_other"], now))
     if d["missing"]:
         out.append("a channel of the action is missing %s" % _span_text(d["missing"], now))
     if d["golden_bad"]:
@@ -127,6 +136,10 @@ def problems(d, now):
 
 def section(rows, now, days, full=False):
     out = []
+    arm = [d for d in rows if d.get("should_arm")]
+    if arm:
+        out += ["WARNING: %d safety action%s OFF now and should be ACTIVE: %s" % (
+            len(arm), " is" if len(arm) == 1 else "s are", ", ".join(d["label"] for d in arm)), ""]
     for group in dict.fromkeys(d["group"] for d in rows):
         mine = [d for d in rows if d["group"] == group]
         out.append("%s  (%d actions of the vacuum server; ACTIVE = armed)" % (group, len(mine)))

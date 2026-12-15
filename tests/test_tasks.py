@@ -140,5 +140,5 @@ def test_safety_actions_report_state_and_margin():
     assert north["golden"] == 0 and north["golden_bad"] and not north["triggered"] and north["met"] == 0
     assert tank["inputs"][0]["closest"] == -60.0 and sa.problems(tank, now) == []
     text = sa.section(list(got.values()), now, 1)
-    assert "OFF (not armed)" in text and "one of its gauges not in working state" in text and "min -60 °C" in text
+    assert "NOT ARMED while all its gauges are in working state: should be ACTIVE" in text and "WARNING" not in text and "one of its gauges not in working state" in text and "min -60 °C" in text
     assert chans[0] == "VAC_SAFE_TUBE_NORTH"
