@@ -108,7 +108,7 @@ def report_pages(out, con):
     for r in all_rows:
         folder = out / "reports" / r["kind"]
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / (r["day"] + ".txt")).write_text(r["body"])
+        (folder / (r["day"] + ".txt")).write_text("\ufeff" + r["body"])     # the mark lets a browser read it as UTF-8
         chapters = re.findall(r"^TASK (\d+): (.*)$", r["body"], flags=re.M)
         toc = " ".join('<a href="#task-%s">%s. %s</a>' % (n, n, esc(re.sub(r"\((\w+)\)", lambda m: "(%s)" % m.group(1).upper(), t.capitalize()))) for n, t in chapters)
         lead = "%s report, %s. %s <a href=\"%s.txt\">Plain text</a>." % (

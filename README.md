@@ -89,6 +89,13 @@ python3 -m suai.leakwatch status --data /var/lib/suai
 python3 -m suai.cleanwatch show --data /var/lib/suai --hours 6
 ```
 
+## Web site and history of reports
+
+Every report sent is stored in `reports.sqlite` (`suai/reportdb.py`). `tools/build_site.py` writes a folder of
+plain pages: a landing page, one page per task, and the weekly and monthly reports. It runs after the daily jobs
+and after each report. `tools/publish_site.sh` copies that folder to a web server (`SUAI_SITE_SSH` and
+`SUAI_SITE_DIR` in `site.conf`).
+
 ## Replaying the past
 
 The detectors can be run over the long-term archive to check them against known
