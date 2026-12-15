@@ -96,6 +96,27 @@ plain pages: a landing page, one page per task, and the weekly and monthly repor
 and after each report. `tools/publish_site.sh` copies that folder to a web server (`SUAI_SITE_SSH` and
 `SUAI_SITE_DIR` in `site.conf`).
 
+## Learning week after week
+
+The supervisor keeps what it learns in `knowledge.sqlite`, next to its data. Two layers:
+
+- **Habits**, by code (`suai/knowledge.py`): after every report, for each status, in which weeks it left its
+  normal value, how often and for how long.
+- **Notes**: facts about the tasks, in sentences. A person adds one with
+  `python3 -m suai.knowledge add --task VACUUM --item CHANNEL "text"`. The language model proposes others.
+  A proposal changes nothing until a person accepts it (`accept N`, `refuse N`); lines of a report that name
+  the channel of an accepted note are marked `[known: note N]`.
+
+A language model runs on the supervisor computer itself (`suai/llm.py`, served by Ollama on the local address
+only, unit `suai-llm`). For each weekly and monthly report it reads the report built by code, the habits, the
+accepted notes and its previous syntheses, then writes a short synthesis for the top of the report and proposes
+at most five notes. It has no tool: it cannot read a channel or act on anything, and nothing leaves the
+computer. The chapters written by code remain the reference. Without a model the reports are simply sent
+without synthesis. The model is chosen by `SUAI_LLM_MODEL` in the report units.
+
+To install the model server: unpack the Ollama release for your architecture into the folder `ollama` next to
+the project folder, pull the model, and deploy.
+
 ## Replaying the past
 
 The detectors can be run over the long-term archive to check them against known
