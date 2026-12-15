@@ -20,7 +20,9 @@ import numpy as np
 from .store import Store
 
 BUILDINGS = (("CB", "Central Building"), ("NE", "North End building"), ("WE", "West End building"))
-SYSTEM = (("ALARM", "alarm"), ("GSS_ALRM_ST", "gas-system alarm"), ("GSS_FAIL_ST", "gas-system fault"), ("SIREN_ST", "siren"))
+# GSS: Guardian System Security, per D. Sentenac (15 Dec 2026, not confirmed). The server configuration only says
+# "Status" for these two channels and gives no table of values: a value other than 0 is reported with its number.
+SYSTEM = (("ALARM", "alarm"), ("GSS_ALRM_ST", "GSS alarm status"), ("GSS_FAIL_ST", "GSS fail status"), ("SIREN_ST", "siren"))
 AIR = 20.9                    # % of oxygen in air
 LOW = 19.5                    # % below which a reading is reported (the usual first alarm level)
 LIFE_DAYS = 548               # a sensor lasts about a year and a half
