@@ -142,3 +142,21 @@ def test_safety_actions_report_state_and_margin():
     text = sa.section(list(got.values()), now, 1)
     assert "NOT ARMED while all its gauges are in working state: should be ACTIVE" in text and "WARNING" not in text and "one of its gauges not in working state" in text and "min -60 °C" in text
     assert chans[0] == "VAC_SAFE_TUBE_NORTH"
+
+
+def test_message_only_when_a_safety_action_becomes_triggered(tmp_path):
+    from suai import safeactions as sa, statuswatch as sw
+
+    actions = [a for a in sa.load("config/safe_actions.csv") if a["channel"] == "VAC_SAFE_CENTRAL"]
+    db = sw.Tracker(tmp_path / "s.sqlite").db
+    ch = "VAC_SAFE_CENTRAL"
+    assert sw.newly_triggered(db, actions, {ch: "2"}) == []          # first reading ever: nothing to compare with
+    assert sw.newly_triggered(db, actions, {ch: "0"}) == []
+    assert sw.newly_triggered(db, actions, {ch: "1"}) == []          # switched OFF: no message
+    assert [a["label"] for a in sw.newly_triggered(db, actions, {ch: "2"})] == ["Safe Central"]
+    assert sw.newly_triggered(db, actions, {ch: "2"}) == []          # still triggered: said once
+    assert sw.newly_triggered(db, actions, {ch: "NOTEXIST"}) == []
+    db2 = sw.Tracker(tmp_path / "s.sqlite").db                       # the watch restarts while it is triggered
+    assert sw.newly_triggered(db2, actions, {ch: "2"}) == []
+    subject, text = sw.trigger_mail(actions[0], 1.8e9, {"VAC_TOWERBS_MG2_CH2": "3.0E-5", "VAC_SAFE_CENTRAL_GOLDENST": "1"})
+    assert "Safe Central" in subject and "3.0E-5" in text and "has closed the seven valves" in text

@@ -10,7 +10,7 @@ WorkingDirectory=@DIR@
 StateDirectory=suai
 StateDirectoryMode=0755
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 -m suai.statuswatch run --rules @DIR@/config/status_rules.csv --data /var/lib/suai --period 10
+ExecStart=/usr/bin/python3 -m suai.statuswatch run --rules @DIR@/config/status_rules.csv --data /var/lib/suai --period 10 --actions @DIR@/config/safe_actions.csv --mail @MAIL_CONF@
 Restart=always
 RestartSec=5
 

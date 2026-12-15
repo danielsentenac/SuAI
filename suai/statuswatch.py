@@ -92,6 +92,38 @@ class Tracker:
         return [dict(zip(cols, row)) for row in self.db.execute("SELECT %s FROM events ORDER BY start, id" % ", ".join(cols))]
 
 
+def newly_triggered(db, actions, values):
+    """Safety actions whose state has just become TRIGGERED (2). The last state seen is kept in the database,
+    so a restart of the watch neither repeats a message nor hides a trigger that happened meanwhile."""
+    out = []
+    for a in actions:
+        v = values.get(a["channel"])
+        try:
+            state = int(float(v))
+        except (TypeError, ValueError):
+            continue                                              # no reading: keep what was known
+        key = "safe:" + a["channel"]
+        row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        if row is None or row[0] != str(state):
+            db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, str(state)))
+            if state == 2 and row is not None:
+                out.append(a)
+    db.commit()
+    return out
+
+
+def trigger_mail(a, t, readings):
+    """Subject and text of the message for one triggered safety action. readings: channel -> value now."""
+    lines = ["%s, %s: TRIGGERED at %s UTC." % (a["group"], a["label"], _when(t)),
+             "The vacuum server has closed %s." % a["closes"], "", "Readings of its inputs now:"]
+    for low, ch, high in a["conds"]:
+        lines.append("  %-32s %s   (condition: between %g and %g)" % (ch, readings.get(ch, "?"), low, high))
+    if a["golden"]:
+        lines.append("  gauges in working state: %s" % {"1": "yes", "0": "NO"}.get(str(readings.get(a["golden"])), "?"))
+    lines += ["", "SuAI only reports: it has not acted on the plant."]
+    return "[SuAI] SAFETY ACTION TRIGGERED: %s" % a["label"], "\n".join(lines) + "\n"
+
+
 def run(args):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     rules = load_rules(args.rules)
@@ -100,6 +132,8 @@ def run(args):
     root.mkdir(parents=True, exist_ok=True)
     tracker = Tracker(root / "status.sqlite")
     log.info("watching %d rules on %d channels every %.0f s, %d events open", len(rules), len(names), args.period, len(tracker.open))
+    from . import safeactions
+    actions = safeactions.load(args.actions) if pathlib.Path(args.actions).exists() else []
     skip = 2  # like the app: do not trust the very first cycles after start
     while True:
         t0 = time.time()
@@ -108,8 +142,19 @@ def run(args):
             if skip:
                 skip -= 1
             else:
-                for what, r, kind, v in tracker.update(t0, rules, dict(zip(names, vals))):
+                values = dict(zip(names, vals))
+                for what, r, kind, v in tracker.update(t0, rules, values):
                     log.info("%s %s: %s %s (%s) = %s", what, kind, r["category"], r["label"], r["channel"], v)
+                for a in newly_triggered(tracker.db, actions, values):
+                    log.warning("safety action triggered: %s", a["channel"])
+                    if args.mail:
+                        try:
+                            extra = [c[1] for c in a["conds"]] + ([a["golden"]] if a["golden"] else [])
+                            got, _ = jchv.fetch(extra, timeout=20)
+                            from . import mailer
+                            mailer.send(mailer.load(args.mail), *trigger_mail(a, t0, dict(zip(extra, got))))
+                        except Exception as exc:
+                            log.warning("trigger mail failed: %s", str(exc)[:200])
         except Exception as exc:  # servlet unreachable: nothing is recorded, open events stay open
             log.warning("poll failed: %s", str(exc)[:200])
         time.sleep(max(1.0, args.period - (time.time() - t0)))
@@ -308,6 +353,8 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="poll the servlet and record status events")
     r.add_argument("--rules", default="config/status_rules.csv")
+    r.add_argument("--actions", default="config/safe_actions.csv", help="safety actions: a message is sent when one triggers")
+    r.add_argument("--mail", help="mail settings file, for the message sent when a safety action triggers")
     r.add_argument("--data", default="/var/lib/suai")
     r.add_argument("--period", type=float, default=10.0)
     r.set_defaults(func=run)
