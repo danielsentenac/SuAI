@@ -1185,3 +1185,27 @@ Safety action,LN2 TANK NE,VAC_SAFE_LN2TANKVALVE_NE,in:1|2|-1,
 Safety action,LN2 TANK NE 2,VAC_SAFE_LN2TANKVALVE_NE_2,in:1|2|-1,
 Safety action,LN2 TANK WE,VAC_SAFE_LN2TANKVALVE_WE,in:1|2|-1,
 Safety action,LN2 TANK WE 2,VAC_SAFE_LN2TANKVALVE_WE_2,in:1|2|-1,
+Mains,CEB IPS (mains) phase R,ENV_CEB_IPS_VOLT_R_max,lt_min,150
+Mains,CEB IPS (mains) phase S,ENV_CEB_IPS_VOLT_S_max,lt_min,150
+Mains,CEB IPS (mains) phase T,ENV_CEB_IPS_VOLT_T_max,lt_min,150
+Mains,CEB UPS output phase R,ENV_CEB_UPS_VOLT_R_max,lt_min,150
+Mains,CEB UPS output phase S,ENV_CEB_UPS_VOLT_S_max,lt_min,150
+Mains,CEB UPS output phase T,ENV_CEB_UPS_VOLT_T_max,lt_min,150
+Mains,NEB IPS (mains) phase R,ENV_NEB_IPS_VOLT_R_max,lt_min,150
+Mains,NEB IPS (mains) phase S,ENV_NEB_IPS_VOLT_S_max,lt_min,150
+Mains,NEB IPS (mains) phase T,ENV_NEB_IPS_VOLT_T_max,lt_min,150
+Mains,NEB UPS output phase R,ENV_NEB_UPS_VOLT_R_max,lt_min,150
+Mains,NEB UPS output phase S,ENV_NEB_UPS_VOLT_S_max,lt_min,150
+Mains,NEB UPS output phase T,ENV_NEB_UPS_VOLT_T_max,lt_min,150
+Mains,WEB IPS (mains) phase R,ENV_WEB_IPS_VOLT_R_max,lt_min,150
+Mains,WEB IPS (mains) phase S,ENV_WEB_IPS_VOLT_S_max,lt_min,150
+Mains,WEB IPS (mains) phase T,ENV_WEB_IPS_VOLT_T_max,lt_min,150
+Mains,WEB UPS output phase R,ENV_WEB_UPS_VOLT_R_max,lt_min,150
+Mains,WEB UPS output phase S,ENV_WEB_UPS_VOLT_S_max,lt_min,150
+Mains,WEB UPS output phase T,ENV_WEB_UPS_VOLT_T_max,lt_min,150
+Mains,MCB IPS (mains) phase R,ENV_MCB_IPS_VOLT_R_max,lt_min,150
+Mains,MCB IPS (mains) phase S,ENV_MCB_IPS_VOLT_S_max,lt_min,150
+Mains,MCB IPS (mains) phase T,ENV_MCB_IPS_VOLT_T_max,lt_min,150
+Mains,MCB UPS output phase R,ENV_MCB_UPS_VOLT_R_max,lt_min,150
+Mains,MCB UPS output phase S,ENV_MCB_UPS_VOLT_S_max,lt_min,150
+Mains,MCB UPS output phase T,ENV_MCB_UPS_VOLT_T_max,lt_min,150

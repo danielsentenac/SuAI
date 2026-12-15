@@ -311,7 +311,7 @@ TASKS = (
     ("CLEAN ROOMS", (("Differential-pressure statuses", ("Clean-room delta P",)),)),
     ("O2 SENSORS", (("Alarm channels", ("O2 Sensor",)),)),
     ("NITROGEN TANKS", ()),
-    ("POWER SUPPLIES (UPS)", (("UPS statuses", ("UPS",)),)),
+    ("POWER SUPPLIES (UPS)", (("Mains and UPS output: interruptions", ("Mains",)), ("UPS statuses", ("UPS",)))),
     ("AIR CONDITIONING (HVAC)", ()),
 )
 
@@ -356,7 +356,7 @@ def report(args):
     tracker = Tracker(pathlib.Path(args.data) / "status.sqlite")
     now = tracker.last_poll or time.time()
     days = args.days or (30 if args.monthly else 7)
-    from . import cleanwatch, hvac, leakwatch, o2watch, pressurewatch, safeactions, tanks, ups
+    from . import cleanwatch, hvac, leakwatch, mains, o2watch, pressurewatch, safeactions, tanks, ups
     sections = {
         "VACUUM": [("Leaks", leakwatch.report_section(args.data, now, days)),
                    ("Pressures around the separation valves", pressurewatch.report_section(args.data, now, days, args.monthly)),
@@ -365,7 +365,8 @@ def report(args):
                         ("Particle counters, by building", cleanwatch.buildings_section(args.data, now, days))],
         "O2 SENSORS": [("Sensors", o2watch.report_section(args.data, now, days))],
         "NITROGEN TANKS": [("Tanks", tanks.report_section(args.data, now, days))],
-        "POWER SUPPLIES (UPS)": [("Measurements", ups.report_section(args.data, args.channels, now, days, args.monthly))],
+        "POWER SUPPLIES (UPS)": [("Mains (IPS) and UPS output voltage", mains.report_section(args.data, now, days, args.monthly)),
+                                 ("Measurements", ups.report_section(args.data, args.channels, now, days, args.monthly))],
         "AIR CONDITIONING (HVAC)": [("Regulation loops", hvac.report_section(args.data, now, days, args.monthly))],
     }
     from . import proclog                                       # what the servers themselves logged: commands, new messages

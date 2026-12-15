@@ -322,3 +322,38 @@ def test_process_logs_templates_commands_and_new_messages(tmp_path):
     text = proclog.section(got)
     assert "VAC_CRYONE_P2ONOFF = 2   (ModbusVac, from JolS135, by the supervisor application (a person))" in text
     assert proclog.findings(db, "O2 SENSORS", now - 7 * 86400, now)["servers"] == []
+
+
+def test_mains_interruption_and_ups_output():
+    import numpy as np
+    from suai import mains, status
+
+    names = mains.channels()
+    n, now = 4320, 1797400000.0
+    t = now - 60 * np.arange(n, 0, -1)
+    mean = np.full((n, len(names)), 300.0)
+    mean[-1500:, :3] = 316.0                                  # CEB mains goes up by 5 %
+    lo, hi = mean.copy(), mean + 2
+    lo[300:302, 0] = 0.0                                      # CEB mains, phase R, absent during two minutes
+    lo[400, 18:21] = 0.0                                      # MCB mains, three phases
+
+    class FakeStore:
+        def read_minutes(self, ch, a, b):
+            return {"t": t, "min": lo, "mean": mean, "max": hi}
+
+        def read_raw(self, ch, a, b):
+            tr = np.arange(a, b)
+            v = np.full((len(tr), 3), 300.0)
+            v[10:55, 0] = 0.0
+            return tr, tr.astype("i8"), v
+    rows = mains.measure(FakeStore(), now, 3)
+    ceb = rows[0]
+    assert len(ceb["IPS"]["cuts"]) == 1 and ceb["IPS"]["cuts"][0]["seconds"] == 45 and ceb["IPS"]["cuts"][0]["phases"] == "R"
+    assert ceb["UPS"]["cuts"] == [] and rows[1]["IPS"]["cuts"] == []
+    text = mains.section(rows, now, 3)
+    assert "IPS absent for 45 s (phase R); UPS output held" in text and "LEVEL CHANGED +5.3 %" in text
+    assert "Central Building (CEB)" in text and "level 212 V" in text
+    rule = [r for r in status.load_rules("config/status_rules.csv") if r["channel"] == "ENV_CEB_IPS_VOLT_R_max"][0]
+    assert status.breaks(rule["rule"], "0.3", rule["limit"]) is True and status.breaks(rule["rule"], "301.5", rule["limit"]) is False
+    assert status.explain("Mains", rule["label"], rule["channel"], "0.3") == \
+        "voltage of CEB IPS (mains) phase R: 0.3 V peak: voltage absent or far below normal (ENV_CEB_IPS_VOLT_R_max = 0.3)"
