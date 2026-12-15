@@ -80,7 +80,8 @@ def task_pages(out, data, now, days=7, back="SuAI: Tasks and History", skip=()):
                 text = fresh.read_text()
                 fresh.unlink()
             else:                                               # keep the page of the last good run
-                print("page %s not rebuilt: %s" % (name, (done.stderr or "").strip().splitlines()[-1:] or "no output"))
+                print("page %s NOT REDRAWN: %s" % (name, (done.stderr or "").strip().splitlines()[-1:] or "no output"))
+                FAILED.add(name)
                 fresh.unlink(missing_ok=True)
                 made[name] = dest.stat().st_mtime if dest.exists() else None
                 continue
@@ -108,6 +109,7 @@ def period(r):
     return "%s to %s" % (stamp(r["t0"], "%d %b"), stamp(r["t1"], "%d %b %Y"))
 
 
+FAILED = set()                                                  # pages that could not be redrawn in this run
 DOCS = ("architecture",)                                        # pages shown under Documentation, not as a task
 
 
@@ -117,7 +119,8 @@ def cards(made, prefix="", only=None):
         when = made.get(name)
         if when is not None and (name in DOCS) == (only == "docs"):
             out += '<a href="%stasks/%s/index.html"><b>%s</b><span>%s</span><span class="when">%s %s</span></a>' % (
-                prefix, name, esc(title), esc(what), "state on" if how[0] == "plan" else "written on", stamp(when, "%d %b %Y %H:%M UTC"))
+                prefix, name, esc(title), esc(what), "state on" if how[0] == "plan" else "written on",
+                stamp(when, "%d %b %Y %H:%M UTC") + (" (could not be redrawn since)" if name in FAILED else ""))
     return out
 
 
@@ -209,6 +212,8 @@ def main():
     landing(out, made, rows, now)
     print("site written to %s: %d task pages, %d reports" % (out, sum(v is not None for v in made.values()), len(rows)))
     publish(out)
+    if FAILED:
+        sys.exit("pages not redrawn: %s" % ", ".join(sorted(FAILED)))
 
 
 if __name__ == "__main__":
