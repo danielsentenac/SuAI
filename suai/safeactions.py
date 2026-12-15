@@ -128,7 +128,11 @@ def problems(d, now):
     if d["missing"]:
         out.append("a channel of the action is missing %s" % _span_text(d["missing"], now))
     if d["golden_bad"]:
-        out.append("one of its gauges not in working state %s" % _span_text(d["golden_bad"], now))
+        why = ""
+        if d["golden"] == 0:                                   # still failing: name the gauge
+            from . import golden
+            why = golden.detail(d["channel"] + "_GOLDENST")
+        out.append("one of its gauges not in working state %s%s" % (_span_text(d["golden_bad"], now), ": " + why if why else ""))
     if d["met"] and not d["triggered"]:
         out.append("trigger condition met for %d min without the action reported as triggered" % d["met"])
     return out

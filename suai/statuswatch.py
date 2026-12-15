@@ -181,6 +181,10 @@ def _value(e):
     """The value of an event, with the meaning of an error code when it is known."""
     from .status import meaning
     text = meaning(e["category"], e["channel"], e["last_value"])
+    if e["category"] == "Golden" and e["end"] is None and e["kind"] == "anomaly":      # still failing: say what fails
+        from . import golden
+        why = golden.detail(e["channel"])
+        text += ": " + why if why else ""
     return "%s (%s)" % (e["last_value"], text) if text else str(e["last_value"])
 
 

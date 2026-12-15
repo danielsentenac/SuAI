@@ -549,7 +549,8 @@ def vacuum(args):
         new = [e for e in evs if e["end"] is None and not e["preexisting"] and e["start"] >= t0 and e["start"] > first + 60]
         old = [e for e in evs if e["end"] is None and e not in new]
         gone = [e for e in evs if e["end"] is not None]
-        show = lambda es: "; ".join(status.explain(e["category"], e["label"], e["channel"], e["last_value"], e["kind"]) for e in es[:8]) + (
+        live = abs(time.time() - now) < 900                    # only a page of the present can say what fails now
+        show = lambda es: "; ".join(status.explain(e["category"], e["label"], e["channel"], e["last_value"], e["kind"], now=live and e["end"] is None) for e in es[:8]) + (
             "; and %d more" % (len(es) - 8) if len(es) > 8 else "")
         if new:
             items.append((2, min(e["start"] for e in new), "%s: %d status%s left normal in the period and still is: %s (first on %s UTC)." % (

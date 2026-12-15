@@ -212,3 +212,16 @@ def test_any_turbo_error_code_is_an_anomaly_and_is_named():
     assert status.meaning("Valve", "VAC_TOWERBS_V41ST", "5") == "open, in fault" and status.meaning("UPS", "INF_X_COM_ST", "1") == ""
     assert status.explain("Golden", "1200N", "VAC_TUBELAL1200N_GOLDENST", "0").startswith("golden state 1200N: FAILURE")
     assert status.explain("TurboBox", "CRYONE P2", "VAC_CRYONE_P2BERR", "41") == "turbo pump controller CRYONE P2: Excess Current (VAC_CRYONE_P2BERR = 41)"
+
+
+def test_golden_state_names_the_condition_that_fails():
+    from suai import golden
+
+    defs = golden.load("config/golden.csv")
+    north = defs["VAC_SAFE_TUBE_NORTH_GOLDENST"]
+    values = {"VAC_TUBELAL600N_Ga4ST": "1", "VAC_TUBELAL1800N_Ga4ST": "0", "VAC_TUBELAL2400N_Ga4ST": "1"}
+    assert golden.failing(north, values, golden.names()) == ["gauge 1800N Ga4: status 0 (must be 1)"]
+    station = defs["VAC_TUBELAL1200N_GOLDENST"]
+    values = {"VAC_TUBELAL1200N_P21_SPEED": "820", "VAC_TUBELAL1200N_P23ST": "1", "VAC_TUBELAL1200N_V22ST": "2"}
+    assert golden.failing(station, values) == ["TUBELAL1200N_P21_SPEED = 820 Hz (must be below 400)", "TUBELAL1200N_AIRP gives no value"]
+    assert golden.failing(defs["VAC_SAFE_CENTRAL_GOLDENST"], {"VAC_TOWERBS_MG2_CH2ST": "1", "VAC_CRYONI_MG1_CH3ST": "0", "VAC_CRYOWI_MG1_CH3ST": "0"}) == []

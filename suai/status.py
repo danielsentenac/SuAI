@@ -81,7 +81,7 @@ VALUES = {
     "Valve": {"0": "moving", "1": "open", "2": "closed", "3": "communication error", "4": "moving, in fault", "5": "open, in fault",
               "6": "closed, in fault", "7": "communication error, in fault"},
     "Rack": {"-1": "communication error", "-2": "communication error"},
-    "Golden": {"0": "FAILURE: its safety gauges are not all in working state", "-1": "a channel is missing"},
+    "Golden": {"0": "FAILURE, not in its reference state", "-1": "a channel is missing"},
     "TurboTemp": {"1": "excess temperature"}, "TurboBoxTemp": {"1": "excess temperature"},
     "TurboPower": {"*": "W, at or above its limit"},
     "Instrument com": {"1": "communication failure"},
@@ -91,16 +91,22 @@ VALUES = {
 }
 
 
-def explain(category, label, channel, value, kind="anomaly"):
+def explain(category, label, channel, value, kind="anomaly", now=False):
     """One status in words: what it is, which one, what is wrong, with the channel and its value as reference.
-    Example: "turbo pump controller CRYONE P2: Excess Current (VAC_CRYONE_P2BERR = 41)"."""
+    Example: "turbo pump controller CRYONE P2: Excess Current (VAC_CRYONE_P2BERR = 41)".
+    now: the status is in this state at present, so what fails inside a golden state can be read and named."""
     name = "%s %s" % (NOUN.get(category, category.lower()), label.strip().replace("COMPRESSAIR:", ""))
     if kind == "nodata":
         return "%s: no data (%s)" % (name, channel)
     text = meaning(category, channel, value)
     if category == "TurboPower":
         text = "%s %s" % (value, text)
-    return "%s: %s (%s = %s)" % (name, text or "not normal", channel, value)
+    out = "%s: %s (%s = %s)" % (name, text or "not normal", channel, value)
+    if now and category == "Golden":
+        from . import golden
+        why = golden.detail(channel)
+        out += ": " + why if why else ""
+    return out
 
 
 def evaluate(rules, values):
