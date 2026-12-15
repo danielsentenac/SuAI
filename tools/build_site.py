@@ -108,11 +108,14 @@ def period(r):
     return "%s to %s" % (stamp(r["t0"], "%d %b"), stamp(r["t1"], "%d %b %Y"))
 
 
-def cards(made, prefix=""):
+DOCS = ("architecture",)                                        # pages shown under Documentation, not as a task
+
+
+def cards(made, prefix="", only=None):
     out = ""
     for name, title, what, how in TASKS:
         when = made.get(name)
-        if when is not None:
+        if when is not None and (name in DOCS) == (only == "docs"):
             out += '<a href="%stasks/%s/index.html"><b>%s</b><span>%s</span><span class="when">%s %s</span></a>' % (
                 prefix, name, esc(title), esc(what), "state on" if how[0] == "plan" else "written on", stamp(when, "%d %b %Y %H:%M UTC"))
     return out
@@ -167,7 +170,9 @@ def history(rows, kind, empty):
 
 
 def landing(out, made, rows, now):
-    body = '<section><h2>Tasks: state now</h2><div class="tasks">%s</div></section>' % cards(made)
+    docs = cards(made, only="docs")
+    body = '<section><h2>Documentation</h2><div class="tasks">%s</div></section>' % docs if docs else ""
+    body += '<section><h2>Tasks: state now</h2><div class="tasks">%s</div></section>' % cards(made)
     body += '<section><h2>History</h2><div class="pair"><div class="card"><h2>Weekly reports</h2>%s</div><div class="card"><h2>Monthly reports</h2>%s</div></div></section>' % (
         history(rows, "weekly", "No weekly report stored yet. One is sent every Monday at 07:00."),
         history(rows, "monthly", "No monthly report stored yet. One is sent on the 1st of each month at 07:00."))
