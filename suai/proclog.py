@@ -62,6 +62,11 @@ def template(text):
     return " ".join(NUMBER.sub("N", NAME.sub("VAC_X", text)).split())[:200], device
 
 
+def _plain(v):
+    """'2.000000' -> '2'."""
+    return v.rstrip("0").rstrip(".") if "." in v else v
+
+
 def parse(line):
     """(unix time, level, text) of a log line, or None for a line of another kind (configuration dump...)."""
     m = LINE.match(line)
@@ -121,11 +126,11 @@ def digest(db, data, log=None):
             if m:
                 sender = m.group(2)
                 if m.group(3):                                   # the command is whole on this line (safety channels)
-                    cmds.append((t, server, sender, m.group(3), "", m.group(4), m.group(1)))
+                    cmds.append((t, server, sender, m.group(3), "", _plain(m.group(4)), m.group(1)))
                 continue
             m = PARAM.search(text)
             if m:
-                cmds.append((t, server, sender, m.group(1), m.group(2), m.group(3).rstrip("0").rstrip(".") if "." in m.group(3) else m.group(3), "SetRegister"))
+                cmds.append((t, server, sender, m.group(1), m.group(2), _plain(m.group(3)), "SetRegister"))
         for (level, tpl), (a, b) in seen.items():
             i = known.get((server, level, tpl))
             if i is None:
