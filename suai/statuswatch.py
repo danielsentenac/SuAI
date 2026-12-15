@@ -341,13 +341,18 @@ def report(args):
     refs = site.cited(text)
     if refs:
         text += _bar("LOGBOOK") + "\n".join(refs[1:]) + "\n"
+    subject = "[SuAI] %s report, %s" % ("Monthly" if args.monthly else "Weekly", time.strftime("%d %b %Y", time.gmtime(now)))
+    refused = None
     if args.mail:
         from . import mailer
-        subject = "[SuAI] %s report, %s" % ("Monthly" if args.monthly else "Weekly", time.strftime("%d %b %Y", time.gmtime(now)))
         refused = mailer.send(mailer.load(args.mail), subject, text)
         print("mail accepted by the server" if not refused else "refused: %r" % (refused,))
     else:
         print(text, end="")
+    if args.mail or args.save:                                  # the database of reports, source of the history pages
+        from . import reportdb
+        reportdb.save(reportdb.open_db(args.data), "monthly" if args.monthly else "weekly", now - days * 86400, now,
+                      subject, text, bool(args.mail) and not refused)
 
 
 def main():
@@ -366,6 +371,7 @@ def main():
     q.add_argument("--days", type=float, default=0)
     q.add_argument("--known-days", type=float, default=21)
     q.add_argument("--mail", help="mail settings file; send the report instead of printing it")
+    q.add_argument("--save", action="store_true", help="store the report in the database of reports without mailing it")
     q.add_argument("--channels", default="config/channels.txt", help="buffer channel list (for the UPS section)")
     q.set_defaults(func=report)
     a = p.parse_args()

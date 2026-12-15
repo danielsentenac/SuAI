@@ -14,3 +14,4 @@ ExecStart=/usr/bin/python3 -m suai.cleanwatch daily --data /var/lib/suai --confi
 ExecStart=/usr/bin/python3 -m suai.o2watch daily --data /var/lib/suai --config @DIR@/config/o2_sensors.csv
 ExecStart=/usr/bin/python3 -m suai.gaugetrend daily --data /var/lib/suai --config @DIR@/config/trend_gauges.csv
 ExecStart=/usr/bin/python3 -m suai.tanks daily --data /var/lib/suai --mail @MAIL_CONF@
+ExecStart=/usr/bin/python3 tools/build_site.py --data /var/lib/suai --out /var/lib/suai/site

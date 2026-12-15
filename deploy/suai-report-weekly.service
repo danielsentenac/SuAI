@@ -9,3 +9,4 @@ User=@USER@
 Group=@USER@
 WorkingDirectory=@DIR@
 ExecStart=/usr/bin/python3 -m suai.statuswatch report --data /var/lib/suai --mail @MAIL_CONF@
+ExecStart=/usr/bin/python3 tools/build_site.py --data /var/lib/suai --out /var/lib/suai/site --no-pages

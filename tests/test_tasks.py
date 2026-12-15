@@ -185,3 +185,16 @@ def test_hvac_section_lists_only_loops_away_from_their_setpoint():
     text = hvac.section(got, now, 1)
     assert "Supply pressure" in text and "no margin left" in text and "10 %RH from its setpoint for 30 % of the time" in text
     assert "Room temperature" not in text and "no data (X)" in text and "1 loops that stayed within tolerance" in text
+
+
+def test_report_database_keeps_one_report_per_kind_and_day(tmp_path):
+    from suai import reportdb
+
+    con = reportdb.open_db(tmp_path)
+    t1 = 1797206400.0                                            # 14 Dec 2026 00:00 UTC
+    assert reportdb.save(con, "weekly", t1 - 7 * 86400, t1, "s", "first", True)
+    assert not reportdb.save(con, "weekly", t1 - 7 * 86400, t1, "s", "not mailed", False)   # a mailed report is kept
+    assert reportdb.save(con, "weekly", t1 - 7 * 86400, t1, "s", "second", True)
+    assert reportdb.save(con, "monthly", t1 - 30 * 86400, t1, "m", "month", False)
+    got = reportdb.rows(con, "weekly")
+    assert len(got) == 1 and got[0]["body"] == "second" and got[0]["day"] == "2026-12-14" and len(reportdb.rows(con)) == 2

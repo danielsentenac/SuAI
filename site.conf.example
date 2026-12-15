@@ -20,3 +20,8 @@ SUAI_DIR=/home/suai/suai
 
 # Mail settings file on the supervisor (sender, recipients, mail server).
 SUAI_MAIL_CONF=/home/suai/.config/suai/mail.conf
+
+# Optional: where the web site (task pages and report history) is published, for tools/publish_site.sh.
+# ssh target and folder of the web server; leave empty when the site is not published.
+SUAI_SITE_SSH=
+SUAI_SITE_DIR=
