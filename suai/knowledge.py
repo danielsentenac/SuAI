@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS notes (
     source TEXT NOT NULL,                       -- thor (language model) | person
     created REAL NOT NULL, decided REAL
 );
+CREATE TABLE IF NOT EXISTS span (id INTEGER PRIMARY KEY CHECK (id=1), first REAL, last REAL);   -- period the habits cover
 CREATE TABLE IF NOT EXISTS syntheses (day TEXT, kind TEXT, model TEXT, text TEXT, PRIMARY KEY (day, kind));
 """
 WEEK = 7 * 86400
@@ -75,10 +76,11 @@ def learn(db, events, first_poll, now):
                 continue
             k = (e["channel"], e["kind"])
             n, s = acc.get(k, (0, 0.0))[:2]
-            acc[k] = (n + 1, s + b - a, e["category"], e["label"].strip())
+            started = max(e["start"], first_poll) >= w          # counted once, in the week where it started
+            acc[k] = (n + (1 if started else 0), s + b - a, e["category"], e["label"].strip())
         db.executemany("INSERT INTO habits VALUES (?,?,?,?,?,?,?)",
                        [(_day(w), ch, cat, label, kind, n, s) for (ch, kind), (n, s, cat, label) in acc.items()])
-    db.execute("DELETE FROM habits WHERE week NOT IN (%s)" % ",".join("?" * len(weeks)), [_day(w) for w in weeks])
+    db.execute("INSERT OR REPLACE INTO span VALUES (1, ?, ?)", (first_poll, now))
     db.commit()
     return len(weeks)
 
@@ -98,13 +100,14 @@ def habits_text(db, limit=60):
     weeks = weeks_followed(db)
     if not weeks:
         return ""
-    out = ["Weeks followed: %d (first week starting %s)." % (len(weeks), weeks[0])]
+    first, last = db.execute("SELECT first, last FROM span").fetchone() or (0, len(weeks) * WEEK)
+    out = ["Statuses followed for %.0f days, over %d calendar weeks (since %s)." % ((last - first) / 86400, len(weeks), _day(first))]
     rows = db.execute("SELECT channel, category, label, kind, COUNT(DISTINCT week), SUM(n), SUM(seconds) FROM habits"
                       " GROUP BY channel, kind ORDER BY COUNT(DISTINCT week) DESC, SUM(seconds) DESC").fetchall()
     for ch, cat, label, kind, nw, n, s in rows[:limit]:
-        share = s / (len(weeks) * WEEK)
-        out.append("%s %s (%s)%s: not normal in %d of %d weeks, %d times, %s" % (
-            cat, label, ch, " [no data]" if kind == "nodata" else "", nw, len(weeks), n,
+        share = s / max(1.0, last - first)
+        out.append("%s %s (%s)%s: not normal in %d of %d weeks, %s, %s" % (
+            cat, label, ch, " [no data]" if kind == "nodata" else "", nw, len(weeks), "once" if n == 1 else "%d times" % n,
             "all the time" if share > 0.97 else "%.0f h in total" % (s / 3600) if s >= 5400 else "%d min in total" % round(s / 60)))
     if len(rows) > limit:
         out.append("... and %d more statuses." % (len(rows) - limit))
@@ -187,7 +190,7 @@ def main():
     p.add_argument("--data", default="/var/lib/suai")
     p.add_argument("--task", default="VACUUM")
     p.add_argument("--item", default="general")
-    a = p.parse_args()
+    a = p.parse_intermixed_args()
     db = open_db(a.data)
     if a.cmd == "list":
         print(chapter(db), end="")

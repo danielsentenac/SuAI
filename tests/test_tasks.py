@@ -253,7 +253,8 @@ def test_knowledge_habits_notes_and_report_marks(tmp_path):
     events = [ev("VAC_TOWERBS_V72ST", t0 + 10, None), ev("VAC_X_ST", t0 + week + 100, t0 + week + 700)]
     assert knowledge.learn(db, events, t0, t0 + 3 * week) == 3
     assert knowledge.habit(db, "VAC_TOWERBS_V72ST") == (3, 3) and knowledge.habit(db, "VAC_X_ST") == (1, 3)
-    assert "VAC_TOWERBS_V72ST): not normal in 3 of 3 weeks, 1 times, all the time" in knowledge.habits_text(db).replace("3 times", "1 times")
+    assert "VAC_TOWERBS_V72ST): not normal in 3 of 3 weeks, once, all the time" in knowledge.habits_text(db)
+    assert "VAC_X_ST): not normal in 1 of 3 weeks, once, 10 min in total" in knowledge.habits_text(db)
     i = knowledge.add(db, "VACUUM", "VAC_TOWERBS_V72ST", "reads moving all the time: known", source="thor", basis="3 of 3 weeks")
     assert knowledge.add(db, "VACUUM", "VAC_TOWERBS_V72ST", "Reads moving  all the time: known", source="thor") is None
     line = "    Valve  V72 TOWERBS  VAC_TOWERBS_V72ST = 0 (moving)   for at least 4 days"
