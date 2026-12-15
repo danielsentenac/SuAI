@@ -57,11 +57,11 @@ def stamp(t, fmt="%d %b %Y %H:%M UTC"):
 
 def shell(title, lead, body, up):
     """A page in the style of the task pages, with a link back to the landing page."""
-    nav = '<nav class="top"><a href="%sindex.html">SuAI: Tasks and reports History</a></nav>' % up if up else ""
+    nav = '<nav class="top"><a href="%sindex.html">SuAI: Tasks and History</a></nav>' % up if up else ""
     return site_plans.page(title, lead, body).replace("</style>", EXTRA_CSS + "</style>", 1).replace("<main>", "<main>\n" + nav, 1)
 
 
-def task_pages(out, data, now, days=7, back="SuAI: Tasks and reports History", skip=()):
+def task_pages(out, data, now, days=7, back="SuAI: Tasks and History", skip=()):
     """Write the task pages under out/tasks for the period ending at now; returns {name: time of the page,
     or None when there is none}. back = text of the link to out/index.html put at the top of each page."""
     made = {}
@@ -178,7 +178,7 @@ def landing(out, made, rows, now):
         history(rows, "monthly", "No monthly report stored yet. One is sent on the 1st of each month at 07:00."))
     lead = ("Read-only supervisor of the Virgo vacuum, clean rooms, safety sensors, power supplies and air conditioning. "
             "It watches and warns; it never sends a command. Page built on %s." % stamp(now))
-    (out / "index.html").write_text(shell("SuAI: Tasks and reports History", lead, body, ""))
+    (out / "index.html").write_text(shell("SuAI: Tasks and History", lead, body, ""))
 
 
 def publish(out):
