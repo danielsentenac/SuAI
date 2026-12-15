@@ -128,7 +128,7 @@ def visual_report(out, data, r):
         lead = ("%s, in figures: each page shows the state at the end of the period, %s, and the anomalies of the period. "
                 "<a href=\"../%s.html\">The same report as text</a>." % (title, stamp(r["t1"]), r["day"]))
         body = '<section><h2>Pages of this report</h2><div class="tasks">%s</div></section>' % cards(made)
-        (folder / "index.html").write_text(shell("SuAI " + title.lower(), lead, body, "../../../"))
+        (folder / "index.html").write_text(shell("SuAI " + title[0].lower() + title[1:], lead, body, "../../../"))
 
 
 def report_pages(out, con, data):
