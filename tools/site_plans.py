@@ -804,7 +804,7 @@ def ups_short(u):
     lead = {"RGA": "RGA", "XGS": "gauge rack", "PC": "counters"}.get(u["name"].split("_")[0])
     if lead:
         return lead
-    return ("UPS" + m.group(1) + (" " + u["serves"].split()[0].replace("cryogenic", "cryo") if u["serves"] and not u["serves"].startswith("SQZ") else "")).strip()
+    return ("UPS" + m.group(1) + (" " + u["serves"].split()[0].replace("cryogenic", "cryo") if u["serves"] and len(u["serves"]) <= 24 and not u["serves"].startswith("SQZ") else "")).strip()
 
 
 def chip(x, y, u, r):
