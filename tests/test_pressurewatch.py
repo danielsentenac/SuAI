@@ -71,9 +71,9 @@ def test_venting_behind_a_closed_valve_with_and_without_leak():
     a[h(t, 60):h(t, 62), 0] = 2e-7
     gau = [e for e in pw.analyse(minutes(t, a), G, V) if e["kind"] == "gauge"]
     assert gau and gau[0]["verdict"] == "POSSIBLE LEAK THROUGH A CLOSED VALVE"
-    assert gau[0]["holding"] == ["BS-SR valve closed with SR not under vacuum"]
+    assert gau[0]["holding"] == ["BS-SR valve closed with SR in air"]
     text = pw.section(eps, 4)
-    assert "BS-SR valve closed, SR not under vacuum (up to 900 mbar), BS under vacuum" in text and "ROSE from" in text
+    assert "BS-SR valve closed, SR in air (up to 900 mbar), BS under vacuum" in text and "ROSE from" in text
 
 
 def test_episodes_are_stored_once(tmp_path):

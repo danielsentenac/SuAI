@@ -27,7 +27,8 @@ import numpy as np
 from .store import Store
 
 UHV = 1e-5            # a gauge is followed when its usual reading is below this (mbar)
-HIGH = 1e-2           # a volume is "not under vacuum" above this, as in the Vacuum Supervisor app
+HIGH = 1e-2           # operation state of a volume, as in the Vacuum Supervisor app: VACUUM below this,
+AIR = 500.0           # IN AIR from this, INTERMEDIATE in between; read on the volume's state gauge
 VAC = 1e-4            # a volume is "under vacuum" when one of its gauges reads below this
 RATIO, RATIO_END, HOLD = 1.5, 1.2, 10         # gauge episode: 1.5 x its level for 10 min; ends below 1.2 x for 30 min
 SEP_RATIO, SEP_HOLD = 1.2, 30                 # separation episode: 1.2 x the level before closure for 30 min
@@ -127,12 +128,18 @@ def from_archive(folders):
     return Minutes(t, names, *[np.hstack(c) for c in cols])
 
 
+def operation(p):
+    """Operation state for a state-gauge reading, with the app's words and limits."""
+    return "under vacuum" if p < HIGH else "at intermediate pressure" if p < AIR else "in air"
+
+
 def volume_states(m, gauges):
-    """Per volume: (high, vac) boolean arrays. high = a chamber gauge reads above HIGH; vac = some gauge reads
-    below VAC and none says high."""
+    """Per volume: (high, vac, p). high = its state gauge reads above HIGH (intermediate or in air); vac = some
+    gauge reads below VAC and the state gauge does not say high; p = the state-gauge reading (nan if invalid)."""
     out = {}
     for vol in dict.fromkeys(g["volume"] for g in gauges):
         high, vac = np.zeros(len(m.t), bool), np.zeros(len(m.t), bool)
+        ps = np.full(len(m.t), np.nan)
         for g in gauges:
             if g["volume"] != vol:
                 continue
@@ -140,8 +147,9 @@ def volume_states(m, gauges):
             with np.errstate(invalid="ignore"):
                 if g.get("state") == "1":
                     high |= ok & (p > HIGH)
+                    ps = np.fmax(ps, np.where(ok, p, np.nan))
                 vac |= ok & (p < VAC)
-        out[vol] = (high, vac & ~high)
+        out[vol] = (high, vac & ~high, ps)
     return out
 
 
@@ -235,7 +243,7 @@ def context(ep, m, gauges, valves, states, logbook=()):
                 moved.append("%s %s %s" % (v["name"], what, when(tc)))
         other = v["b"] if v["a"] == vol else v["a"] if v["b"] == vol else None
         if other in states and m.closed(v)[i] and states[other][0][max(i - 30, 0):i + 30].any():
-            holding.append("%s closed with %s not under vacuum" % (v["name"], other))
+            holding.append("%s closed with %s %s" % (v["name"], other, operation(float(np.nanmax(states[other][2][max(i - 30, 0):i + 30])))))
     own = bool(states[vol][0][max(i - 60, 0):i + 60].any()) if vol in states else False
     pat = re.compile(KEYWORDS, re.I)                  # vacuum-related entries only, not every shift report
     logs = ["#%d %s (%s)" % (x["id"], x["title"][:70], when(x["t"])) for x in logbook
@@ -278,8 +286,8 @@ def describe(e):
     dur = (e["end"] - e["start"]) / 3600
     span = "%s, %s" % (when(e["start"]), "still going" if e.get("open") else "%.1f h" % dur)
     if e["kind"] == "separation":
-        out = ["%s closed, %s not under vacuum (up to %.3g mbar), %s under vacuum   [%s]"
-               % (e["valve"], e["hot"], e["hot_pressure"], e["cold"], span)]
+        out = ["%s closed, %s %s (up to %.3g mbar), %s under vacuum   [%s]"
+               % (e["valve"], e["hot"], operation(e["hot_pressure"]), e["hot_pressure"], e["cold"], span)]
         for r in e["rises"]:
             out.append("      %s %-6s before %.2e   max %.2e (x%.2f)   last %.2e%s" % (
                 e["cold"], r["label"], r["before"], r["max"], r["max"] / r["before"], r["last"],
@@ -390,7 +398,7 @@ def section(eps, days, full=False):
     gau = [e for e in eps if e["kind"] == "gauge"]
     loud = [e for e in gau if important(e)]
     out = ["PRESSURE WATCH  (UHV gauges against separation valves and logbook, last %d days)" % days,
-           "Closed valve with one side not under vacuum: %d" % len(sep)]
+           "Closed valve with one side in air or at intermediate pressure: %d" % len(sep)]
     out += [describe(e) for e in sep]
     loud = group(loud)
     out.append("Pressure rises unexplained or behind a closed valve: %d" % len(loud))

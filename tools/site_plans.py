@@ -343,7 +343,7 @@ def vacuum(args):
         if not s or not s["seen"]:
             return "no data", "var(--note)"
         if s["high"] is not None:
-            return "not under vacuum, %.2g mbar" % s["high"], "var(--warn)"
+            return "%s, %.2g mbar" % (pressurewatch.operation(s["high"]).replace("at intermediate pressure", "intermediate"), s["high"]), "var(--warn)"
         if s["best"]:
             return "%.1e mbar (%s)" % (s["best"][0], s["best"][1]["label"].split()[-1]), "currentColor"
         if s["hot_off"]:
@@ -487,7 +487,7 @@ def vacuum(args):
             st = vol.get(p)
             if st:
                 ptext, pcol = pressure_text(p)
-                out += "<g>%s<title>%s</title></g>" % (txt(x, y + 24, ptext.split(" mbar")[0] if "mbar (" in ptext else ptext.replace("not under vacuum, ", "> "), 10.5, "middle", False, pcol), esc(ptext))
+                out += "<g>%s<title>%s</title></g>" % (txt(x, y + 24, ptext.split(" mbar")[0] if "mbar (" in ptext else ptext.replace("intermediate, ", "").replace("in air, ", "air "), 10.5, "middle", False, pcol), esc(ptext))
             out += badges(p, x, y + 44, cols=2)
         return out
     tun = tunnel(70, "N", (300, 600, 900, 1200, 1800, 2400, 3000), "North End", "CRYONE") + tunnel(250, "W", (0, 300, 600, 1200, 1500, 1800, 2400, 3000), "West End", "CRYOWE")
@@ -519,7 +519,7 @@ def vacuum(args):
             items.append((1 if pressurewatch.important(e) else 3, e["start"], " ".join(x.strip() for x in first_line[:2]), PRES))
     for v, s in vol.items():
         if s["high"] is not None and v not in ("TUBEN", "TUBEW"):
-            items.append((2, 0, "%s is not under vacuum (%.2g mbar)." % (place_name(v), s["high"]), PRES))
+            items.append((2, 0, "%s is %s (%.2g mbar)." % (place_name(v), pressurewatch.operation(s["high"]), s["high"]), PRES))
         elif s["seen"] and not s["valid"] and not s["wrong"]:
             items.append((2, 0, "%s: none of its %d gauges gives a valid reading." % (place_name(v), s["n"]), PRES))
         if re.match(r"T\d", v) or not v.startswith("TUBE"):
