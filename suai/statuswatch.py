@@ -45,6 +45,8 @@ class Tracker:
     def __init__(self, path):
         self.db = sqlite3.connect(str(path))
         self.db.executescript(SCHEMA)
+        if "detail" not in [c[1] for c in self.db.execute("PRAGMA table_info(events)")]:
+            self.db.execute("ALTER TABLE events ADD COLUMN detail TEXT")      # what failed, noted when the event started
         self.open = {}  # (channel, rule label) -> (event id, kind, last value)
         for i, ch, label, kind, last in self.db.execute(
                 "SELECT id, channel, label, kind, last_value FROM events WHERE end IS NULL"):
@@ -87,8 +89,24 @@ class Tracker:
         self.db.commit()
         return changes
 
+    def note_golden(self, defs, labels, values, changes=None):
+        """Write next to a golden-state failure which of its conditions do not hold, from the same reading.
+        changes: the events that have just started; None = every open failure that has no note yet."""
+        from . import golden
+        if changes is None:
+            todo = [(i, ch) for i, ch in self.db.execute(
+                "SELECT id, channel FROM events WHERE end IS NULL AND kind='anomaly' AND category='Golden' AND detail IS NULL")]
+        else:
+            todo = [(self.open[(r["channel"], r["label"])][0], r["channel"]) for what, r, kind, _v in changes
+                    if what == "started" and kind == "anomaly" and r["category"] == "Golden"]
+        for i, ch in todo:
+            if ch in defs:
+                why = "; ".join(golden.failing(defs[ch], values, labels))
+                self.db.execute("UPDATE events SET detail=? WHERE id=?", (why or "every condition held again at the same reading", i))
+        self.db.commit()
+
     def events(self):
-        cols = ("id", "channel", "category", "label", "kind", "start", "end", "preexisting", "first_value", "last_value")
+        cols = ("id", "channel", "category", "label", "kind", "start", "end", "preexisting", "first_value", "last_value", "detail")
         return [dict(zip(cols, row)) for row in self.db.execute("SELECT %s FROM events ORDER BY start, id" % ", ".join(cols))]
 
 
@@ -127,13 +145,16 @@ def trigger_mail(a, t, readings):
 def run(args):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     rules = load_rules(args.rules)
-    names = sorted({r["channel"] for r in rules})
+    from . import golden
+    gdefs, glabels = golden.load(), golden.names()             # members are read with the statuses, in the same reading
+    names = sorted({r["channel"] for r in rules} | {c for conds in gdefs.values() for c, _ in conds})
     root = pathlib.Path(args.data)
     root.mkdir(parents=True, exist_ok=True)
     tracker = Tracker(root / "status.sqlite")
     log.info("watching %d rules on %d channels every %.0f s, %d events open", len(rules), len(names), args.period, len(tracker.open))
     from . import safeactions
     actions = safeactions.load(args.actions) if pathlib.Path(args.actions).exists() else []
+    first = True
     skip = 2  # like the app: do not trust the very first cycles after start
     while True:
         t0 = time.time()
@@ -143,7 +164,12 @@ def run(args):
                 skip -= 1
             else:
                 values = dict(zip(names, vals))
-                for what, r, kind, v in tracker.update(t0, rules, values):
+                changes = tracker.update(t0, rules, values)
+                tracker.note_golden(gdefs, glabels, values, changes)
+                if first:
+                    tracker.note_golden(gdefs, glabels, values)
+                    first = False
+                for what, r, kind, v in changes:
                     log.info("%s %s: %s %s (%s) = %s", what, kind, r["category"], r["label"], r["channel"], v)
                 for a in newly_triggered(tracker.db, actions, values):
                     log.warning("safety action triggered: %s", a["channel"])
@@ -183,7 +209,7 @@ def _value(e):
     text = meaning(e["category"], e["channel"], e["last_value"])
     if e["category"] == "Golden" and e["end"] is None and e["kind"] == "anomaly":      # still failing: say what fails
         from . import golden
-        why = golden.detail(e["channel"])
+        why = golden.detail(e["channel"]) or e.get("detail") or ""
         text += ": " + why if why else ""
     return "%s (%s)" % (e["last_value"], text) if text else str(e["last_value"])
 
@@ -238,6 +264,9 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
         total = sum(x["end"] - x["start"] for x in evs)
         out.append("  %s   %d time%s, %s in total, last on %s%s" % (
             _name(evs[0]), len(evs), "" if len(evs) == 1 else "s", _dur(total), _when(evs[-1]["start"]), tag(evs[0])))
+        if evs[0]["category"] == "Golden" and evs[0]["kind"] == "anomaly":
+            for x in evs[-5:]:
+                out.append("      %s: %s" % (_when(x["start"]), x.get("detail") or "what failed was not recorded (before 15 Dec 2026)"))
     out.append("")
     out.append("OLDER ANOMALIES THAT CLEARED (%d)" % len(cleared))
     for e in cleared:

@@ -225,3 +225,19 @@ def test_golden_state_names_the_condition_that_fails():
     values = {"VAC_TUBELAL1200N_P21_SPEED": "820", "VAC_TUBELAL1200N_P23ST": "1", "VAC_TUBELAL1200N_V22ST": "2"}
     assert golden.failing(station, values) == ["TUBELAL1200N_P21_SPEED = 820 Hz (must be below 400)", "TUBELAL1200N_AIRP gives no value"]
     assert golden.failing(defs["VAC_SAFE_CENTRAL_GOLDENST"], {"VAC_TOWERBS_MG2_CH2ST": "1", "VAC_CRYONI_MG1_CH3ST": "0", "VAC_CRYOWI_MG1_CH3ST": "0"}) == []
+
+
+def test_golden_failure_keeps_what_failed_when_it_started(tmp_path):
+    from suai import golden, statuswatch
+
+    defs, labels = golden.load("config/golden.csv"), golden.names()
+    rules = [{"category": "Golden", "label": "SAFE TUBE WEST", "channel": "VAC_SAFE_TUBE_WEST_GOLDENST", "rule": "in:0|-1", "limit": ""}]
+    tr = statuswatch.Tracker(tmp_path / "s.sqlite")
+    ok = {"VAC_SAFE_TUBE_WEST_GOLDENST": "1", "VAC_TUBELAL600W_Ga4ST": "1", "VAC_TUBELAL1800W_Ga4ST": "1", "VAC_TUBELAL2400W_Ga4ST": "1"}
+    tr.note_golden(defs, labels, ok, tr.update(100, rules, ok))
+    bad = dict(ok, VAC_SAFE_TUBE_WEST_GOLDENST="0", VAC_TUBELAL1800W_Ga4ST="0")
+    tr.note_golden(defs, labels, bad, tr.update(110, rules, bad))
+    tr.note_golden(defs, labels, ok, tr.update(120, rules, ok))
+    e = tr.events()[0]
+    assert e["end"] == 120 and e["detail"] == "gauge 1800W Ga4: status 0 (must be 1)"
+    assert "gauge 1800W Ga4: status 0" in statuswatch.build_report(tr.events(), 200, days=1)

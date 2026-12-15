@@ -288,6 +288,8 @@ def vacuum(args):
     # status events
     con = sqlite3.connect("file:%s?mode=ro" % (pathlib.Path(args.data) / "status.sqlite"), uri=True)
     cols = ("channel", "category", "label", "kind", "start", "end", "preexisting", "last_value")
+    if "detail" in [c[1] for c in con.execute("PRAGMA table_info(events)")]:
+        cols += ("detail",)
     events = [dict(zip(cols, r)) for r in con.execute("SELECT %s FROM events WHERE end IS NULL OR end>=?" % ", ".join(cols), (t0,))]
     first = con.execute("SELECT value FROM meta WHERE key='first_poll'").fetchone()
     first = float(first[0]) if first else t0
@@ -568,6 +570,9 @@ def vacuum(args):
                 what = status.explain(last["category"], last["label"], ch, last["last_value"], last["kind"])
                 parts.append("%s, %s, %s in total, last on %s UTC" % (what, "once" if len(es) == 1 else "%d times" % len(es),
                                                                       statuswatch._dur(total), stamp(last["end"])))
+                if last["category"] == "Golden" and last["kind"] == "anomaly":
+                    seen = sorted({e.get("detail") for e in es if e.get("detail")})
+                    parts[-1] += ": " + (" / ".join(seen) if seen else "which condition failed was not recorded at that time")
             items.append((3, 2, "%s: not normal for a moment in the period and normal again now: %s." % (place_name(p), "; ".join(parts[:8])), topic))
     if elsewhere:
         items.append((3, 9, "%d more statuses are not normal outside these places (squeezing line, other systems); they are in the weekly report." % elsewhere, "Elsewhere"))
