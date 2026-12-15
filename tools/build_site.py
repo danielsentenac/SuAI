@@ -10,6 +10,7 @@ The folder written is plain files with relative links, so it can be served from 
     reports/weekly/<day>.html      one page per weekly report, <day> = last day of its period
     reports/monthly/<day>.html     one page per monthly report
     reports/<kind>/<day>.txt       the same report as plain text, as it was mailed
+    reports/<kind>/<day>/          the report in figures: the task pages as they were at the end of its period
 Pages that are not drawn from the data here (reports/<name>/index.html made by hand) are copied when present.
 """
 import argparse
@@ -44,6 +45,7 @@ nav.top { font-size:13.5px; color:var(--muted); } nav.top a { margin-right:14px;
 .tasks span { color:var(--muted); font-size:13.5px; display:block; } .tasks .when { font:12px var(--mono); margin-top:8px; }
 table.list td { white-space:normal; } table.list td.d { white-space:nowrap; font-variant-numeric:tabular-nums; }
 pre.report { margin:0; font:12.5px/1.45 var(--mono); white-space:pre; overflow-x:auto; }
+.flag:first-child { margin-left:0; }
 .flag { font:600 11px var(--body); text-transform:uppercase; letter-spacing:.04em; border:1.5px solid; border-radius:3px; padding:1px 5px; color:var(--crit); margin-left:6px; white-space:nowrap; }
 .flag.note { color:var(--note); }
 """
@@ -59,14 +61,17 @@ def shell(title, lead, body, up):
     return site_plans.page(title, lead, body).replace("</style>", EXTRA_CSS + "</style>", 1).replace("<main>", "<main>\n" + nav, 1)
 
 
-def task_pages(out, data, now):
-    """Write the task pages; returns {name: time of the page, or None when there is none}."""
+def task_pages(out, data, now, days=7, back="SuAI: tasks and reports", skip=()):
+    """Write the task pages under out/tasks for the period ending at now; returns {name: time of the page,
+    or None when there is none}. back = text of the link to out/index.html put at the top of each page."""
     made = {}
     for name, title, what, how in TASKS:
+        if name in skip:
+            continue
         dest = out / "tasks" / name / "index.html"
         dest.parent.mkdir(parents=True, exist_ok=True)
         if how[0] == "plan":
-            cmd = [sys.executable, str(ROOT / "tools" / "site_plans.py"), how[1], "--data", str(data), "--now", repr(now), "--out", str(dest) + ".new"]
+            cmd = [sys.executable, str(ROOT / "tools" / "site_plans.py"), how[1], "--data", str(data), "--now", repr(now), "--days", repr(days), "--out", str(dest) + ".new"]
             if how[2] and (ROOT / how[2]).is_dir():
                 cmd += ["--archive", str(ROOT / how[2])]
             done = subprocess.run(cmd, capture_output=True, text=True)
@@ -86,7 +91,7 @@ def task_pages(out, data, now):
                 made[name] = dest.stat().st_mtime if dest.exists() else None
                 continue
             text, when = src.read_text(), src.stat().st_mtime
-        nav = '<nav class="top" style="font-size:13.5px"><a href="../../index.html">SuAI: tasks and reports</a></nav>'
+        nav = '<nav class="top" style="font-size:13.5px"><a href="../../index.html">%s</a></nav>' % esc(back)
         dest.write_text(text.replace("<main>", "<main>\n" + nav, 1))
         made[name] = when
     return made
@@ -103,17 +108,41 @@ def period(r):
     return "%s to %s" % (stamp(r["t0"], "%d %b"), stamp(r["t1"], "%d %b %Y"))
 
 
-def report_pages(out, con):
+def cards(made, prefix=""):
+    out = ""
+    for name, title, what, how in TASKS:
+        when = made.get(name)
+        if when is not None:
+            out += '<a href="%stasks/%s/index.html"><b>%s</b><span>%s</span><span class="when">%s %s</span></a>' % (
+                prefix, name, esc(title), esc(what), "state on" if how[0] == "plan" else "written on", stamp(when, "%d %b %Y %H:%M UTC"))
+    return out
+
+
+def visual_report(out, data, r):
+    """The report in figures: the task pages as they were at the end of its period, kept as drawn then."""
+    folder = out / "reports" / r["kind"] / r["day"]
+    days = (r["t1"] - r["t0"]) / 86400
+    title = "%s report, %s" % (r["kind"].capitalize(), period(r))
+    if not (folder / "index.html").exists():                    # drawn once: the history does not change afterwards
+        made = task_pages(folder, data, r["t1"], days, back=title, skip=("architecture",))
+        lead = ("%s, in figures: each page shows the state at the end of the period, %s, and the anomalies of the period. "
+                "<a href=\"../%s.html\">The same report as text</a>." % (title, stamp(r["t1"]), r["day"]))
+        body = '<section><h2>Pages of this report</h2><div class="tasks">%s</div></section>' % cards(made)
+        (folder / "index.html").write_text(shell("SuAI " + title.lower(), lead, body, "../../../"))
+
+
+def report_pages(out, con, data):
     all_rows = reportdb.rows(con)
     for r in all_rows:
         folder = out / "reports" / r["kind"]
         folder.mkdir(parents=True, exist_ok=True)
+        visual_report(out, data, r)
         (folder / (r["day"] + ".txt")).write_text("\ufeff" + r["body"])     # the mark lets a browser read it as UTF-8
         chapters = re.findall(r"^TASK (\d+): (.*)$", r["body"], flags=re.M)
         toc = " ".join('<a href="#task-%s">%s. %s</a>' % (n, n, esc(re.sub(r"\((\w+)\)", lambda m: "(%s)" % m.group(1).upper(), t.capitalize()))) for n, t in chapters)
-        lead = "%s report, %s. %s <a href=\"%s.txt\">Plain text</a>." % (
+        lead = "%s report, %s. %s <a href=\"%s/index.html\">The same report in figures</a>. <a href=\"%s.txt\">Plain text file</a>." % (
             r["kind"].capitalize(), period(r),
-            "Sent by mail on %s." % stamp(r["created"]) if r["mailed"] else "Stored on %s, not mailed." % stamp(r["created"]), r["day"])
+            "Sent by mail on %s." % stamp(r["created"]) if r["mailed"] else "Stored on %s, not mailed." % stamp(r["created"]), r["day"], r["day"])
         body = ('<nav class="top">%s</nav>' % toc if toc else "") + '<figure><pre class="report">%s</pre></figure>' % linkify(r["body"])
         (folder / (r["day"] + ".html")).write_text(shell("SuAI %s report, %s" % (r["kind"], period(r)), lead, body, "../../"))
     return all_rows
@@ -123,7 +152,7 @@ def history(rows, kind, empty):
     mine = [r for r in rows if r["kind"] == kind]
     if not mine:
         return '<p class="small">%s</p>' % empty
-    out = '<table class="list"><thead><tr><th>Period</th><th>Report</th><th></th></tr></thead><tbody>'
+    out = '<table class="list"><thead><tr><th>Period</th><th>In figures</th><th>As text</th><th></th></tr></thead><tbody>'
     for r in mine:
         flags = ""
         if "MAJOR SITE EVENT" in r["body"]:
@@ -132,20 +161,13 @@ def history(rows, kind, empty):
             flags += '<span class="flag">warning</span>'
         if not r["mailed"]:
             flags += '<span class="flag note">not mailed</span>'
-        out += '<tr><td class="d">%s</td><td><a href="reports/%s/%s.html">%s report of %s</a>%s</td><td class="d"><a href="reports/%s/%s.txt">text</a></td></tr>' % (
-            period(r), kind, r["day"], kind.capitalize(), stamp(r["t1"], "%d %b %Y"), flags, kind, r["day"])
+        out += '<tr><td class="d">%s</td><td class="d"><a href="reports/%s/%s/index.html">pages with sketches</a></td><td class="d"><a href="reports/%s/%s.html">text</a></td><td>%s</td></tr>' % (
+            period(r), kind, r["day"], kind, r["day"], flags)
     return out + "</tbody></table>"
 
 
 def landing(out, made, rows, now):
-    cards = ""
-    for name, title, what, how in TASKS:
-        when = made.get(name)
-        if when is None:
-            continue
-        cards += '<a href="tasks/%s/index.html"><b>%s</b><span>%s</span><span class="when">%s %s</span></a>' % (
-            name, esc(title), esc(what), "state on" if how[0] == "plan" else "written on", stamp(when, "%d %b %Y %H:%M UTC"))
-    body = '<section><h2>Tasks</h2><div class="tasks">%s</div></section>' % cards
+    body = '<section><h2>Tasks: state now</h2><div class="tasks">%s</div></section>' % cards(made)
     body += '<section><h2>History</h2><div class="pair"><div class="card"><h2>Weekly reports</h2>%s</div><div class="card"><h2>Monthly reports</h2>%s</div></div></section>' % (
         history(rows, "weekly", "No weekly report stored yet. One is sent every Monday at 07:00."),
         history(rows, "monthly", "No monthly report stored yet. One is sent on the 1st of each month at 07:00."))
@@ -178,7 +200,7 @@ def main():
                 for name, *_ in TASKS}
     else:
         made = task_pages(out, a.data, now)
-    rows = report_pages(out, reportdb.open_db(a.data))
+    rows = report_pages(out, reportdb.open_db(a.data), a.data)
     landing(out, made, rows, now)
     print("site written to %s: %d task pages, %d reports" % (out, sum(v is not None for v in made.values()), len(rows)))
     publish(out)
