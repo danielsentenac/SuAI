@@ -97,3 +97,21 @@ def test_watch_setting_selects_the_gauge_that_controls_the_level():
     a[:, 5] = 4                                          # SR gauge off for the whole period
     eps = pw.analyse(minutes(t, a), backup, V)
     assert len(eps) == 1 and eps[0]["key"] == "BS_UHV"
+
+
+def test_stand_in_gauge_gives_the_state_when_the_first_one_is_in_error():
+    t, a = data()
+    names = NAMES + ["SR_UP", "SR_UPST"]
+    a = np.hstack([a, np.zeros((len(t), 2))])
+    a[:, 9] = 6e-4                                       # upper gauge of SR: under vacuum
+    a[:, 6], a[:, 7] = 1500, 3                           # the state gauge of SR is in sensor error
+    g = G + [dict(channel="SR_UP", status="SR_UPST", volume="SR", label="Gc1", state="SR_WIDE")]
+    m = pw.Minutes(t, names, a, a.copy(), a.copy())
+    high, vac, p = pw.volume_states(m, g)["SR"]
+    assert not high.any() and pw.operation(p[-1]) == "under vacuum"
+    a[h(t, 40):, 9] = 900                                # the upper gauge now reads air
+    high, vac, p = pw.volume_states(pw.Minutes(t, names, a, a.copy(), a.copy()), g)["SR"]
+    assert high[-1] and pw.operation(p[-1]) == "in air"
+    a[:, 6], a[:, 7] = 5e-4, 0                           # first gauge back: it decides again
+    high, vac, p = pw.volume_states(pw.Minutes(t, names, a, a.copy(), a.copy()), g)["SR"]
+    assert not high.any()

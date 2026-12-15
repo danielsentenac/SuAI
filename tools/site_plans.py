@@ -314,8 +314,10 @@ def vacuum(args):
             sets.setdefault(place(g["channel"]), []).append(g)          # the tube gauges, station by station
     for v, mine in sets.items():
         valid = [(d.last(g["channel"]), g) for g in mine if d.last(g["status"]) == float(g.get("ok") or 0) and (d.last(g["channel"]) or 0) > 0]
-        high = [d.last(g["channel"]) for g in mine if g.get("state") == "1" and d.last(g["status"]) in (0.0, 1.0, 2.0)
-                and (d.last(g["channel"]) or 0) > pressurewatch.HIGH]      # below or above range still tells the state
+        tells = lambda g: d.last(g["status"]) in (0.0, 1.0, 2.0) and d.last(g["channel"]) is not None   # below or above range still tells the state
+        first = [g for g in mine if g.get("state") == "1" and tells(g)]
+        stand = [g for g in mine if g.get("state") not in ("0", "1", "", None) and tells(g)]       # used while the first gauge cannot tell
+        high = [d.last(g["channel"]) for g in (first or stand) if d.last(g["channel"]) > pressurewatch.HIGH]
         seen = [g for g in mine if d.last(g["channel"]) is not None]
         # reference: the hot cathode when it measures, else the lowest cold cathode; never a Pirani or a differential gauge
         hot = [(p, g) for p, g in valid if gauge_kind(g) == "hot cathode" and p < pressurewatch.HIGH]

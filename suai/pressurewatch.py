@@ -167,8 +167,12 @@ def volume_states(m, gauges):
                 continue
             ok, p = m.valid(g), m.col(g["channel"])
             with np.errstate(invalid="ignore"):
-                if g.get("state") == "1":
+                role = (g.get("state") or "0").strip()
+                if role != "0":
                     sok = state_valid(m, g)
+                    first = next((x for x in gauges if x["channel"] == role), None)
+                    if first is not None:                      # stand-in: only while the first gauge cannot tell
+                        sok = sok & ~state_valid(m, first)
                     high |= sok & (p > HIGH)
                     ps = np.fmax(ps, np.where(sok, p, np.nan))
                 vac |= ok & (p < VAC)
@@ -244,9 +248,8 @@ def separation_episodes(m, gauges, valves, states):
                     rises.append({"gauge": g["channel"], "label": g["label"], "before": base,
                                   "max": float(p[during].max()), "last": float(np.median(p[during][-30:])),
                                   "rose": bool(up), "rose_at": float(m.t[up[0][0]]) if up else None})
-                hi = max((float(np.nanmax(np.where(m.valid(g)[a:b + 1], m.col(g["channel"])[a:b + 1], np.nan)))
-                          for g in gauges if g["volume"] == hot and g.get("state") == "1"
-                          and m.valid(g)[a:b + 1].any()), default=float("nan"))
+                seg = states[hot][2][a:b + 1]
+                hi = float(np.nanmax(seg)) if np.isfinite(seg).any() else float("nan")
                 out.append({"kind": "separation", "key": "%s|%s>%s" % (v["valve"], hot, cold), "start": float(t0),
                             "end": float(t1), "open": bool(b >= len(m.t) - 2), "valve": v["name"], "hot": hot,
                             "cold": cold, "hot_pressure": hi, "rises": rises,
