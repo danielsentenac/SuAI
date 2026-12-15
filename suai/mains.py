@@ -6,7 +6,10 @@ the peak of the voltage over each second, for the three phases (R, S, T), in vol
 to be read as relative). A phase present reads about 300; an interruption reads 0.
 
 What the section says: the level of each network, how far it moved in the period, every interruption with its
-duration, and whether the UPS output held during it. The status watch also follows these channels every 10 s
+duration, and whether the UPS output held during it. The Central Building is fed through the Technical Building
+(change-over switch, generators), while the end buildings see the external grid: an interruption at the Central
+Building alone is therefore a fault of the site's own distribution, one seen everywhere is the external grid
+(logbook entry 70153). The status watch also follows these channels every 10 s
 (rules of category Mains), so an interruption is an event with a start and a duration.
 """
 import pathlib
@@ -116,6 +119,17 @@ def section(rows, now, days, full=False):
                     lost = [u for u in ups["cuts"] if u["start"] < c["start"] + c["seconds"] + 3600 and u["start"] + u["seconds"] > c["start"]]
                     held = ("; UPS OUTPUT LOST at %s for %s" % (_when(lost[0]["start"]), _dur(lost[0]["seconds"])) if lost
                             else "; UPS output held")
+                where = ""
+                if k == "IPS":                                  # the same moment at the other buildings tells where the fault is
+                    same = [o["building"] for o in seen if o is not r and o["IPS"] and any(
+                        u["start"] < c["start"] + c["seconds"] + 60 and u["start"] + u["seconds"] > c["start"] - 60 for u in o["IPS"]["cuts"])]
+                    others = [o["building"] for o in seen if o is not r and o["IPS"]]
+                    if others:
+                        where = ("; also at %s: external grid" % ", ".join(same) if len(same) == len(others) else
+                                 "; also at %s" % ", ".join(same) if same else
+                                 "; NOT seen at %s: fault inside the site%s" % (
+                                     ", ".join(others), ", on the supply coming from the Technical Building" if r["building"] == "CEB" else ""))
+                held += where
                 lines.append("      %s  %s absent for %s (phase%s %s)%s" % (
                     _when(c["start"]), k, _dur(c["seconds"]), "" if len(c["phases"]) == 1 else "s", ", ".join(c["phases"]), held))
             if len(x["cuts"]) > 12 and not full:

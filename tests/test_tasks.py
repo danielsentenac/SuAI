@@ -351,7 +351,8 @@ def test_mains_interruption_and_ups_output():
     assert len(ceb["IPS"]["cuts"]) == 1 and ceb["IPS"]["cuts"][0]["seconds"] == 45 and ceb["IPS"]["cuts"][0]["phases"] == "R"
     assert ceb["UPS"]["cuts"] == [] and rows[1]["IPS"]["cuts"] == []
     text = mains.section(rows, now, 3)
-    assert "IPS absent for 45 s (phase R); UPS output held" in text and "LEVEL CHANGED +5.3 %" in text
+    assert "IPS absent for 45 s (phase R); UPS output held; NOT seen at NEB, WEB, MCB: fault inside the site, on the supply coming from the Technical Building" in text
+    assert "LEVEL CHANGED +5.3 %" in text
     assert "Central Building (CEB)" in text and "level 212 V" in text
     rule = [r for r in status.load_rules("config/status_rules.csv") if r["channel"] == "ENV_CEB_IPS_VOLT_R_max"][0]
     assert status.breaks(rule["rule"], "0.3", rule["limit"]) is True and status.breaks(rule["rule"], "301.5", rule["limit"]) is False
