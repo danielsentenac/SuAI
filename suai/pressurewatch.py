@@ -128,6 +128,20 @@ def from_archive(folders):
     return Minutes(t, names, *[np.hstack(c) for c in cols])
 
 
+def watched(m, g, gauges):
+    """Minutes when the level of gauge g is watched: its valid readings, restricted by its "watch" setting
+    (no = never; a channel = only while that other gauge gives no valid reading)."""
+    w = (g.get("watch") or "").strip()
+    ok = m.valid(g)
+    if w == "no":
+        return np.zeros(len(m.t), bool)
+    if w:
+        first = next((x for x in gauges if x["channel"] == w), None)
+        if first is not None:
+            ok = ok & ~m.valid(first)
+    return ok
+
+
 def operation(p):
     """Operation state for a state-gauge reading, with the app's words and limits."""
     return "under vacuum" if p < HIGH else "at intermediate pressure" if p < AIR else "in air"
@@ -164,10 +178,11 @@ def _runs(flag, t, gap=GAP, hold=1):
     return [(a, b) for a, b in zip(starts, ends) if t[b] - t[a] >= (hold - 1) * 60]
 
 
-def gauge_episodes(m, gauge):
+def gauge_episodes(m, gauge, ok=None):
     """Episodes where a UHV gauge sits above RATIO x its level. The level is the median of the valid readings
     of the previous day and is frozen while an episode lasts."""
-    p, ok, t = m.col(gauge["channel"]), m.valid(gauge), m.t
+    p, t = m.col(gauge["channel"]), m.t
+    ok = m.valid(gauge) if ok is None else ok
     out, i, n = [], 0, len(t)
     last_base_t, base = -1e18, None
     while i < n:
@@ -208,7 +223,7 @@ def separation_episodes(m, gauges, valves, states):
                 for g in gauges:
                     if g["volume"] != cold:
                         continue
-                    p, ok = m.col(g["channel"]), m.valid(g)
+                    p, ok = m.col(g["channel"]), watched(m, g, gauges)
                     ref = ok & (m.t >= t0 - 6 * 3600) & (m.t < t0 - 600)
                     if ref.sum() < 60 or np.median(p[ref]) >= UHV:
                         continue
@@ -271,7 +286,7 @@ def analyse(m, gauges, valves, logbook=(), since=None):
     states = volume_states(m, gauges)
     eps = []
     for g in gauges:
-        eps += gauge_episodes(m, g)
+        eps += gauge_episodes(m, g, watched(m, g, gauges))
     eps += separation_episodes(m, gauges, valves, states)
     if since is not None:
         eps = [e for e in eps if e["start"] >= since]

@@ -85,3 +85,15 @@ def test_episodes_are_stored_once(tmp_path):
     con.executescript(pw.SCHEMA)
     assert len(pw.save(con, eps)) == 1 and pw.save(con, eps) == []
     assert pw.stored(con, 0)[0]["verdict"].startswith("UNEXPLAINED")
+
+
+def test_watch_setting_selects_the_gauge_that_controls_the_level():
+    t, a = data()
+    a[h(t, 50):h(t, 53), 0] = 9e-8                       # the same rise on a gauge that is not watched
+    never = [dict(G[0], watch="no")] + G[1:]
+    assert pw.analyse(minutes(t, a), never, V) == []
+    backup = [dict(G[0], watch="SR_UHV")] + G[1:]        # watched only while the SR gauge is off
+    assert pw.analyse(minutes(t, a), backup, V) == []
+    a[:, 5] = 4                                          # SR gauge off for the whole period
+    eps = pw.analyse(minutes(t, a), backup, V)
+    assert len(eps) == 1 and eps[0]["key"] == "BS_UHV"
