@@ -1,0 +1,142 @@
+"""Air conditioning (HVAC) of the Virgo buildings: regulation loops of the Eurotherm and BACnet servers.
+
+A loop is a measured value held at a setpoint by a regulator (config/hvac.csv: place, label, value, setpoint,
+output, alarm, unit, tol). The report says, for the period: loops that stayed away from their setpoint for a
+notable share of the time, regulators with their output at its limit (no margin left), controller alarms,
+and loops that give no data. Loops within tolerance are counted, not listed.
+"""
+import pathlib
+import time
+
+import numpy as np
+
+from .buffer import Store
+
+PLACE = {"NEB": "North End building", "WEB": "West End building", "CEB": "Central Building", "MCB": "Mode Cleaner building",
+         "INJ": "Injection laboratory", "DET": "Detection laboratory", "FCEB": "Filter cavity end building",
+         "FCIB": "Filter cavity input building", "OPT": "Optics laboratory", "COB": "Control Building"}
+UNIT = {"degC": "°C", "rH%": "%RH", "Pa": "Pa", "m/s": "m/s", "": ""}
+LIMIT, SHARE = 99.0, 0.05       # output (%) counted as at its limit; share of the period outside tolerance worth a line
+AT_LIMIT = 0.5                  # share of the period at the limit from which a regulator is reported
+
+
+def load(path="config/hvac.csv"):
+    rows = [l.rstrip("\n").split(";") for l in open(path) if l.strip() and not l.startswith("#")]
+    return [dict(zip(rows[0], r)) for r in rows[1:]]
+
+
+def channels(loops):
+    return list(dict.fromkeys(c for u in loops for c in (u["value"], u["setpoint"], u["output"], u["alarm"]) if c))
+
+
+def fmt(v, unit):
+    return ("%.2f" if unit == "m/s" else "%.1f" if unit in ("degC", "rH%") or abs(v) < 100 else "%.0f") % v
+
+
+def _last(y):
+    ok = np.isfinite(y)
+    return float(y[ok][-1]) if ok.any() else None
+
+
+def measure(store, loops, now, days):
+    """Per loop: readings now, statistics of the period, share of the time outside tolerance and at the limit."""
+    names = channels(loops)
+    r = store.read_minutes(names, now - days * 86400, now)
+    t = np.asarray(r["t"], float)
+    k = {c: i for i, c in enumerate(names)}
+    col = lambda c, key="mean": r[key][:, k[c]] if len(t) else np.array([])
+    out = []
+    for u in loops:
+        y = col(u["value"])
+        seen = np.isfinite(y)
+        d = dict(u, minutes=int(seen.sum()), since=float(t[seen][0]) if seen.any() else None, now=_last(y) if len(y) else None,
+                 sp=None, output=None, mean=None, lo=None, hi=None, out=None, worst=None, limit=None, alarm=0, last_out=None)
+        d["out_channel"], d["tolerance"] = u["output"], float(u["tol"]) if u["tol"] else None
+        if not d["minutes"]:
+            out.append(d)
+            continue
+        d.update(mean=float(np.nanmean(y)), lo=float(np.nanmin(col(u["value"], "min"))), hi=float(np.nanmax(col(u["value"], "max"))))
+        if u["setpoint"]:
+            sp = col(u["setpoint"])
+            d["sp"] = _last(sp)
+            if d["tolerance"] is not None:
+                e = np.abs(y - sp)
+                good = np.isfinite(e)
+                if good.any():
+                    far = good & (e > d["tolerance"])
+                    d["out"], d["worst"] = float(far.sum() / good.sum()), float(np.nanmax(e))
+                    d["last_out"] = float(t[far][-1]) if far.any() else None
+        if u["output"]:
+            oc = col(u["output"])
+            good = np.isfinite(oc)
+            d["output"] = _last(oc)
+            d["limit"] = float((oc[good] >= LIMIT).mean()) if good.any() else None
+        if u["alarm"]:
+            d["alarm"] = int((col(u["alarm"], "max") > 0).sum())
+        out.append(d)
+    return out
+
+
+def problems(d):
+    """What is worth a line for one loop."""
+    if not d["minutes"]:
+        return ["no data"]
+    unit, out = UNIT[d["unit"]], []
+    if d["alarm"]:
+        out.append("controller alarm on for %d min" % d["alarm"])
+    if d["out"] is not None and d["out"] >= SHARE:
+        out.append("further than %s %s from its setpoint for %.0f %% of the time (up to %s %s away; between %s and %s %s)" % (
+            d["tol"], unit, 100 * d["out"], fmt(d["worst"], d["unit"]), unit, fmt(d["lo"], d["unit"]), fmt(d["hi"], d["unit"]), unit))
+    if d["limit"] is not None and d["limit"] >= AT_LIMIT and d["setpoint"]:
+        out.append("regulator output at 100 %% for %.0f %% of the time: no margin left" % (100 * d["limit"]))
+    if d["label"] == "Mode" and d["lo"] != d["hi"]:
+        out.append("the selected mode changed (between %d and %d)" % (d["lo"], d["hi"]))
+    return out
+
+
+def section(rows, now, days, full=False):
+    out = ["HVAC  (%d regulation loops in %d buildings and laboratories, last %d days)" % (
+        len(rows), len({d["place"] for d in rows}), days)]
+    quiet = silent = 0
+    for place in dict.fromkeys(d["place"] for d in rows):
+        lines = []
+        for d in (x for x in rows if x["place"] == place):
+            bad = problems(d)
+            if bad == ["no data"]:
+                silent += 1
+                lines.append("    %-28s no data (%s)" % (d["label"], d["value"]))
+                continue
+            if not bad and not full:
+                quiet += 1
+                continue
+            unit = UNIT[d["unit"]]
+            now_text = fmt(d["now"], d["unit"]) + (" / " + fmt(d["sp"], d["unit"]) if d["sp"] is not None else "") + " " + unit
+            if d["output"] is not None:
+                now_text += ", output %.0f %%" % d["output"]
+            lines.append("    %-28s %s" % (d["label"], now_text.strip()))
+            lines += ["        -> %s" % b for b in bad]
+            if d["since"] and d["since"] > now - days * 86400 + 3600:
+                lines.append("        followed since %s only" % time.strftime("%d %b %H:%M", time.gmtime(d["since"])))
+        if lines:
+            out.append("  %s" % PLACE.get(place, place))
+            out += lines
+    if not full:
+        out.append("  %d loops that stayed within tolerance are not listed%s." % (quiet, "; %d give no data" % silent if silent else ""))
+    out.append("  Values are given as measured / setpoint. Tolerances are those of config/hvac.csv.")
+    return "\n".join(out) + "\n"
+
+
+def report_section(data, now, days, full=False, config="config/hvac.csv"):
+    if not pathlib.Path(config).exists():
+        return ""
+    return section(measure(Store(data), load(config), now, days), now, int(days), full)
+
+
+if __name__ == "__main__":
+    import argparse
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--data", default="/var/lib/suai")
+    p.add_argument("--days", type=float, default=7)
+    p.add_argument("--full", action="store_true")
+    a = p.parse_args()
+    print(report_section(a.data, time.time(), a.days, a.full), end="")

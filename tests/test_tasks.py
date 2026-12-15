@@ -160,3 +160,28 @@ def test_message_only_when_a_safety_action_becomes_triggered(tmp_path):
     assert sw.newly_triggered(db2, actions, {ch: "2"}) == []
     subject, text = sw.trigger_mail(actions[0], 1.8e9, {"VAC_TOWERBS_MG2_CH2": "3.0E-5", "VAC_SAFE_CENTRAL_GOLDENST": "1"})
     assert "Safe Central" in subject and "3.0E-5" in text and "has closed the seven valves" in text
+
+
+def test_hvac_section_lists_only_loops_away_from_their_setpoint():
+    import numpy as np
+    from suai import hvac
+
+    loops = [dict(place="INJ", label="Supply pressure", value="P", setpoint="PS", output="PO", alarm="", unit="Pa", tol="25"),
+             dict(place="INJ", label="Room temperature", value="T", setpoint="TS", output="TO", alarm="TA", unit="degC", tol="0.5"),
+             dict(place="DET", label="Humidity", value="H", setpoint="HS", output="", alarm="", unit="rH%", tol="10"),
+             dict(place="DET", label="Lab temperature", value="X", setpoint="", output="", alarm="", unit="degC", tol="")]
+    n, now = 1000, 1.8e9
+    t = now - 60.0 * np.arange(n)[::-1]
+
+    class Fake:
+        def read_minutes(self, names, t0, t1):
+            base = {"P": 82.0, "PS": 250.0, "PO": 100.0, "T": 21.0, "TS": 21.0, "TO": 40.0, "TA": 0.0, "H": 50.0, "HS": 50.0, "X": np.nan}
+            a = np.array([[base[c] for c in names]] * n)
+            a[:300, names.index("H")] = 35.0                       # 30 % of the time 15 %RH under the setpoint
+            return {"t": t, "min": a, "mean": a, "max": a}
+
+    got = hvac.measure(Fake(), loops, now, 1)
+    assert got[0]["out"] == 1.0 and got[0]["limit"] == 1.0 and abs(got[2]["out"] - 0.3) < 1e-9 and hvac.problems(got[1]) == []
+    text = hvac.section(got, now, 1)
+    assert "Supply pressure" in text and "no margin left" in text and "10 %RH from its setpoint for 30 % of the time" in text
+    assert "Room temperature" not in text and "no data (X)" in text and "1 loops that stayed within tolerance" in text

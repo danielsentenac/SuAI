@@ -272,6 +272,7 @@ TASKS = (
     ("O2 SENSORS", (("Alarm channels", ("O2 Sensor",)),)),
     ("NITROGEN TANKS", ()),
     ("POWER SUPPLIES (UPS)", (("UPS statuses", ("UPS",)),)),
+    ("AIR CONDITIONING (HVAC)", ()),
 )
 
 
@@ -315,7 +316,7 @@ def report(args):
     tracker = Tracker(pathlib.Path(args.data) / "status.sqlite")
     now = tracker.last_poll or time.time()
     days = args.days or (30 if args.monthly else 7)
-    from . import cleanwatch, leakwatch, o2watch, pressurewatch, safeactions, tanks, ups
+    from . import cleanwatch, hvac, leakwatch, o2watch, pressurewatch, safeactions, tanks, ups
     sections = {
         "VACUUM": [("Leaks", leakwatch.report_section(args.data, now, days)),
                    ("Pressures around the separation valves", pressurewatch.report_section(args.data, now, days, args.monthly)),
@@ -325,6 +326,7 @@ def report(args):
         "O2 SENSORS": [("Sensors", o2watch.report_section(args.data, now, days))],
         "NITROGEN TANKS": [("Tanks", tanks.report_section(args.data, now, days))],
         "POWER SUPPLIES (UPS)": [("Measurements", ups.report_section(args.data, args.channels, now, days, args.monthly))],
+        "AIR CONDITIONING (HVAC)": [("Regulation loops", hvac.report_section(args.data, now, days, args.monthly))],
     }
     out = not_virgo()
     text = task_report([e for e in tracker.events() if not out(e["channel"])], sections, now, days=days, known_days=args.known_days, full=args.monthly,

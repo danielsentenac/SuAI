@@ -22,6 +22,7 @@ import numpy as np
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from suai import gaugetrend, leakwatch, o2watch, pressurewatch, site, siteevents, tanks  # noqa: E402
+from suai import hvac as hvac_task  # noqa: E402
 from suai.store import Store  # noqa: E402
 
 esc = html.escape
@@ -926,13 +927,10 @@ def power(args):
 
 
 # ------------------------------------------------------------------------------------------------ air conditioning (HVAC)
-HVAC_PLACE = {"NEB": "North End building", "WEB": "West End building", "CEB": "Central Building", "MCB": "Mode Cleaner building",
-              "INJ": "Injection laboratory", "DET": "Detection laboratory", "FCEB": "Filter cavity end building", "FCIB": "Filter cavity input building",
-              "OPT": "Optics laboratory", "COB": "Control Building"}
+HVAC_PLACE = hvac_task.PLACE                      # shared with the report section (suai/hvac.py)
 HVAC_SERVER = {"INJ": "BACnet", "DET": "BACnet", "FCEB": "Eurotherm 2", "FCIB": "Eurotherm 2"}
 T_TOPIC, P_TOPIC, H_TOPIC, L_TOPIC, N_TOPIC = "Temperatures", "Pressures and air flow", "Humidity", "Alarms and regulation at its limit", "No data"
-LIMIT, SHARE = 99.0, 0.05       # output (%) counted as at its limit; share of the period outside tolerance worth a line
-UNIT = {"degC": "°C", "rH%": "%RH", "Pa": "Pa", "m/s": "m/s", "": ""}
+LIMIT, SHARE, UNIT = hvac_task.LIMIT, hvac_task.SHARE, hvac_task.UNIT
 
 
 class ArchiveData(Data):
