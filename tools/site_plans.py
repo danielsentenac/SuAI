@@ -23,6 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from suai import gaugetrend, leakwatch, o2watch, pressurewatch, site, siteevents, tanks  # noqa: E402
 from suai import hvac as hvac_task  # noqa: E402
+from suai import status  # noqa: E402
 from suai.store import Store  # noqa: E402
 
 esc = html.escape
@@ -548,8 +549,8 @@ def vacuum(args):
         new = [e for e in evs if e["end"] is None and not e["preexisting"] and e["start"] >= t0 and e["start"] > first + 60]
         old = [e for e in evs if e["end"] is None and e not in new]
         gone = [e for e in evs if e["end"] is not None]
-        show = lambda es: ", ".join("%s%s" % (e["label"].strip(), " (no data)" if e["kind"] == "nodata" else " = %s" % e["last_value"]) for e in es[:10]) + (
-            " and %d more" % (len(es) - 10) if len(es) > 10 else "")
+        show = lambda es: "; ".join(status.explain(e["category"], e["label"], e["channel"], e["last_value"], e["kind"]) for e in es[:8]) + (
+            "; and %d more" % (len(es) - 8) if len(es) > 8 else "")
         if new:
             items.append((2, min(e["start"] for e in new), "%s: %d status%s left normal in the period and still is: %s (first on %s UTC)." % (
                 place_name(p), len(new), "" if len(new) == 1 else "es", show(new), stamp(min(e["start"] for e in new))), topic))
@@ -557,7 +558,7 @@ def vacuum(args):
             items.append((3, 1, "%s: %d status%s not normal since before the period: %s." % (place_name(p), len(old), "" if len(old) == 1 else "es", show(old)), topic))
         if gone:
             items.append((3, 2, "%s: %d status%s left normal and came back in the period: %s." % (
-                place_name(p), len(gone), "" if len(gone) == 1 else "es", ", ".join(sorted({e["label"].strip() for e in gone})[:10])), topic))
+                place_name(p), len(gone), "" if len(gone) == 1 else "es", "; ".join(sorted({status.explain(e["category"], e["label"], e["channel"], e["last_value"], e["kind"]) for e in gone})[:8])), topic))
     if elsewhere:
         items.append((3, 9, "%d more statuses are not normal outside these places (squeezing line, other systems); they are in the weekly report." % elsewhere, "Elsewhere"))
 

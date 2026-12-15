@@ -12,7 +12,7 @@ import sys
 # The app notifies only when the value breaks the condition AND is a known code of the type's table
 # (DataTypes.java), so each rule is the explicit list of codes that raise a notification.
 RULES = {
-    "LABEL_TURBO_BOX_STATUS_STRING": "in:1|2|6|7|8|10|14|15",  # excess speed, over voltage, ... TC controller error
+    "LABEL_TURBO_BOX_STATUS_STRING": "ne0",  # any error code of the controller, not only the few the app notifies
     "LABEL_TURBO_BOX_2_STATUS_STRING": "ne0",      # bit field, 0 = no error (listed by the app but never evaluated there)
     "LABEL_TURBO_TEMP_STATUS_STRING": "in:1",      # 1 = excess temperature
     "LABEL_TURBO_TEMP_BOX_STATUS_STRING": "in:1",

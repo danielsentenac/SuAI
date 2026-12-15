@@ -198,3 +198,17 @@ def test_report_database_keeps_one_report_per_kind_and_day(tmp_path):
     assert reportdb.save(con, "monthly", t1 - 30 * 86400, t1, "m", "month", False)
     got = reportdb.rows(con, "weekly")
     assert len(got) == 1 and got[0]["body"] == "second" and got[0]["day"] == "2026-12-14" and len(reportdb.rows(con)) == 2
+
+
+def test_any_turbo_error_code_is_an_anomaly_and_is_named():
+    from suai import status
+
+    rules = [r for r in status.load_rules("config/status_rules.csv") if r["channel"] == "VAC_CRYONE_P2BERR"]
+    assert rules and status.breaks(rules[0]["rule"], "41") is True and status.breaks(rules[0]["rule"], "0") is False
+    assert status.breaks(rules[0]["rule"], "255") is None
+    assert status.meaning("TurboBox", "VAC_CRYONE_P2BERR", "41") == "Excess Current"
+    assert status.meaning("TurboBox", "VAC_CRYOLINK_DET_P21BERR", "64") == "Short Circuit"
+    assert status.meaning("Ionic", "VAC_TUBELAL600N_P23ERRORST", "4") == "Over Temp."
+    assert status.meaning("Valve", "VAC_TOWERBS_V41ST", "5") == "open, in fault" and status.meaning("UPS", "INF_X_COM_ST", "1") == ""
+    assert status.explain("Golden", "1200N", "VAC_TUBELAL1200N_GOLDENST", "0").startswith("golden state 1200N: FAILURE")
+    assert status.explain("TurboBox", "CRYONE P2", "VAC_CRYONE_P2BERR", "41") == "turbo pump controller CRYONE P2: Excess Current (VAC_CRYONE_P2BERR = 41)"

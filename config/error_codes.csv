@@ -1,0 +1,91 @@
+# Meaning of the error codes of the pumps, from the tables of the Vacuum Supervisor app (DataTypes.java).
+# table: TurboBox = Pfeiffer turbo controllers (channels ...BERR); TurboBoxVarian = the two cryolink turbo pumps;
+# Ionic = ion pump controllers (channels ...ERRORST).
+table;code;text
+TurboBox;1;Excess Speed
+TurboBox;2;Over Voltage
+TurboBox;6;Start Up Time Error
+TurboBox;7;Mains failure
+TurboBox;8;Connection Pump Error
+TurboBox;10;Device Fault
+TurboBox;14;Heating Default
+TurboBox;15;TC Controller Error
+TurboBox;16;Brake Current Default
+TurboBox;17;Output3 Error
+TurboBox;21;Unknown Pump
+TurboBox;22;Cable Error
+TurboBox;25;Temperature Monitoring Error
+TurboBox;26;Temperature Sensor Error
+TurboBox;33;+15Volt Error
+TurboBox;34;70V Error
+TurboBox;37;Motor Control Error
+TurboBox;40;RAM Error
+TurboBox;41;Excess Current
+TurboBox;43;Config Fault
+TurboBox;44;Excess TempBox
+TurboBox;45;Excess Temp
+TurboBox;46;Init. Fault
+TurboBox;50;Excess Temp. Bearing
+TurboBox;51;Vent Valve Default
+TurboBox;52;Watchdog TMS320
+TurboBox;62;Bearing X Default
+TurboBox;63;Bearing Y Default
+TurboBox;64;Radial Bearing Default
+TurboBox;65;Radial Bearing Default
+TurboBox;66;Axial Bearing Default
+TurboBox;67;Axial Bearing Default
+TurboBox;68;Axial Bearing Default
+TurboBox;69;Axial Bearing Default
+TurboBox;70;Axial Bearing Default
+TurboBox;72;Axial Bearing Default
+TurboBox;73;Overload Axial
+TurboBox;74;Overload Radial
+TurboBox;75;Radial Bearing Default
+TurboBox;78;Axial Bearing Default
+TurboBox;79;Radial Bearing Default
+TurboBox;80;Radial Bearing Default
+TurboBox;82;Cable Error
+TurboBox;86;Sensor Error
+TurboBox;87;Sensor Error
+TurboBox;88;Sensor Error
+TurboBox;89;Rotor Error
+TurboBox;91;Device Fault
+TurboBox;92;Unknown Panel
+TurboBox;93;Temp Fault
+TurboBox;94;TempBox Fault
+TurboBox;98;Comm Error
+TurboBox;100;Gauge Error
+TurboBox;101;Valve Error
+TurboBox;102;Valve Default
+TurboBox;103;Valve Error
+TurboBox;104;Composite Error
+TurboBox;105;TCS Error
+TurboBox;107;Power Fault
+TurboBox;108;Speed Fault
+TurboBox;109;Firmware Error
+TurboBox;114;TempStage Fault
+TurboBox;117;Excess Temp Bottom
+TurboBox;118;Excess Temp Stage
+TurboBox;119;Excess Temp Bearing
+TurboBox;698;TC not Responding
+TurboBox;777;Speed not Confirmed
+TurboBox;800;Excess Current Sensors
+TurboBox;802;Position Sensors Fault
+TurboBox;810;Data missing Pump
+TurboBox;815;Excess Current Bearing
+TurboBox;890;Bearing stress > 100%
+TurboBox;891;Rotor Unbalance > 100%
+TurboBox;913;Self Test Error
+TurboBoxVarian;1;No connection
+TurboBoxVarian;2;Pump Overtemperature
+TurboBoxVarian;4;Box Overtemperature
+TurboBoxVarian;8;Power Failure
+TurboBoxVarian;16;Aux Failure
+TurboBoxVarian;32;Over Voltage
+TurboBoxVarian;64;Short Circuit
+TurboBoxVarian;128;Too High Load
+TurboBoxVarian;129;Too Many Errors!!
+Ionic;4;Over Temp.
+Ionic;32;Cable Interlock
+Ionic;64;Short Circuit
+Ionic;128;Protect

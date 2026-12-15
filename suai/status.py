@@ -46,6 +46,63 @@ def breaks(rule, value, limit=""):
     raise ValueError("unknown rule " + rule)
 
 
+_CODES = None
+
+
+def meaning(category, channel, value, path="config/error_codes.csv"):
+    """Text of an error code ("Excess Current"), '' when the channel has no table or the code is not in it."""
+    global _CODES
+    if _CODES is None:
+        _CODES = {}
+        try:
+            for line in open(path):
+                parts = line.rstrip("\n").split(";")
+                if len(parts) == 3 and not line.startswith("#") and parts[0] != "table":
+                    _CODES[(parts[0], parts[1])] = parts[2]
+        except OSError:
+            pass
+    x = _num("" if value is None else str(value).strip())
+    if x is None or x != int(x):
+        return ""
+    code = str(int(x))
+    if category in VALUES:
+        return VALUES[category].get(code, VALUES[category].get("*", ""))
+    table = ("TurboBoxVarian" if channel.startswith("VAC_CRYOLINK_") else "TurboBox") if channel.endswith("BERR") else \
+        "Ionic" if category == "Ionic" and channel.endswith("ERRORST") else ""
+    return _CODES.get((table, code), "")
+
+
+# What a status is, in words, and what its values mean (texts of the Vacuum Supervisor app). "*" = any other value.
+NOUN = {"Valve": "valve", "TurboBox": "turbo pump controller", "TurboBoxTemp": "turbo controller box temperature",
+        "TurboTemp": "turbo pump temperature", "TurboPower": "turbo pump power", "Ionic": "ion pump", "Golden": "golden state",
+        "Heating (SICEM)": "bake-out heating", "Compressor": "compressor", "Compress Air": "compressed air", "RGA": "RGA",
+        "Instrument com": "communication with", "Rack": "rack", "Safety action": "safety action"}
+VALUES = {
+    "Valve": {"0": "moving", "1": "open", "2": "closed", "3": "communication error", "4": "moving, in fault", "5": "open, in fault",
+              "6": "closed, in fault", "7": "communication error, in fault"},
+    "Rack": {"-1": "communication error", "-2": "communication error"},
+    "Golden": {"0": "FAILURE: its safety gauges are not all in working state", "-1": "a channel is missing"},
+    "TurboTemp": {"1": "excess temperature"}, "TurboBoxTemp": {"1": "excess temperature"},
+    "TurboPower": {"*": "W, at or above its limit"},
+    "Instrument com": {"1": "communication failure"},
+    "Compress Air": {"*": "pressure not normal"},
+    "Heating (SICEM)": {"1": "alarm"},
+    "Safety action": {"1": "OFF (not armed)", "2": "TRIGGERED", "-1": "a channel is missing"},
+}
+
+
+def explain(category, label, channel, value, kind="anomaly"):
+    """One status in words: what it is, which one, what is wrong, with the channel and its value as reference.
+    Example: "turbo pump controller CRYONE P2: Excess Current (VAC_CRYONE_P2BERR = 41)"."""
+    name = "%s %s" % (NOUN.get(category, category.lower()), label.strip().replace("COMPRESSAIR:", ""))
+    if kind == "nodata":
+        return "%s: no data (%s)" % (name, channel)
+    text = meaning(category, channel, value)
+    if category == "TurboPower":
+        text = "%s %s" % (value, text)
+    return "%s: %s (%s = %s)" % (name, text or "not normal", channel, value)
+
+
 def evaluate(rules, values):
     """values: dict channel -> raw value. Returns (anomalies, nodata) as lists of (rule row, value)."""
     bad, nodata = [], []

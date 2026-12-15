@@ -177,6 +177,13 @@ def _when(t):
     return time.strftime("%a %d %b %H:%M", time.gmtime(t))
 
 
+def _value(e):
+    """The value of an event, with the meaning of an error code when it is known."""
+    from .status import meaning
+    text = meaning(e["category"], e["channel"], e["last_value"])
+    return "%s (%s)" % (e["last_value"], text) if text else str(e["last_value"])
+
+
 def _name(e):
     return "%-15s %-28s %s" % (e["category"], e["label"].strip(), e["channel"])
 
@@ -220,7 +227,7 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
     out.append("")
     out.append("NEW AND STILL PRESENT (%d)" % len(new))
     for e in new:
-        out.append("  %s = %s   since %s (%s)%s" % (_name(e), e["last_value"], _when(e["start"]), _dur(now - e["start"]), tag(e)))
+        out.append("  %s = %s   since %s (%s)%s" % (_name(e), _value(e), _when(e["start"]), _dur(now - e["start"]), tag(e)))
     out.append("")
     out.append("CAME AND WENT (%d channels)" % len(flap))
     for (_ch, _label, _kind), evs in sorted(flap.items(), key=lambda kv: -len(kv[1])):
@@ -236,18 +243,18 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
     out.append("STILL PRESENT, NOT YET KNOWN (%d)" % len(ongoing))
     for e in ongoing:
         since = "at least " if e["preexisting"] else ""
-        out.append("  %s = %s   for %s%s%s" % (_name(e), e["last_value"], since, _dur(now - e["start"]), tag(e)))
+        out.append("  %s = %s   for %s%s%s" % (_name(e), _value(e), since, _dur(now - e["start"]), tag(e)))
     out.append("")
     out.append("NOW CONSIDERED KNOWN (unchanged for %d days; dropped from next week's list) (%d)" % (known_days, len(became_known)))
     for e in became_known:
-        out.append("  %s = %s%s" % (_name(e), e["last_value"], tag(e)))
+        out.append("  %s = %s%s" % (_name(e), _value(e), tag(e)))
     out.append("")
     if full:
         allknown = became_known + known
         out.append("ALL KNOWN ITEMS (%d)" % len(allknown))
         for e in sorted(allknown, key=lambda x: x["start"]):
             since = "at least " if e["preexisting"] else ""
-            out.append("  %s = %s   for %s%s%s" % (_name(e), e["last_value"], since, _dur(now - e["start"]), tag(e)))
+            out.append("  %s = %s   for %s%s%s" % (_name(e), _value(e), since, _dur(now - e["start"]), tag(e)))
     else:
         out.append("Known items not listed: %d (they are in the monthly report)." % len(known))
     if part:
