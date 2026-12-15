@@ -8,7 +8,7 @@ Type=oneshot
 User=@USER@
 Group=@USER@
 WorkingDirectory=@DIR@
-Environment=SUAI_LLM_MODEL=gemma3:27b
+Environment=SUAI_LLM_MODEL=gemma4:31b-it-q8_0
 TimeoutStartSec=3600
 ExecStart=/usr/bin/python3 -m suai.statuswatch report --monthly --data /var/lib/suai --mail @MAIL_CONF@
 ExecStart=/usr/bin/python3 tools/build_site.py --data /var/lib/suai --out /var/lib/suai/site --no-pages
