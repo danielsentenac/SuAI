@@ -368,6 +368,11 @@ def report(args):
         "POWER SUPPLIES (UPS)": [("Measurements", ups.report_section(args.data, args.channels, now, days, args.monthly))],
         "AIR CONDITIONING (HVAC)": [("Regulation loops", hvac.report_section(args.data, now, days, args.monthly))],
     }
+    from . import proclog                                       # what the servers themselves logged: commands, new messages
+    for task in [t for t, _ in TASKS]:
+        found = proclog.report_section(args.data, task, now, days, args.monthly)
+        if found:
+            sections.setdefault(task, []).append(("Server processes (their own logs)", found))
     out = not_virgo()
     shown = [e for e in tracker.events() if not out(e["channel"])]
     build = lambda: task_report(shown, sections, now, days=days, known_days=args.known_days, full=args.monthly, first_poll=tracker.first_poll)

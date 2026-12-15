@@ -31,3 +31,8 @@ SUAI_SITE_DIR=
 # On the web server, restrict that key to writing the site folder (rrsync -wo <folder>).
 SUAI_SITE_PUSH=
 SUAI_SITE_KEY=
+
+# Logs of the server processes, copied read-only to the supervisor computer (rsync source and the key used for it).
+# Leave empty if the logs are not followed.
+SUAI_LOGS_PULL=
+SUAI_LOGS_KEY=

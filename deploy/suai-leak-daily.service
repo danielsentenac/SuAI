@@ -12,6 +12,7 @@ Environment=SUAI_LLM_MODEL=gemma4:31b-it-q8_0
 TimeoutStartSec=3h
 ExecStart=/usr/bin/python3 -m suai.siteevents daily --data /var/lib/suai
 ExecStart=-/usr/bin/python3 -m suai.logread daily --data /var/lib/suai
+ExecStart=-/usr/bin/python3 -m suai.proclog daily --data /var/lib/suai
 ExecStart=/usr/bin/python3 -m suai.leakwatch daily --data /var/lib/suai --interventions @DIR@/config/interventions.csv --mail @MAIL_CONF@
 ExecStart=/usr/bin/python3 -m suai.cleanwatch daily --data /var/lib/suai --config @DIR@/config/cleanrooms.csv --mail @MAIL_CONF@
 ExecStart=/usr/bin/python3 -m suai.o2watch daily --data /var/lib/suai --config @DIR@/config/o2_sensors.csv

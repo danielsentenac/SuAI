@@ -289,3 +289,36 @@ def test_logbook_section_of_a_task_and_summer_time(monkeypatch):
     text = logread.section("VACUUM", "DET tower in air", found, read, "m")
     assert "#68001  [intervention]  Vacuum: DET tower venting" in text and "#68001 explains: DET tower in air" in text and "99999" not in text
     assert "#68002" in logread.section("POWER SUPPLIES (UPS)", "", found, read, "") and logread.section("O2 SENSORS", "", found, {}, "") == ""
+
+
+def test_process_logs_templates_commands_and_new_messages(tmp_path):
+    from suai import proclog
+
+    assert proclog.template("ModbusComm::SetRegister VAC_CRYONE: Single Register address 12457 changed to 2") == (
+        "ModbusComm::SetRegister VAC_X: Single Register address N changed to N", "VAC_CRYONE")
+    assert proclog.parse("# a line of configuration") is None
+    d = tmp_path / "proclogs" / "ModbusVac"
+    d.mkdir(parents=True)
+    old = ["Open at 2026-12-01-10h00m00-UTC - Host srv.example"] + [
+        "2026-12-0%d-10h00m0%d-UTC>WARNING-ModbusComm::GetValue: Read fail" % (k, j) for k in (1, 2, 3) for j in range(3)]
+    (d / "ModbusVac_2026-12-01-10h00m00-UTC.log").write_text("\n".join(old) + "\n")
+    new = ["Open at 2026-12-15-10h48m12-UTC - Host srv.example",
+           "2026-12-15-11h30m00-UTC>INFO...-ModbusSetRegisterMsgHandler> SetRegister  command sent from JolS135",
+           "2026-12-15-11h30m02-UTC>INFO...-ModbusStateActive::> SetRegister (Sending VAC_CRYONE Channel : _P2ONOFF Value 2.000000 )",
+           "2026-12-15-11h30m02-UTC>INFO...-ModbusComm::SetRegisterParameters> VAC_CRYONE: _P2ONOFF 2.000000 ",
+           "2026-12-15-11h31m00-UTC>INFO...-ModbusSetValveGaugeSafeChannelMsgHandler> SetValveGaugeSafeChannel  command sent from JolS135: VAC_SAFE_CENTRAL,1",
+           "2026-12-15-11h32m00-UTC>WARNING-A message nobody wrote before for VAC_CRYONE 12"] + [
+        "2026-12-15-12h%02dm%02d-UTC>WARNING-ModbusComm::GetValue: Read fail" % (j // 60, j % 60) for j in range(80)] + ["2026-12-15-13h00m00-UTC>WARNING-half a li"]
+    f = d / "ModbusVac_2026-12-15-10h48m12-UTC.log"
+    f.write_text("\n".join(new))
+    db = proclog.open_db(tmp_path)
+    assert proclog.digest(db, tmp_path) == 9 + 85 and proclog.digest(db, tmp_path) == 0          # the unfinished line waits
+    import calendar
+    now = calendar.timegm((2026, 12, 15, 14, 0, 0))
+    got = proclog.findings(db, "VACUUM", now - 7 * 86400, now)
+    assert [(c[3], c[4], c[5], c[2]) for c in got["commands"]] == [("VAC_CRYONE", "_P2ONOFF", "2", "JolS135"), ("VAC_SAFE_CENTRAL", "", "1", "JolS135")]
+    assert [x[3] for x in got["new"] if "nobody" in x[3]] == ["A message nobody wrote before for VAC_X N"]
+    assert [(b[0], b[5]) for b in got["bursts"]] == [(80, 3)] and len(got["starts"]) == 1
+    text = proclog.section(got)
+    assert "VAC_CRYONE_P2ONOFF = 2   (ModbusVac, from JolS135, by the supervisor application (a person))" in text
+    assert proclog.findings(db, "O2 SENSORS", now - 7 * 86400, now)["servers"] == []
