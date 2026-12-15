@@ -369,8 +369,18 @@ def report(args):
         "AIR CONDITIONING (HVAC)": [("Regulation loops", hvac.report_section(args.data, now, days, args.monthly))],
     }
     out = not_virgo()
-    text = task_report([e for e in tracker.events() if not out(e["channel"])], sections, now, days=days, known_days=args.known_days, full=args.monthly,
-                       first_poll=tracker.first_poll)
+    shown = [e for e in tracker.events() if not out(e["channel"])]
+    build = lambda: task_report(shown, sections, now, days=days, known_days=args.known_days, full=args.monthly, first_poll=tracker.first_poll)
+    # the logbook for every task: the entries that concern it and what they explain, as read by the local language model
+    import re
+    from . import logread
+    parts = re.split(r"\n={78}\nTASK \d+: (.*)\n={78}\n", build())
+    chapters = {name: body.split("\n" + "=" * 78)[0] for name, body in zip(parts[1::2], parts[2::2])}
+    use_model = bool(args.mail or args.save or args.model)
+    for task, found in logread.task_sections(args.data, chapters, now, days, "monthly" if args.monthly else "weekly", use_model, args.monthly).items():
+        if found:
+            sections.setdefault(task, []).append(("Logbook", found))
+    text = build()
     from . import siteevents
     major = siteevents.report_section(args.data, now - days * 86400, now)
     if major:                                                   # a general outage and the like: first thing in the report
@@ -383,7 +393,7 @@ def report(args):
     knowledge.learn(kdb, tracker.events(), tracker.first_poll, now)
     text = knowledge.annotate(text, knowledge.notes(kdb, "accepted"))
     kind, day, new_ids, synth = "monthly" if args.monthly else "weekly", time.strftime("%Y-%m-%d", time.gmtime(now)), [], None
-    model = llm.available() if (args.mail or args.save or args.model) else ""
+    model = llm.available() if use_model else ""
     if model:
         habits = knowledge.habits_text(kdb)
         previous = kdb.execute("SELECT day, text FROM syntheses WHERE day<? ORDER BY day DESC LIMIT 4", (day,)).fetchall()[::-1]

@@ -67,15 +67,23 @@ def material(report, habits, known, pending, refused, previous):
     return "\n\n==========\n\n".join(parts)
 
 
-def ask(text, timeout=1800):
-    """Send the material to the local model. Returns (synthesis, proposals) or None when it cannot answer."""
-    body = {"model": MODEL, "stream": False, "format": SCHEMA, "options": {"temperature": 0.2, "num_ctx": 32768},
-            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": text}]}
+def chat(system, text, schema, timeout=1800, ctx=32768):
+    """One question to the local model, answered as JSON following `schema`. None when it cannot answer."""
+    body = {"model": MODEL, "stream": False, "format": schema, "options": {"temperature": 0.2, "num_ctx": ctx},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}]}
     req = urllib.request.Request(URL + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             got = json.loads(json.load(r)["message"]["content"])
     except Exception:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def ask(text, timeout=1800):
+    """Send the material to the local model. Returns (synthesis, proposals) or None when it cannot answer."""
+    got = chat(SYSTEM, text, SCHEMA, timeout)
+    if got is None:
         return None
     props = [p for p in got.get("proposals", []) if isinstance(p, dict) and p.get("task") in TASKS and p.get("item") and p.get("text")]
     return str(got.get("synthesis", "")).strip(), props[:5]

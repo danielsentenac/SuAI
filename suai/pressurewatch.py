@@ -361,6 +361,13 @@ def important(e):
 
 
 # ---------------------------------------------------------------- logbook
+def local_to_utc(st, zone="Europe/Rome"):
+    """Unix time of a logbook time, which is written in the local time of the site (winter or summer time)."""
+    import datetime
+    import zoneinfo
+    return datetime.datetime(*st[:6], tzinfo=zoneinfo.ZoneInfo(zone)).timestamp()
+
+
 def logbook_entries(con, t0, t1, fetch=True):
     """Logbook entries between t0 and t1 (unix). Days are downloaded once (today and yesterday refreshed)."""
     if fetch:
@@ -379,11 +386,11 @@ def logbook_entries(con, t0, t1, fetch=True):
                 continue
             for x in found:
                 try:
-                    tx = calendar.timegm(time.strptime(x["when"].replace("·", "").replace("  ", " "), "%d %b %Y %H:%M"))
+                    tx = local_to_utc(time.strptime(x["when"].replace("·", "").replace("  ", " "), "%d %b %Y %H:%M"))
                 except ValueError:
-                    tx = d * 86400 + 43200
+                    tx = d * 86400 + 43200 - 3600
                 con.execute("INSERT OR REPLACE INTO logbook VALUES (?,?,?,?,?)",
-                            (x["id"], tx - 3600, x["section"], x["title"], x["body"][:2000]))   # local time -> UTC (winter)
+                            (x["id"], tx, x["section"], x["title"], x["body"][:2000]))
             con.execute("INSERT OR REPLACE INTO logdays VALUES (?,?)", (day, now))
             con.commit()
             time.sleep(1)

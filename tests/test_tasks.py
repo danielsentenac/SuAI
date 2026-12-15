@@ -267,3 +267,25 @@ def test_knowledge_habits_notes_and_report_marks(tmp_path):
     props = [{"task": "VACUUM", "item": "VAC_INVENTED_ST", "text": "x", "basis": ""}, {"task": "VACUUM", "item": "VAC_X_ST", "text": "y", "basis": ""}]
     assert [q["item"] for q in llm.checked(props, "report naming VAC_X_ST", "")] == ["VAC_X_ST"]
     assert llm.available() == ""                                                       # no model configured in the tests
+
+
+def test_logbook_section_of_a_task_and_summer_time(monkeypatch):
+    import time as _t
+    from suai import llm, logread, pressurewatch
+
+    assert pressurewatch.local_to_utc(_t.strptime("15 Dec 2026 12:00", "%d %b %Y %H:%M")) % 86400 == 11 * 3600
+    assert pressurewatch.local_to_utc(_t.strptime("15 Jul 2026 12:00", "%d %b %Y %H:%M")) % 86400 == 10 * 3600
+    found = [{"id": 68001, "t": 1797300000, "section": "Vacuum", "title": "DET tower venting", "body": "Vented the DET tower."},
+             {"id": 68002, "t": 1797303600, "section": "Infrastructures", "title": "UPS maintenance", "body": "Work on the ups of the north end."},
+             {"id": 68003, "t": 1797307200, "section": "ISC", "title": "Lock acquisition", "body": "Locked."}]
+    read = {68001: {"model": "m", "summary": "The DET tower was vented.", "kind": "intervention", "tasks": ["VACUUM"],
+                    "equipment": ["DET tower"], "effect": "DET gauges rise to atmospheric pressure."}}
+    mine, unread = logread.for_task("VACUUM", found, read)
+    assert [e["id"] for e in mine] == [68001] and unread == []
+    assert [e["id"] for e in logread.for_task("POWER SUPPLIES (UPS)", found, read)[1]] == [68002]
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: {"links": [
+        {"entry": 68001, "finding": "DET tower in air (VAC_TOWERDET_MG1_CH2)", "relation": "explains", "reason": "vented at that time"},
+        {"entry": 99999, "finding": "x", "relation": "explains", "reason": "an entry that was not given"}]})
+    text = logread.section("VACUUM", "DET tower in air", found, read, "m")
+    assert "#68001  [intervention]  Vacuum: DET tower venting" in text and "#68001 explains: DET tower in air" in text and "99999" not in text
+    assert "#68002" in logread.section("POWER SUPPLIES (UPS)", "", found, read, "") and logread.section("O2 SENSORS", "", found, {}, "") == ""
