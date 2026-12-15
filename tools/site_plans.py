@@ -942,6 +942,20 @@ def power(args):
             if np.isfinite(x["start"]) and np.isfinite(x["end"]) and x["start"] and abs(x["end"] / x["start"] - 1) >= mains_task.DRIFT:
                 items.append((2, now, "%s: level went from %s to %s V in the period (%+.1f %%)." % (
                     what, rms(x["start"]), rms(x["end"]), 100 * (x["end"] / x["start"] - 1)), MAINS))
+    boards = mains_task.measure_boards(Store(args.data), now, days)
+    for r in boards:
+        x = r["data"]
+        if x is None:
+            items.append((2, now, "%s: no data for the ENEL voltage (%s)." % (r["place"], r["channels"][0]), MAINS))
+            continue
+        for h in x["high"]:
+            items.append((1, h["start"], "%s: ENEL voltage above %.0f V for %s, up to %.0f V, from %s UTC (%s)." % (
+                r["place"], mains_task.HIGH, mains_task._dur(60 * h["minutes"]), h["peak"], stamp(h["start"]), r["channels"][0]), MAINS))
+        if x["absent"]:
+            items.append((1, now, "%s: ENEL voltage reads 0 V for %d min in the period (%s): the meter or its acquisition, unless the building mains shows a cut too." % (r["place"], x["absent"], r["channels"][0]), MAINS))
+        if np.isfinite(x["start"]) and np.isfinite(x["end"]) and x["start"] and abs(x["end"] / x["start"] - 1) >= mains_task.DRIFT:
+            items.append((2, now, "%s: ENEL voltage went from %.0f to %.0f V in the period (%+.1f %%)." % (
+                r["place"], x["start"], x["end"], 100 * (x["end"] / x["start"] - 1)), MAINS))
     body += anomalies_card(items, "%s to %s" % (day(t0), day(now)), (MAINS, FAULT, COMM_UPS, AUTONOMY))
     trs = ""
     for r in net:
@@ -950,6 +964,16 @@ def power(args):
                 esc(r["place"]), k, r["building"], "IPS" if k.startswith("Mains") else "UPS",
                 rms(x["level"] if x else None), rms(x["low"] if x else None), rms(x["high"] if x else None),
                 "–" if not x else len(x["cuts"]), "–" if not x else x["out"])
+    f = lambda v: "–" if v is None or not np.isfinite(v) else "%.0f" % v
+    trb = "".join("<tr><td>%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
+        esc(r["place"]), r["channels"][0].replace("V1N", "V1N/V2N/V3N"), f(r["data"]["level"] if r["data"] else None),
+        f(r["data"]["highest"] if r["data"] else None), "–" if not r["data"] else r["data"]["above"], "–" if not r["data"] else len(r["data"]["high"]))
+        for r in boards)
+    body += ('<section class="card"><h2>ENEL voltage at the main boards</h2><div class="scroll"><table class="list"><thead><tr><th>Board</th><th>Channels</th>'
+             '<th class=n>Level, V</th><th class=n>Highest, V</th><th class=n>Minutes above %.0f V</th><th class=n>Warnings</th></tr></thead><tbody>%s</tbody></table></div>'
+             '<p class="small" style="margin-top:10px">Phase to neutral, rms, nominal 230 V. A warning is %d minutes or more above %.0f V: on 10 November 2026 the voltage rose '
+             'for twelve hours from 231 to 248 V, generator 1 took the load at about 241 V and the change-over switch failed at 248 V.</p></section>') % (
+        mains_task.HIGH, trb, mains_task.HOLD, mains_task.HIGH)
     body += ('<section class="card"><h2>Mains and UPS output, per building</h2><div class="scroll"><table class="list"><thead><tr><th>Building</th><th>Network</th><th>Channels</th>'
              '<th class=n>Level, V</th><th class=n>Lowest, V</th><th class=n>Highest, V</th><th class=n>Interruptions</th><th class=n>Minutes outside &plusmn;10 %%</th></tr></thead><tbody>%s</tbody></table></div>'
              '<p class="small" style="margin-top:10px">Voltage probes, independent of the UPS units: the peak of each second, given here as rms, not calibrated (to be read as relative). '

@@ -74,7 +74,7 @@ def meaning(category, channel, value, path="config/error_codes.csv"):
 
 # What a status is, in words, and what its values mean (texts of the Vacuum Supervisor app). "*" = any other value.
 NOUN = {"Valve": "valve", "TurboBox": "turbo pump controller", "TurboBoxTemp": "turbo controller box temperature",
-        "TurboTemp": "turbo pump temperature", "TurboPower": "turbo pump power", "Ionic": "ion pump", "Golden": "golden state", "Mains": "voltage of",
+        "TurboTemp": "turbo pump temperature", "TurboPower": "turbo pump power", "Ionic": "ion pump", "Golden": "golden state", "Mains": "voltage of", "Grid": "ENEL voltage at",
         "Heating (SICEM)": "bake-out heating", "Compressor": "compressor", "Compress Air": "compressed air", "RGA": "RGA",
         "Instrument com": "communication with", "Rack": "rack", "Safety action": "safety action"}
 VALUES = {
@@ -85,6 +85,7 @@ VALUES = {
     "TurboTemp": {"1": "excess temperature"}, "TurboBoxTemp": {"1": "excess temperature"},
     "TurboPower": {"*": "W, at or above its limit"},
     "Mains": {"*": "V peak: voltage absent or far below normal"},
+    "Grid": {"*": "V: above 240 V (230 V nominal; generator 1 started at about 241 V on 10 Nov 2026)"},
     "Instrument com": {"1": "communication failure"},
     "Compress Air": {"*": "pressure not normal"},
     "Heating (SICEM)": {"1": "alarm"},
@@ -100,7 +101,7 @@ def explain(category, label, channel, value, kind="anomaly", now=False):
     if kind == "nodata":
         return "%s: no data (%s = %s)" % (name, channel, "no answer" if value in (None, "") else value)
     text = meaning(category, channel, value)
-    if category in ("TurboPower", "Mains"):                    # a measurement, not a code
+    if category in ("TurboPower", "Mains", "Grid"):                    # a measurement, not a code
         text = "%s %s" % (value, VALUES[category]["*"])
     out = "%s: %s (%s = %s)" % (name, text or "not normal", channel, value)
     if now and category == "Golden":

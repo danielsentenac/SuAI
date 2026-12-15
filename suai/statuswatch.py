@@ -311,7 +311,7 @@ TASKS = (
     ("CLEAN ROOMS", (("Differential-pressure statuses", ("Clean-room delta P",)),)),
     ("O2 SENSORS", (("Alarm channels", ("O2 Sensor",)),)),
     ("NITROGEN TANKS", ()),
-    ("POWER SUPPLIES (UPS)", (("Mains and UPS output: interruptions", ("Mains",)), ("UPS statuses", ("UPS",)))),
+    ("POWER SUPPLIES (UPS)", (("Mains and UPS output: interruptions; ENEL voltage high", ("Mains", "Grid")), ("UPS statuses", ("UPS",)))),
     ("AIR CONDITIONING (HVAC)", ()),
 )
 
@@ -365,7 +365,7 @@ def report(args):
                         ("Particle counters, by building", cleanwatch.buildings_section(args.data, now, days))],
         "O2 SENSORS": [("Sensors", o2watch.report_section(args.data, now, days))],
         "NITROGEN TANKS": [("Tanks", tanks.report_section(args.data, now, days))],
-        "POWER SUPPLIES (UPS)": [("Mains (IPS) and UPS output voltage", mains.report_section(args.data, now, days, args.monthly)),
+        "POWER SUPPLIES (UPS)": [("ENEL voltage, mains (IPS) and UPS output", mains.report_section(args.data, now, days, args.monthly)),
                                  ("Measurements", ups.report_section(args.data, args.channels, now, days, args.monthly))],
         "AIR CONDITIONING (HVAC)": [("Regulation loops", hvac.report_section(args.data, now, days, args.monthly))],
     }

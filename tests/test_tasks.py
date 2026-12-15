@@ -358,3 +358,29 @@ def test_mains_interruption_and_ups_output():
     assert status.breaks(rule["rule"], "0.3", rule["limit"]) is True and status.breaks(rule["rule"], "301.5", rule["limit"]) is False
     assert status.explain("Mains", rule["label"], rule["channel"], "0.3") == \
         "voltage of CEB IPS (mains) phase R: 0.3 V peak: voltage absent or far below normal (ENV_CEB_IPS_VOLT_R_max = 0.3)"
+
+
+def test_enel_voltage_at_the_boards():
+    import numpy as np
+    from suai import mains, status
+
+    names = mains.board_channels()
+    n, now = 2880, 1797400000.0
+    t = now - 60 * np.arange(n, 0, -1)
+    mean = np.full((n, len(names)), 231.0)
+    mean[-1440:, :6] = np.r_[np.linspace(231, 248, 720), np.full(720, 248.0)][:, None]   # both Technical Building boards rise for 12 h
+    mean[-30:-20, 6] = 241.0                                  # West End Building board: 10 min above the limit
+
+    class FakeStore:
+        def read_minutes(self, ch, a, b):
+            return {"t": t, "min": mean - 1, "mean": mean, "max": mean + 1}
+    rows = mains.measure_boards(FakeStore(), now, 2)
+    teb1, web = rows[0]["data"], rows[2]["data"]
+    assert len(teb1["high"]) == 1 and teb1["high"][0]["peak"] == 249.0 and teb1["above"] > 400
+    assert len(web["high"]) == 1 and web["high"][0]["minutes"] == 10
+    text = mains.board_section(rows, now)
+    assert "Technical Building, board 1" in text and "LEVEL CHANGED" in text and "HIGH VOLTAGE for" in text
+    rule = [r for r in status.load_rules("config/status_rules.csv") if r["channel"] == "INF_ELE_TEB1_QGBT_V1N_rms"][0]
+    assert status.breaks(rule["rule"], "248.2", rule["limit"]) is True and status.breaks(rule["rule"], "230.1", rule["limit"]) is False
+    assert status.explain("Grid", rule["label"], rule["channel"], "248.2").startswith(
+        "ENEL voltage at Technical Building board 1 phase 1: 248.2 V: above 240 V")

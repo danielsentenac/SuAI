@@ -11,6 +11,12 @@ duration, and whether the UPS output held during it. The Central Building is fed
 Building alone is therefore a fault of the site's own distribution, one seen everywhere is the external grid
 (logbook entry 70153). The status watch also follows these channels every 10 s
 (rules of category Mains), so an interruption is an event with a start and a duration.
+
+The ENEL voltage itself is read at the main low-voltage boards (INF_ELE_<board>_QGBT_V<1-3>N_rms, phase to
+neutral, rms, calibrated): both boards of the Technical Building and the West End Building board. On 10 November
+2026 it rose for twelve hours from 231 to 248 V; generator 1 took the load at about 241 V and the change-over switch
+failed at 248 V (report of the replay, logbook 70146). A board above HIGH for HOLD minutes is reported; the status
+watch notes every crossing (rules of category Grid).
 """
 import pathlib
 
@@ -23,10 +29,18 @@ PHASES = "RST"
 ABSENT = 150.0          # V peak: below this a phase is counted absent (half of the usual level)
 DRIFT = 0.04            # relative change of the level worth a line (the November 2026 failure came after +5 %)
 BAND = 0.10             # minutes outside +-10 % of the level are counted
+BOARDS = (("TEB1", "Technical Building, board 1"), ("TEB2", "Technical Building, board 2"), ("WEB", "West End Building board"))
+NOMINAL = 230.0         # V rms phase to neutral
+HIGH = 240.0            # V: generator 1 started at about 241 V on 10 Nov 2026
+HOLD = 10               # minutes above HIGH that make a warning
 
 
 def channels():
     return ["ENV_%s_%s_VOLT_%s_max" % (b, k, p) for b, _ in BUILDINGS for k in ("IPS", "UPS") for p in PHASES]
+
+
+def board_channels():
+    return ["INF_ELE_%s_QGBT_V%dN_rms" % (b, i) for b, _ in BOARDS for i in (1, 2, 3)]
 
 
 def _spans(t, bad, gap=90):
@@ -75,6 +89,64 @@ def measure(store, now, days):
                       "out": int((present & ((np.abs(mean - level) > BAND * level).any(axis=1))).sum())}
         out.append(row)
     return out
+
+
+def measure_boards(store, now, days):
+    """Per board: level, first and last day, highest minute, the spans above HIGH (any phase) and the minutes absent."""
+    names = board_channels()
+    m = store.read_minutes(names, now - days * 86400, now)
+    t = np.asarray(m["t"], float)
+    out = []
+    for bi, (b, place) in enumerate(BOARDS):
+        row = {"board": b, "place": place, "channels": names[3 * bi:3 * bi + 3]}
+        cols = [3 * bi + p for p in range(3)]
+        if not len(t):
+            out.append(dict(row, data=None))
+            continue
+        mean, hi = m["mean"][:, cols], m["max"][:, cols]
+        ok = np.isfinite(mean).all(axis=1)
+        if not ok.any():
+            out.append(dict(row, data=None))
+            continue
+        present = ok & (mean.min(axis=1) >= ABSENT)
+        v = mean.max(axis=1)                                  # the highest phase, minute by minute
+        day = lambda a, e: float(np.median(v[present & (t >= a) & (t < e)])) if (present & (t >= a) & (t < e)).any() else float("nan")
+        first = t[ok][0]
+        high = []
+        for a, e in _spans(t, present & (v >= HIGH), gap=1800):       # dips under the limit shorter than 30 min do not split it
+            if e - a >= HOLD * 60:
+                sel = (t >= a) & (t < e)
+                high.append({"start": a, "minutes": int(round((e - a) / 60)), "peak": float(np.nanmax(hi[sel]))})
+        row["data"] = {"level": float(np.median(v[present])) if present.any() else float("nan"), "first": first,
+                       "start": day(first, first + 86400), "end": day(now - 86400, now + 60),
+                       "highest": float(np.nanmax(hi[ok])), "above": int((present & (v >= HIGH)).sum()),
+                       "high": high, "absent": int((ok & ~present).sum())}
+        out.append(row)
+    return out
+
+
+def board_section(rows, now):
+    seen = [r for r in rows if r["data"]]
+    if not seen:
+        return ""
+    out = ["ENEL voltage at the main boards (phase to neutral, rms; nominal %.0f V, warning above %.0f V for %d min)." % (NOMINAL, HIGH, HOLD)]
+    for r in rows:
+        x = r["data"]
+        if not x:
+            out.append("  %-30s no data (%s)" % (r["place"], r["channels"][0]))
+            continue
+        notes = []
+        change = (x["end"] - x["start"]) / x["start"] if x["start"] and np.isfinite(x["start"]) and np.isfinite(x["end"]) else 0.0
+        if abs(change) >= DRIFT:
+            notes.append("LEVEL CHANGED %+.1f %% over the period (%.0f -> %.0f V)" % (100 * change, x["start"], x["end"]))
+        if x["above"]:
+            notes.append("%d min above %.0f V" % (x["above"], HIGH))
+        if x["absent"]:
+            notes.append("reads 0 V for %d min (the meter or its acquisition, unless the building mains below shows a cut too)" % x["absent"])
+        out.append("  %-30s level %.0f V, highest %.0f V%s" % (r["place"], x["level"], x["highest"], "   " + "; ".join(notes) if notes else ""))
+        for h in x["high"][:12]:
+            out.append("      %s  HIGH VOLTAGE for %s, up to %.0f V (%s)" % (_when(h["start"]), _dur(60 * h["minutes"]), h["peak"], r["channels"][0].replace("V1N", "V1N/V2N/V3N")))
+    return "\n".join(out) + "\n"
 
 
 def _rms(v):
@@ -142,7 +214,9 @@ def section(rows, now, days, full=False):
 def report_section(data, now, days, full=False):
     if not (pathlib.Path(data) / "minute.sqlite").exists():
         return ""
-    return section(measure(Store(data), now, days), now, days, full)
+    store = Store(data)
+    text = board_section(measure_boards(store, now, days), now)
+    return (text + "\n" if text else "") + section(measure(store, now, days), now, days, full)
 
 
 if __name__ == "__main__":

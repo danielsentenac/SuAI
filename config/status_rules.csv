@@ -1209,3 +1209,12 @@ Mains,MCB IPS (mains) phase T,ENV_MCB_IPS_VOLT_T_max,lt_min,150
 Mains,MCB UPS output phase R,ENV_MCB_UPS_VOLT_R_max,lt_min,150
 Mains,MCB UPS output phase S,ENV_MCB_UPS_VOLT_S_max,lt_min,150
 Mains,MCB UPS output phase T,ENV_MCB_UPS_VOLT_T_max,lt_min,150
+Grid,Technical Building board 1 phase 1,INF_ELE_TEB1_QGBT_V1N_rms,ge_max,240
+Grid,Technical Building board 1 phase 2,INF_ELE_TEB1_QGBT_V2N_rms,ge_max,240
+Grid,Technical Building board 1 phase 3,INF_ELE_TEB1_QGBT_V3N_rms,ge_max,240
+Grid,Technical Building board 2 phase 1,INF_ELE_TEB2_QGBT_V1N_rms,ge_max,240
+Grid,Technical Building board 2 phase 2,INF_ELE_TEB2_QGBT_V2N_rms,ge_max,240
+Grid,Technical Building board 2 phase 3,INF_ELE_TEB2_QGBT_V3N_rms,ge_max,240
+Grid,West End Building board phase 1,INF_ELE_WEB_QGBT_V1N_rms,ge_max,240
+Grid,West End Building board phase 2,INF_ELE_WEB_QGBT_V2N_rms,ge_max,240
+Grid,West End Building board phase 3,INF_ELE_WEB_QGBT_V3N_rms,ge_max,240
