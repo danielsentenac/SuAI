@@ -25,3 +25,9 @@ SUAI_MAIL_CONF=/home/suai/.config/suai/mail.conf
 # ssh target and folder of the web server; leave empty when the site is not published.
 SUAI_SITE_SSH=
 SUAI_SITE_DIR=
+
+# Optional: let the supervisor publish the site by itself after each build. SUAI_SITE_PUSH is the rsync
+# destination as seen from the supervisor (user@web-server:path), SUAI_SITE_KEY the ssh key it uses.
+# On the web server, restrict that key to writing the site folder (rrsync -wo <folder>).
+SUAI_SITE_PUSH=
+SUAI_SITE_KEY=

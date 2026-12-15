@@ -154,6 +154,16 @@ def landing(out, made, rows, now):
     (out / "index.html").write_text(shell("SuAI: tasks and reports", lead, body, ""))
 
 
+def publish(out):
+    """Copy the site to the web server, when site.conf gives a destination (SUAI_SITE_PUSH, SUAI_SITE_KEY)."""
+    dest, key = site.get("SUAI_SITE_PUSH"), site.get("SUAI_SITE_KEY")
+    if not dest:
+        return
+    ssh = "ssh -o BatchMode=yes -o ConnectTimeout=20" + (" -o IdentitiesOnly=yes -i %s" % pathlib.Path(key).expanduser() if key else "")
+    done = subprocess.run(["rsync", "-rlt", "--chmod=D2775,F664", "-e", ssh, str(out) + "/", dest], capture_output=True, text=True)
+    print("site published" if done.returncode == 0 else "site NOT published: %s" % (done.stderr.strip().splitlines() or ["rsync failed"])[-1])
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data", default="/var/lib/suai")
@@ -171,6 +181,7 @@ def main():
     rows = report_pages(out, reportdb.open_db(a.data))
     landing(out, made, rows, now)
     print("site written to %s: %d task pages, %d reports" % (out, sum(v is not None for v in made.values()), len(rows)))
+    publish(out)
 
 
 if __name__ == "__main__":
