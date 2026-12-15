@@ -220,10 +220,10 @@ def test_golden_state_names_the_condition_that_fails():
     defs = golden.load("config/golden.csv")
     north = defs["VAC_SAFE_TUBE_NORTH_GOLDENST"]
     values = {"VAC_TUBELAL600N_Ga4ST": "1", "VAC_TUBELAL1800N_Ga4ST": "0", "VAC_TUBELAL2400N_Ga4ST": "1"}
-    assert golden.failing(north, values, golden.names()) == ["gauge 1800N Ga4: status 0 (must be 1)"]
+    assert golden.failing(north, values, golden.names()) == ["gauge 1800N Ga4: VAC_TUBELAL1800N_Ga4ST = 0 (must be 1)"]
     station = defs["VAC_TUBELAL1200N_GOLDENST"]
     values = {"VAC_TUBELAL1200N_P21_SPEED": "820", "VAC_TUBELAL1200N_P23ST": "1", "VAC_TUBELAL1200N_V22ST": "2"}
-    assert golden.failing(station, values) == ["TUBELAL1200N_P21_SPEED = 820 Hz (must be below 400)", "TUBELAL1200N_AIRP gives no value"]
+    assert golden.failing(station, values) == ["VAC_TUBELAL1200N_P21_SPEED = 820 Hz (must be below 400)", "VAC_TUBELAL1200N_AIRP gives no value"]
     assert golden.failing(defs["VAC_SAFE_CENTRAL_GOLDENST"], {"VAC_TOWERBS_MG2_CH2ST": "1", "VAC_CRYONI_MG1_CH3ST": "0", "VAC_CRYOWI_MG1_CH3ST": "0"}) == []
 
 
@@ -239,5 +239,5 @@ def test_golden_failure_keeps_what_failed_when_it_started(tmp_path):
     tr.note_golden(defs, labels, bad, tr.update(110, rules, bad))
     tr.note_golden(defs, labels, ok, tr.update(120, rules, ok))
     e = tr.events()[0]
-    assert e["end"] == 120 and e["detail"] == "gauge 1800W Ga4: status 0 (must be 1)"
-    assert "gauge 1800W Ga4: status 0" in statuswatch.build_report(tr.events(), 200, days=1)
+    assert e["end"] == 120 and e["detail"] == "gauge 1800W Ga4: VAC_TUBELAL1800W_Ga4ST = 0 (must be 1)"
+    assert "gauge 1800W Ga4: VAC_TUBELAL1800W_Ga4ST = 0" in statuswatch.build_report(tr.events(), 200, days=1)

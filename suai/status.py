@@ -97,7 +97,7 @@ def explain(category, label, channel, value, kind="anomaly", now=False):
     now: the status is in this state at present, so what fails inside a golden state can be read and named."""
     name = "%s %s" % (NOUN.get(category, category.lower()), label.strip().replace("COMPRESSAIR:", ""))
     if kind == "nodata":
-        return "%s: no data (%s)" % (name, channel)
+        return "%s: no data (%s = %s)" % (name, channel, "no answer" if value in (None, "") else value)
     text = meaning(category, channel, value)
     if category == "TurboPower":
         text = "%s %s" % (value, text)

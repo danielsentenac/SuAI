@@ -37,7 +37,7 @@ def failing(conds, values, labels=None):
     labels, out = labels or {}, []
     for ch, want in conds:
         raw = values.get(ch)
-        short = ch.replace("VAC_", "")
+        short = "gauge %s: %s" % (labels[ch], ch) if ch in labels else ch       # always the exact channel name
         try:
             v = float(raw)
         except (TypeError, ValueError):
@@ -47,8 +47,7 @@ def failing(conds, values, labels=None):
             if not v < float(want):
                 out.append("%s = %g Hz (must be below %s)" % (short, v, want))
         elif all(v != float(w) for w in want.split(",")):
-            what = "gauge %s: status %g" % (labels[ch], v) if ch in labels else "%s = %g" % (short, v)
-            out.append("%s (must be %s)" % (what, want.replace(",", " or ")))
+            out.append("%s = %g (must be %s)" % (short, v, want.replace(",", " or ")))
     return out
 
 
