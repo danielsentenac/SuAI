@@ -164,7 +164,7 @@ def history(rows, kind, empty):
             flags += '<span class="flag">warning</span>'
         if not r["mailed"]:
             flags += '<span class="flag note">not mailed</span>'
-        out += '<tr><td class="d">%s</td><td class="d"><a href="reports/%s/%s/index.html">pages with sketches</a></td><td class="d"><a href="reports/%s/%s.html">text</a></td><td>%s</td></tr>' % (
+        out += '<tr><td class="d">%s</td><td class="d"><a href="reports/%s/%s/index.html">pages</a></td><td class="d"><a href="reports/%s/%s.html">text</a></td><td>%s</td></tr>' % (
             period(r), kind, r["day"], kind, r["day"], flags)
     return out + "</tbody></table>"
 
