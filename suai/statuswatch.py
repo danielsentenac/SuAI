@@ -554,6 +554,10 @@ def report(args):
                                  ("Measurements", ups.report_section(args.data, args.channels, now, days, args.monthly))],
         "AIR CONDITIONING (HVAC)": [("Regulation loops", hvac.report_section(args.data, now, days, args.monthly))],
     }
+    from . import alertlog                                      # the alerts mailed in the period, first in each task
+    alerts, alerts_rest = alertlog.task_sections(args.data, now - days * 86400, now, [t for t, _ in TASKS])
+    for task, found in alerts.items():
+        sections.setdefault(task, []).insert(0, ("Alerts sent by mail", found))
     from . import proclog                                       # what the servers themselves logged: commands, new messages
     for task in [t for t, _ in TASKS]:
         found = proclog.report_section(args.data, task, now, days, args.monthly)
@@ -572,11 +576,9 @@ def report(args):
         if found:
             sections.setdefault(task, []).append(("Logbook", found))
     text = build()
-    from . import alertlog
-    alerts = alertlog.report_section(args.data, now - days * 86400, now)
-    if alerts:                                                  # every alert mailed in the period, from every task
+    if alerts_rest:                                             # alerts no task claims: first, so none is lost
         head, rest = text.split("\n", 1)
-        text = head + "\n\n" + alerts + "\n" + rest.lstrip("\n")
+        text = head + "\n\n" + alerts_rest + "\n" + rest.lstrip("\n")
     from . import siteevents
     major = siteevents.report_section(args.data, now - days * 86400, now)
     if major:                                                   # a general outage and the like: first thing in the report

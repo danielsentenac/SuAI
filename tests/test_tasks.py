@@ -509,10 +509,16 @@ def test_alerts_listed_in_reports(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         mailer.send(cfg, "[SuAI] POWER: CEB on batteries, no generator", "body")
     import time
-    text = alertlog.report_section(str(tmp_path), time.time() - 7 * 86400, time.time() + 1)
-    assert text.startswith("ALERTS SENT BY MAIL (last 7 days): 2\n")
-    assert "UPS on battery: N1500_UPS2\n" in text and "Weekly report" not in text
-    assert "POWER: CEB on batteries, no generator  [NOT DELIVERED: failed: connection refused]" in text
-    assert "alerts are kept since" in text                                         # the list starts with this change
-    empty = alertlog.report_section(str(tmp_path / "new"), time.time() - 7 * 86400, time.time())
-    assert empty.startswith("ALERTS SENT BY MAIL (last 7 days): none\n")                    # said, not left out
+    tasks = ["VACUUM", "CLEAN ROOMS", "POWER SUPPLIES (UPS)"]
+    by_task, rest = alertlog.task_sections(str(tmp_path), time.time() - 7 * 86400, time.time() + 1, tasks)
+    ups = by_task["POWER SUPPLIES (UPS)"]
+    assert "UPS on battery: N1500_UPS2\n" in ups and "Weekly report" not in ups
+    assert "POWER: CEB on batteries, no generator  [NOT DELIVERED: failed: connection refused]" in ups
+    assert by_task["VACUUM"].startswith("none\n") and "alerts are kept since" in by_task["VACUUM"]
+    assert rest == ""
+    assert alertlog.task_of("[SuAI] Particle counter PC6 (CEB): FLOW ERROR") == "CLEAN ROOMS"
+    assert alertlog.task_of("[SuAI] SAFETY ACTION TRIGGERED: LN2 Tank Safety") == "VACUUM"
+    assert alertlog.task_of("[SuAI] Nitrogen tank NE: low level") == "NITROGEN TANKS"
+    alertlog.record(str(tmp_path), time.time(), "[SuAI] Something new", "sent")      # a task nobody mapped yet
+    _, rest = alertlog.task_sections(str(tmp_path), time.time() - 60, time.time() + 1, tasks)
+    assert rest.startswith("ALERTS SENT BY MAIL THAT BELONG TO NO TASK\n") and "Something new" in rest

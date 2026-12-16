@@ -39,13 +39,34 @@ def between(data, t0, t1):
     return first, rows
 
 
-def report_section(data, t0, t1):
+# the task of an alert, from the start of its subject (after "[SuAI] "); the names are those of the report chapters
+TASK_OF = (("SAFETY ACTION", "VACUUM"), ("Air-leak watch", "VACUUM"), ("Pressure watch", "VACUUM"),
+           ("Particle counter", "CLEAN ROOMS"), ("Clean room", "CLEAN ROOMS"), ("Central Building Main Hall", "CLEAN ROOMS"),
+           ("O2", "O2 SENSORS"), ("Nitrogen tank", "NITROGEN TANKS"),
+           ("POWER", "POWER SUPPLIES (UPS)"), ("UPS", "POWER SUPPLIES (UPS)"),
+           ("HVAC", "AIR CONDITIONING (HVAC)"), ("Air conditioning", "AIR CONDITIONING (HVAC)"))
+
+
+def task_of(subject):
+    s = subject.replace("[SuAI] ", "", 1)
+    return next((task for start, task in TASK_OF if s.startswith(start)), None)
+
+
+def _line(t, subject, status):
+    return "%s UTC  %s%s" % (time.strftime("%d %b %H:%M", time.gmtime(t)), subject.replace("[SuAI] ", "", 1),
+                             "" if status == "sent" else "  [NOT DELIVERED: %s]" % status)
+
+
+def task_sections(data, t0, t1, tasks):
+    """{task: text} for every task of the report, and the text of the alerts that belong to no task ("" if none)."""
     first, rows = between(data, t0, t1)
-    days = round((t1 - t0) / 86400)
-    out = ["ALERTS SENT BY MAIL (last %d days): %s" % (days, len(rows) or "none")]
-    if first > t0:
-        out.append("  (alerts are kept since %s UTC; earlier ones are not listed)" % time.strftime("%d %b %Y %H:%M", time.gmtime(first)))
-    for t, subject, status in rows:
-        out.append("  %s UTC  %s%s" % (time.strftime("%d %b %H:%M", time.gmtime(t)), subject.replace("[SuAI] ", ""),
-                                       "" if status == "sent" else "  [NOT DELIVERED: %s]" % status))
-    return "\n".join(out) + "\n"
+    note = ("(alerts are kept since %s UTC; earlier ones are not listed)\n" % time.strftime("%d %b %Y %H:%M", time.gmtime(first))
+            if first > t0 else "")
+    out, other = {}, []
+    for task in tasks:
+        mine = [r for r in rows if task_of(r[1]) == task]
+        out[task] = "\n".join(_line(*r) for r in mine) + "\n" if mine else "none\n"
+        out[task] += note
+    other = [r for r in rows if task_of(r[1]) not in tasks]
+    rest = ("ALERTS SENT BY MAIL THAT BELONG TO NO TASK\n" + "".join("  %s\n" % _line(*r) for r in other)) if other else ""
+    return out, rest
