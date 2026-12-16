@@ -576,7 +576,7 @@ def report(args):
     alerts = alertlog.report_section(args.data, now - days * 86400, now)
     if alerts:                                                  # every alert mailed in the period, from every task
         head, rest = text.split("\n", 1)
-        text = head + "\n\n" + alerts + rest
+        text = head + "\n\n" + alerts + "\n" + rest.lstrip("\n")
     from . import siteevents
     major = siteevents.report_section(args.data, now - days * 86400, now)
     if major:                                                   # a general outage and the like: first thing in the report
