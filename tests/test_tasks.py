@@ -522,3 +522,23 @@ def test_alerts_listed_in_reports(tmp_path, monkeypatch):
     alertlog.record(str(tmp_path), time.time(), "[SuAI] Something new", "sent")      # a task nobody mapped yet
     _, rest = alertlog.task_sections(str(tmp_path), time.time() - 60, time.time() + 1, tasks)
     assert rest.startswith("ALERTS SENT BY MAIL THAT BELONG TO NO TASK\n") and "Something new" in rest
+
+
+def test_alerts_on_task_pages(tmp_path):
+    import sys, time
+    sys.path.insert(0, "tools")
+    import build_site
+    from suai import alertlog
+    now = time.time()
+    alertlog.record(str(tmp_path), now - 3600, "[SuAI] UPS on battery: N1500_UPS2", "sent")
+    alertlog.record(str(tmp_path), now - 1800, "[SuAI] Nitrogen tank NE: low level", "failed: timeout")
+    card = build_site.alerts_card(str(tmp_path), "power", now - 7 * 86400, now)
+    assert "UPS on battery: N1500_UPS2" in card and "Nitrogen" not in card and "kept since" in card
+    assert "NOT DELIVERED" in build_site.alerts_card(str(tmp_path), "safety", now - 7 * 86400, now)
+    assert "<p>None.</p>" in build_site.alerts_card(str(tmp_path), "hvac", now - 7 * 86400, now)
+    assert build_site.alerts_card(str(tmp_path), "architecture", now - 7 * 86400, now) == ""
+    page = "<main><header><h1>x</h1></header>\n<figure></figure>"
+    assert build_site.with_alerts(page, card).index('id="alerts"') < page.index("<figure>") + len(card)
+    major = '<main><header></header>\n<section class="card major"><h2>Major</h2></section><figure></figure>'
+    out = build_site.with_alerts(major, card)
+    assert out.index("card major") < out.index('id="alerts"') < out.index("<figure>")

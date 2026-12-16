@@ -57,6 +57,12 @@ def _line(t, subject, status):
                              "" if status == "sent" else "  [NOT DELIVERED: %s]" % status)
 
 
+def for_tasks(data, t0, t1, tasks):
+    """(time the list starts, [(t, subject, status)]) of the alerts of these tasks in [t0, t1)."""
+    first, rows = between(data, t0, t1)
+    return first, [r for r in rows if task_of(r[1]) in tasks]
+
+
 def task_sections(data, t0, t1, tasks):
     """{task: text} for every task of the report, and the text of the alerts that belong to no task ("" if none)."""
     first, rows = between(data, t0, t1)

@@ -25,7 +25,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 import site_plans  # noqa: E402
-from suai import reportdb, site  # noqa: E402
+from suai import alertlog, reportdb, site  # noqa: E402
 
 esc = html.escape
 # name, title, what it shows, how it is made: ("plan", site_plans name, archive folder or None) or ("copy", folder under reports/)
@@ -37,6 +37,9 @@ TASKS = (
     ("hvac", "Air conditioning (HVAC)", "Regulation loops of the buildings and laboratories.", ("plan", "hvac", "data/trend/hvac")),
     ("architecture", "How SuAI works", "Data flow, how each task is treated, how to add one.", ("copy", "architecture")),
 )
+# the report chapters whose mailed alerts each task page shows
+ALERT_TASKS = {"vacuum": ("VACUUM",), "cleanrooms": ("CLEAN ROOMS",), "safety": ("O2 SENSORS", "NITROGEN TANKS"),
+               "power": ("POWER SUPPLIES (UPS)",), "hvac": ("AIR CONDITIONING (HVAC)",)}
 EXTRA_CSS = """
 nav.top { font-size:13.5px; color:var(--muted); } nav.top a { margin-right:14px; }
 .tasks { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; }
@@ -93,9 +96,34 @@ def task_pages(out, data, now, days=7, back="SuAI: Tasks and History", skip=()):
                 continue
             text, when = src.read_text(), src.stat().st_mtime
         nav = '<nav class="top" style="font-size:13.5px"><a href="../../index.html">%s</a></nav>' % esc(back)
+        text = with_alerts(text, alerts_card(data, name, now - days * 86400, now))
         dest.write_text(text.replace("<main>", "<main>\n" + nav, 1))
         made[name] = when
     return made
+
+
+def alerts_card(data, name, t0, now):
+    """The alerts of the task mailed in [t0, now), as a card; '' for a page that is not a task."""
+    if name not in ALERT_TASKS:
+        return ""
+    first, rows = alertlog.for_tasks(data, t0, now, ALERT_TASKS[name])
+    body = "".join('<tr><td class="d">%s UTC</td><td>%s%s</td></tr>' % (
+        stamp(t, "%d %b %H:%M"), site.linked(esc(subject.replace("[SuAI] ", "", 1))),
+        "" if status == "sent" else ' <b>NOT DELIVERED</b> (%s)' % esc(status)) for t, subject, status in rows)
+    note = ('<p class="small">Alerts are kept since %s; earlier ones are not listed.</p>' % stamp(first)) if first > t0 else ""
+    return '<section class="card" id="alerts"><h2>Alerts sent by mail, %s to %s</h2>%s%s</section>\n' % (
+        stamp(t0, "%d %b"), stamp(now, "%d %b %Y"),
+        '<table class="list">%s</table>' % body if rows else "<p>None.</p>", note)
+
+
+def with_alerts(text, card):
+    """Put the card after the major site event banner when there is one, else right after the page header."""
+    if not card:
+        return text
+    m = re.search(r'<section class="card major">.*?</section>', text, flags=re.S)
+    if m:
+        return text[:m.end()] + "\n" + card + text[m.end():]
+    return text.replace("</header>", "</header>\n" + card, 1)
 
 
 def linkify(text):
