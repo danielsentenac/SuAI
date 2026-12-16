@@ -13,7 +13,8 @@ def load(path):
     return c["mail"]
 
 
-def send(cfg, subject, body):
+def send(cfg, subject, body, alert=True):
+    """alert: kept in the list of alerts that the weekly and monthly reports show (False for the reports)."""
     import time
     from . import site, siteevents
     if "MAJOR SITE EVENT" not in body:                            # an alert sent in the days of a general outage says so
@@ -33,6 +34,27 @@ def send(cfg, subject, body):
     msg["Date"] = formatdate(localtime=False)
     msg["Message-ID"] = make_msgid(domain=cfg["from"].split("@")[-1])
     msg.set_content(body)
+    try:
+        refused = _deliver(cfg, msg)
+    except Exception as exc:
+        _keep(cfg, alert, subject, "failed: %s" % str(exc)[:120])
+        raise
+    _keep(cfg, alert, subject, "refused: %r" % (refused,) if refused else "sent")
+    return refused
+
+
+def _keep(cfg, alert, subject, status):
+    if not alert:
+        return
+    import time
+    try:
+        from . import alertlog
+        alertlog.record(cfg.get("data", "/var/lib/suai"), time.time(), subject, status)
+    except Exception:                                             # the list is a convenience: never block an alert
+        pass
+
+
+def _deliver(cfg, msg):
     with smtplib.SMTP(cfg["host"], int(cfg.get("port", "25")), timeout=30) as s:
         s.ehlo()
         if s.has_extn("starttls"):

@@ -495,3 +495,24 @@ def test_ups_on_battery_too_long(tmp_path):
     assert [u for _, u, _ in tr.ups_on_battery(t + 3600)] == ["N1800_UPS"]  # mailed once, N1800 later on its own
     subject, _ = statuswatch.ups_battery_mail([(k, "N%d_UPS" % k, t) for k in range(8)], 38, {}, {})
     assert subject == "[SuAI] UPS on battery: N0_UPS, N1_UPS, N2_UPS, N3_UPS, N4_UPS, N5_UPS and 2 more"
+
+
+def test_alerts_listed_in_reports(tmp_path, monkeypatch):
+    import pytest
+    from suai import alertlog, mailer
+    cfg = {"from": "suai@example.org", "to": "someone@example.org", "host": "localhost", "data": str(tmp_path)}
+    monkeypatch.setattr("suai.siteevents.report_section", lambda *a: "")
+    monkeypatch.setattr(mailer, "_deliver", lambda c, m: {})
+    mailer.send(cfg, "[SuAI] UPS on battery: N1500_UPS2", "body")
+    mailer.send(cfg, "[SuAI] Weekly report, 16 Dec 2026", "body", alert=False)      # the reports are not alerts
+    monkeypatch.setattr(mailer, "_deliver", lambda c, m: (_ for _ in ()).throw(OSError("connection refused")))
+    with pytest.raises(OSError):
+        mailer.send(cfg, "[SuAI] POWER: CEB on batteries, no generator", "body")
+    import time
+    text = alertlog.report_section(str(tmp_path), time.time() - 7 * 86400, time.time() + 1)
+    assert text.startswith("ALERTS SENT BY MAIL (last 7 days): 2\n")
+    assert "UPS on battery: N1500_UPS2\n" in text and "Weekly report" not in text
+    assert "POWER: CEB on batteries, no generator  [NOT DELIVERED: failed: connection refused]" in text
+    assert "alerts are kept since" in text                                         # the list starts with this change
+    empty = alertlog.report_section(str(tmp_path / "new"), time.time() - 7 * 86400, time.time())
+    assert empty.startswith("ALERTS SENT BY MAIL (last 7 days): none\n")                    # said, not left out
