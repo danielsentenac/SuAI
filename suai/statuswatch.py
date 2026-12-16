@@ -156,6 +156,24 @@ def switch_mail(since, values):
     return "[SuAI] POWER: Technical Building changeover switch did not transfer", "\n".join(lines) + "\n"
 
 
+def supply_mail(since, places, values):
+    """Mail sent when buildings stay without normal supply while their batteries carry them: no generator took over."""
+    from . import mains
+    lines = ["Since %s UTC these buildings have no normal supply (IPS) while their battery-backed supply is present:" % time.strftime(
+                 "%d %b %Y %H:%M:%S", time.gmtime(since)),
+             "", "  " + ", ".join(p for _, p in places), "",
+             "The grid is absent and no generator has taken over (the generators normally do within a minute).",
+             "Equipment on UPS runs on batteries only. On 28 February 2026 the central generator was in manual mode:",
+             "the computing room stopped 32 min later. Check the generators.", ""]
+    for b, _ in places:
+        for k in ("IPS", "UPS"):
+            for p in mains.PHASES:
+                c = "ENV_%s_%s_VOLT_%s_max" % (b, k, p)
+                lines.append("  %-30s %s" % (c, values.get(c)))
+    lines += ["", "SuAI only reports: it has not acted on the plant."]
+    return "[SuAI] POWER: %s on batteries, no generator" % ", ".join(b for b, _ in places), "\n".join(lines) + "\n"
+
+
 def run(args):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     rules = load_rules(args.rules)
@@ -163,8 +181,9 @@ def run(args):
     gdefs, glabels = golden.load(), golden.names()             # members are read with the statuses, in the same reading
     from . import mains
     names = sorted(({r["channel"] for r in rules} | {c for conds in gdefs.values() for c, _ in conds}
-                    | set(mains.switch_channels())) - {mains.SWITCH})                # the switch state is computed here
+                    | set(mains.switch_channels()) | set(mains.channels())) - {mains.SWITCH})  # the switch state is computed here
     switch_since, switch_mailed = None, False
+    supply_since, supply_mailed = None, False
     held = {r["channel"] for r in rules if r["category"] == "Board"}    # board meters read 0 for 1-4 s now and then
     previous = {}
     root = pathlib.Path(args.data)
@@ -193,6 +212,20 @@ def run(args):
                     except (TypeError, ValueError):
                         pass
                 changes = tracker.update(t0, rules, values)
+                # grid gone and no generator: normal supply absent, batteries carrying; mail after 2 min
+                # (the generators take over in 40-60 s; 11 Nov 2026 and 28 Feb 2026 would have mailed)
+                places = mains.unsupplied(values)
+                if places:
+                    supply_since = supply_since or t0
+                    if args.mail and not supply_mailed and t0 - supply_since >= 120:
+                        try:
+                            from . import mailer
+                            mailer.send(mailer.load(args.mail), *supply_mail(supply_since, places, values))
+                            supply_mailed = True
+                        except Exception as exc:
+                            log.warning("supply mail failed: %s", str(exc)[:200])
+                else:
+                    supply_since, supply_mailed = None, False
                 # the changeover switch connects the buildings to nothing: mail after 2 min (a return to the grid can take 44 s)
                 if values[mains.SWITCH] == "2":
                     switch_since = switch_since or t0

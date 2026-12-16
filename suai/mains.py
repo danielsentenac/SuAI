@@ -103,6 +103,25 @@ def other_board_section(rows):
     return "\n".join(out) + "\n"
 
 
+def unsupplied(values):
+    """Buildings whose normal supply (IPS) is absent on every phase while their battery-backed supply (UPS output)
+    is present: the grid is gone and no generator has taken over. Both absent together is a measurement stop
+    (seen after the restart of 28 Feb 2026), not a cut. values: channel -> reading as text."""
+    def num(c):
+        try:
+            x = float(values.get(c))
+            return x if x == x else None
+        except (TypeError, ValueError):
+            return None
+    out = []
+    for b, place in BUILDINGS:
+        ips = [num("ENV_%s_IPS_VOLT_%s_max" % (b, p)) for p in PHASES]
+        ups = [num("ENV_%s_UPS_VOLT_%s_max" % (b, p)) for p in PHASES]
+        if all(x is not None and x < ABSENT for x in ips) and any(x is not None and x >= ABSENT for x in ups):
+            out.append((b, place))
+    return out
+
+
 def switch_channels():
     return ["INF_ELE_TEB1_%s_Ptot_rms" % f for f in FEEDERS] + ["INF_ELE_TEB1_QGBT_Ptot_rms"] + \
         ["INF_ELE_TEB1_QGBT_V%dN_rms" % i for i in (1, 2, 3)]

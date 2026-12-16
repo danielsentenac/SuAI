@@ -427,3 +427,17 @@ def test_other_boards():
     assert status.breaks(rule["rule"], "0.4", rule["limit"]) is True and status.breaks(rule["rule"], "19435", rule["limit"]) is False
     assert status.explain("Board", rule["label"], rule["channel"], "0.4") == \
         "WAB board (West arm) without power: 0.4 W: the board takes almost no power, its supply is lost (INF_ELE_WAB_QGBT_Ptot_rms = 0.4)"
+
+
+def test_buildings_without_generator():
+    from suai import mains, statuswatch
+    ok = {c: "325" for c in mains.channels()}
+    assert mains.unsupplied(ok) == []
+    cut = dict(ok, **{"ENV_CEB_IPS_VOLT_%s_max" % p: "0.2" for p in "RST"})          # grid gone, batteries carry
+    assert mains.unsupplied(cut) == [("CEB", "Central Building")]
+    stop = dict(cut, **{"ENV_CEB_UPS_VOLT_%s_max" % p: "0" for p in "RST"})          # measurement stopped: both at 0
+    assert mains.unsupplied(stop) == []
+    missing = dict(ok, **{"ENV_CEB_IPS_VOLT_%s_max" % p: "NOTEXIST" for p in "RST"})  # unknown is not absent
+    assert mains.unsupplied(missing) == []
+    subject, text = statuswatch.supply_mail(1772251027, mains.unsupplied(cut), cut)
+    assert subject == "[SuAI] POWER: CEB on batteries, no generator" and "28 Feb 2026 03:57:07 UTC" in text
