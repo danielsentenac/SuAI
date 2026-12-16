@@ -468,3 +468,30 @@ def test_ups_stops_communicating(tmp_path):
     assert [u for _, u, _ in tr.ups_silent(t + 9600)] == ["N330_UPS"]
     subject, text = statuswatch.ups_silent_mail([(1, "N%d_UPS" % k, t) for k in range(20)], 38, {}, {})
     assert subject == "[SuAI] UPS server: 20 of 38 UPS not communicating" and "server itself" in text
+
+
+def test_ups_on_battery_too_long(tmp_path):
+    from suai import statuswatch, ups
+    rules = [{"category": "UPS", "label": "%s: running on battery" % u, "channel": "INF_%s_BATTERY_WORK_ST" % u,
+              "rule": "in:1", "limit": ""} for u in ("NE_UPS1", "N1500_UPS2", "N1800_UPS")]
+    tr = statuswatch.Tracker(tmp_path / "s.sqlite")
+    t = 1772251027.0                                                     # 28 Feb 2026, grid lost at 04:57:07 UTC+1
+    ok = {r["channel"]: "0" for r in rules}
+    tr.update(t - 10, rules, ok)
+    cut = {r["channel"]: "1" for r in rules}
+    tr.update(t, rules, cut)
+    tr.update(t + 50, rules, dict(cut, INF_NE_UPS1_BATTERY_WORK_ST="0"))    # the North End generator takes over
+    assert tr.ups_on_battery(t + 170) == []                              # a normal outage is not mailed
+    tr.update(t + 175, rules, dict(cut, INF_NE_UPS1_BATTERY_WORK_ST="0", INF_N1800_UPS_BATTERY_WORK_ST="0"))
+    tr.update(t + 178, rules, dict(cut, INF_NE_UPS1_BATTERY_WORK_ST="0"))   # N1800 back on battery 2 s before
+    due = tr.ups_on_battery(t + 180)
+    assert [u for _, u, _ in due] == ["N1500_UPS2"]                      # N1800 on battery for 2 s only: not yet
+    vals = {"INF_N1500_UPS2_UBCL": "64", "INF_N1500_UPS2_RBT": "57", "INF_N1500_UPS2_INPUT_MAIN_ST": "0"}
+    assert set(statuswatch.ups_battery_extra(due)) == set(vals)
+    subject, text = statuswatch.ups_battery_mail(due, 38, ups.describe(), vals)
+    assert subject == "[SuAI] UPS on battery: N1500_UPS2"
+    assert "charge 64 %, remaining 57 min announced, input mains absent" in text and "(UPS18, N1500)" in text
+    tr.mark_mailed([i for i, _, _ in due], t + 180)
+    assert [u for _, u, _ in tr.ups_on_battery(t + 3600)] == ["N1800_UPS"]  # mailed once, N1800 later on its own
+    subject, _ = statuswatch.ups_battery_mail([(k, "N%d_UPS" % k, t) for k in range(8)], 38, {}, {})
+    assert subject == "[SuAI] UPS on battery: N0_UPS, N1_UPS, N2_UPS, N3_UPS, N4_UPS, N5_UPS and 2 more"

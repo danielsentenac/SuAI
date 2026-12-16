@@ -106,12 +106,22 @@ class Tracker:
                 self.db.execute("UPDATE events SET detail=? WHERE id=?", (why or "every condition held again at the same reading", i))
         self.db.commit()
 
+    def _unmailed(self, like):
+        return self.db.execute("SELECT id, channel, start FROM events WHERE end IS NULL AND kind='anomaly' AND channel LIKE ?"
+                               " AND id NOT IN (SELECT event_id FROM mailed)", (like,)).fetchall()
+
     def ups_silent(self, now):
         """UPS units without communication for long enough, not yet announced: [(event id, name, start)]."""
         from . import ups
-        rows = self.db.execute("SELECT id, channel, start FROM events WHERE end IS NULL AND channel LIKE 'INF_%UPS%_COM_ST'"
-                               " AND id NOT IN (SELECT event_id FROM mailed)").fetchall()
-        return ups.silent(rows, now)
+        return ups.silent(self._unmailed("INF_%UPS%_COM_ST"), now)
+
+    def ups_on_battery(self, now):
+        """UPS units running on battery for long enough, not yet announced: [(event id, name, start)].
+        Once one unit is due, the others already on battery for a minute come in the same mail (an outage puts
+        them on battery within a few seconds of each other)."""
+        from . import ups
+        rows = self._unmailed("INF_%UPS%_BATTERY_WORK_ST")
+        return ups.on_battery(rows, now, 60) if ups.on_battery(rows, now) else []
 
     def mark_mailed(self, ids, t):
         self.db.executemany("INSERT OR IGNORE INTO mailed VALUES (?, ?)", [(i, t) for i in ids])
@@ -216,6 +226,38 @@ def ups_silent_mail(units, total, desc, values):
     return subject, "\n".join(lines) + "\n"
 
 
+def ups_battery_extra(units):
+    return ["INF_%s%s" % (u, k) for _, u, _ in units for k in ("_UBCL", "_RBT", "_INPUT_MAIN_ST")]
+
+
+def ups_battery_mail(units, total, desc, values):
+    """Mail sent when UPS units stay on battery: their supply is lost and no generator took over.
+    units: [(event id, name, start)]; values must hold the charge, remaining time and input mains of each unit."""
+    from . import ups
+    names = [u for _, u, _ in units]
+    lines = ["These UPS units have been running on battery for more than %d minutes:" % (ups.ON_BATTERY_AFTER // 60), ""]
+    for _, u, start in units:
+        d = desc.get(u, {})
+        what = ", ".join(x for x in (d.get("label"), d.get("place")) if x)
+        mains = {"0": "input mains absent", "1": "input mains present"}.get(str(values.get("INF_%s_INPUT_MAIN_ST" % u)), "input mains ?")
+        lines.append("  %-14s %-12s on battery since %s UTC: charge %s %%, remaining %s min announced, %s" % (
+            u, "(%s)" % what if what else "", time.strftime("%d %b %Y %H:%M", time.gmtime(start)),
+            values.get("INF_%s_UBCL" % u), values.get("INF_%s_RBT" % u), mains))
+        if d.get("serves"):
+            lines.append("  %-14s feeds: %s" % ("", d["serves"]))
+        if d.get("interlock"):
+            lines.append("  %-14s at 20 %% charge the UPS server switches off: %s" % ("", d["interlock"]))
+    lines += ["", "In a normal outage the generators take over within a minute and the units leave the battery.",
+              "Units still on battery after %d minutes have lost their supply and no generator feeds them:" % (ups.ON_BATTERY_AFTER // 60),
+              "a generator did not start or stopped (28 February 2026: central generator in manual mode, 1500 m North",
+              "generator failed). The announced remaining time is optimistic: up to 45 % too long in 2026."]
+    if len(units) >= max(3, total // 2):
+        lines += ["", "%d of the %d units are on battery: the grid is lost on a large part of the site." % (len(units), total)]
+    lines += ["", "SuAI only reports: it has not acted on the plant."]
+    shown = ", ".join(names[:6]) + (" and %d more" % (len(names) - 6) if len(names) > 6 else "")
+    return "[SuAI] UPS on battery: %s" % shown, "\n".join(lines) + "\n"
+
+
 def run(args):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     rules = load_rules(args.rules)
@@ -283,6 +325,19 @@ def run(args):
                         except Exception as exc:
                             ups_retry = t0 + 600
                             log.warning("UPS mail failed: %s", str(exc)[:200])
+                # a UPS stays on battery: its supply is lost and no generator took over; mail after 3 min, once per episode
+                if args.mail and t0 >= ups_retry:
+                    longer = tracker.ups_on_battery(t0)
+                    if longer:
+                        try:
+                            extra = ups_battery_extra(longer)
+                            got, _ = jchv.fetch(extra, timeout=20)
+                            from . import mailer
+                            mailer.send(mailer.load(args.mail), *ups_battery_mail(longer, ups_total, ups_desc, dict(zip(extra, got))))
+                            tracker.mark_mailed([i for i, _, _ in longer], t0)
+                        except Exception as exc:
+                            ups_retry = t0 + 600
+                            log.warning("UPS battery mail failed: %s", str(exc)[:200])
                 # the changeover switch connects the buildings to nothing: mail after 2 min (a return to the grid can take 44 s)
                 if values[mains.SWITCH] == "2":
                     switch_since = switch_since or t0

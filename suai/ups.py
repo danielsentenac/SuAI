@@ -14,6 +14,7 @@ from .store import Store
 
 RBT_CHANGE = 0.15   # relative change of the remaining battery time worth a line in the weekly report
 SILENT_AFTER = 600  # s a UPS may stay without communication before a mail (past losses: 70 s, or more than a day)
+ON_BATTERY_AFTER = 180  # s on battery before a mail: in a normal outage the generators take over within 63 s
 
 
 def describe(path="config/ups.csv"):
@@ -30,15 +31,25 @@ def describe(path="config/ups.csv"):
     return out
 
 
-def silent(rows, now, after=SILENT_AFTER):
-    """rows: (event id, channel, start) of open events on communication statuses.
-    Returns [(event id, UPS name, start)] of the UPS units that have not communicated for `after` seconds."""
+def _units(rows, now, after, suffix):
     out = []
     for i, ch, start in rows:
-        m = re.match(r"INF_(\w*UPS\w*)_COM_ST$", ch)
+        m = re.match(r"INF_(\w*UPS\w*)%s$" % suffix, ch)
         if m and now - start >= after:
             out.append((i, m.group(1), start))
     return out
+
+
+def on_battery(rows, now, after=ON_BATTERY_AFTER):
+    """rows: (event id, channel, start) of open "running on battery" events.
+    Returns [(event id, UPS name, start)] of the units on battery for `after` seconds."""
+    return _units(rows, now, after, "_BATTERY_WORK_ST")
+
+
+def silent(rows, now, after=SILENT_AFTER):
+    """rows: (event id, channel, start) of open events on communication statuses.
+    Returns [(event id, UPS name, start)] of the UPS units that have not communicated for `after` seconds."""
+    return _units(rows, now, after, "_COM_ST")
 
 
 def devices(channels_file):
