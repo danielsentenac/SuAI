@@ -13,6 +13,32 @@ import numpy as np
 from .store import Store
 
 RBT_CHANGE = 0.15   # relative change of the remaining battery time worth a line in the weekly report
+SILENT_AFTER = 600  # s a UPS may stay without communication before a mail (past losses: 70 s, or more than a day)
+
+
+def describe(path="config/ups.csv"):
+    """name -> {label, place, serves, interlock} from the UPS list (taken from the UPS server configuration)."""
+    out = {}
+    p = pathlib.Path(path)
+    if not p.exists():
+        return out
+    for line in p.read_text().splitlines():
+        if not line.strip() or line.startswith("#") or line.startswith("name;"):
+            continue
+        f = (line.split(";") + [""] * 5)[:5]
+        out[f[0]] = {"place": f[1], "label": f[2], "serves": f[3], "interlock": f[4]}
+    return out
+
+
+def silent(rows, now, after=SILENT_AFTER):
+    """rows: (event id, channel, start) of open events on communication statuses.
+    Returns [(event id, UPS name, start)] of the UPS units that have not communicated for `after` seconds."""
+    out = []
+    for i, ch, start in rows:
+        m = re.match(r"INF_(\w*UPS\w*)_COM_ST$", ch)
+        if m and now - start >= after:
+            out.append((i, m.group(1), start))
+    return out
 
 
 def devices(channels_file):

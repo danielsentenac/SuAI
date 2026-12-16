@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_open ON events(end);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS mailed (event_id INTEGER PRIMARY KEY, t REAL);  -- events already announced by mail
 """
 
 
@@ -103,6 +104,17 @@ class Tracker:
             if ch in defs:
                 why = "; ".join(golden.failing(defs[ch], values, labels))
                 self.db.execute("UPDATE events SET detail=? WHERE id=?", (why or "every condition held again at the same reading", i))
+        self.db.commit()
+
+    def ups_silent(self, now):
+        """UPS units without communication for long enough, not yet announced: [(event id, name, start)]."""
+        from . import ups
+        rows = self.db.execute("SELECT id, channel, start FROM events WHERE end IS NULL AND channel LIKE 'INF_%UPS%_COM_ST'"
+                               " AND id NOT IN (SELECT event_id FROM mailed)").fetchall()
+        return ups.silent(rows, now)
+
+    def mark_mailed(self, ids, t):
+        self.db.executemany("INSERT OR IGNORE INTO mailed VALUES (?, ?)", [(i, t) for i in ids])
         self.db.commit()
 
     def events(self):
@@ -174,6 +186,36 @@ def supply_mail(since, places, values):
     return "[SuAI] POWER: %s on batteries, no generator" % ", ".join(b for b, _ in places), "\n".join(lines) + "\n"
 
 
+def ups_silent_mail(units, total, desc, values):
+    """Mail sent when UPS units stop communicating with the UPS server. units: [(event id, name, start)]."""
+    from . import ups
+    names = [u for _, u, _ in units]
+    many = len(units) >= max(3, total // 2)
+    lines = ["These UPS units have not communicated with the UPS server (UpsServer3) for more than %d minutes:" % (
+                 ups.SILENT_AFTER // 60), ""]
+    for _, u, start in units:
+        d = desc.get(u, {})
+        what = ", ".join(x for x in (d.get("label"), d.get("place")) if x)
+        lines.append("  %-14s %-12s seen silent by SuAI since %s UTC (status %s)" % (
+            u, "(%s)" % what if what else "", time.strftime("%d %b %Y %H:%M", time.gmtime(start)), values.get("INF_%s_COM_ST" % u)))
+        if d.get("serves"):
+            lines.append("  %-14s feeds: %s" % ("", d["serves"]))
+        if d.get("interlock"):
+            lines.append("  %-14s automatic switch-off at 20 %% charge, now unable to act: %s" % ("", d["interlock"]))
+    lines += ["", "While a unit is silent its charge and state are unknown: if it goes on battery nobody knows how long is left,",
+              "its alarms cannot fire and the switch-off the UPS server does at 20 % charge cannot act.",
+              "On 11 November 2026 the three Central Building units and N330_UPS stopped communicating when their",
+              "batteries ran out, and stayed silent for weeks without anyone noticing."]
+    if many:
+        lines += ["", "%d of the %d units are silent at once: the UPS server itself or its network is probably down." % (len(units), total)]
+    else:
+        lines += ["", "Check the communication card and the network connection of the unit, and restart it."]
+    lines += ["", "SuAI only reports: it has not acted on the plant."]
+    subject = ("[SuAI] UPS server: %d of %d UPS not communicating" % (len(units), total) if many
+               else "[SuAI] UPS not communicating: %s" % ", ".join(names))
+    return subject, "\n".join(lines) + "\n"
+
+
 def run(args):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     rules = load_rules(args.rules)
@@ -184,6 +226,9 @@ def run(args):
                     | set(mains.switch_channels()) | set(mains.channels())) - {mains.SWITCH})  # the switch state is computed here
     switch_since, switch_mailed = None, False
     supply_since, supply_mailed = None, False
+    from . import ups
+    ups_desc, ups_retry = ups.describe(), 0.0
+    ups_total = sum(1 for r in rules if r["channel"].startswith("INF_") and "UPS" in r["channel"] and r["channel"].endswith("_COM_ST"))
     held = {r["channel"] for r in rules if r["category"] == "Board"}    # board meters read 0 for 1-4 s now and then
     previous = {}
     root = pathlib.Path(args.data)
@@ -226,6 +271,18 @@ def run(args):
                             log.warning("supply mail failed: %s", str(exc)[:200])
                 else:
                     supply_since, supply_mailed = None, False
+                # a UPS stops communicating: its charge is unknown and its 20 % switch-off cannot act; mail after 10 min,
+                # once per episode (kept in the database, so a restart does not mail again)
+                if args.mail and t0 >= ups_retry:
+                    quiet = tracker.ups_silent(t0)
+                    if quiet:
+                        try:
+                            from . import mailer
+                            mailer.send(mailer.load(args.mail), *ups_silent_mail(quiet, ups_total, ups_desc, values))
+                            tracker.mark_mailed([i for i, _, _ in quiet], t0)
+                        except Exception as exc:
+                            ups_retry = t0 + 600
+                            log.warning("UPS mail failed: %s", str(exc)[:200])
                 # the changeover switch connects the buildings to nothing: mail after 2 min (a return to the grid can take 44 s)
                 if values[mains.SWITCH] == "2":
                     switch_since = switch_since or t0
