@@ -460,7 +460,7 @@ def comm_mail(task, due, every, rules, values):
             ind = "    " if task == "VACUUM" else "  "
             if task == "VACUUM":
                 out.append("  %s" % app)
-            for rk in dict.fromkeys(rack_of(e[1]) for e in racked if application(e[1]) == app):
+            for rk in sorted({rack_of(e[1]) for e in racked if application(e[1]) == app}):
                 mine = [e for e in racked if rack_of(e[1]) == rk]
                 head = [e for e in mine if e[1].endswith("RackStatus")]
                 title = "rack %s%s" % (rk, " (%s)" % desc[rk] if rk in desc else "")
