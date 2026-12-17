@@ -440,6 +440,8 @@ def _when(t):
 def _value(e):
     """The value of an event, with the meaning of an error code when it is known."""
     from .status import meaning
+    if e["kind"] == "nodata":                                   # the label says what the channel would tell, not a fact
+        return "%s (no data: the channel is not published, its state is unknown)" % e["last_value"]
     text = meaning(e["category"], e["channel"], e["last_value"])
     if e["category"] == "Golden" and e["end"] is None and e["kind"] == "anomaly":      # still failing: say what fails
         from . import golden

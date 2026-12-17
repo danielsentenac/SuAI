@@ -320,7 +320,8 @@ def describe(e):
                 e["cold"], r["label"], r["before"], r["max"], r["max"] / r["before"], r["last"],
                 "   ROSE from %s" % when(r["rose_at"]) if r["rose"] else ""))
     else:
-        out = ["%s (%s) x%.1f above its level of %.2e mbar   [%s]" % (e["label"], e["key"], e["peak"], e["base"], span)]
+        out = ["%s (%s) = %.2e mbar at its highest, x%.1f its usual level of %.2e mbar   [%s]" % (
+            e["label"], e["key"], e["peak"] * e["base"], e["peak"], e["base"], span)]
     out.append("      -> %s" % e["verdict"])
     for line in e["holding"] + e["moved"][:6]:
         out.append("      valve: %s" % line)

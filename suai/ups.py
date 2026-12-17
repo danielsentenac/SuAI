@@ -7,6 +7,7 @@ Channels come from the UpsServer3 server (names INF_<UPS>_...):
 """
 import pathlib
 import re
+import time
 
 import numpy as np
 
@@ -82,7 +83,8 @@ def measure(store, devs, now, days):
         first, last = (t < (seen[0] + 6 * 3600 if len(seen) else 0)), (t >= now - 6 * 3600)
         out.append({"ups": d, "charge": _mean(ubcl[last]), "charge_min": float(np.nanmin(col(0, "min"))) if np.isfinite(ubcl).any() else float("nan"),
                     "rbt0": _mean(rbt[first]), "rbt": _mean(rbt[last]),
-                    "on_battery": int((col(2, "max") == 1).sum()), "no_mains": int((col(3, "min") == 0).sum()),
+                    "on_battery": int((col(2, "max") == 1).sum()),
+                    "battery_from": float(t[col(2, "max") == 1][0]) if (col(2, "max") == 1).any() else None, "no_mains": int((col(3, "min") == 0).sum()),
                     "minutes": int(np.isfinite(ubcl).sum())})
     return out
 
@@ -97,7 +99,7 @@ def section(rows, days, full):
             change = (r["rbt"] - r["rbt0"]) / r["rbt0"] if r["rbt0"] > 0 else 0.0
             flags = []
             if r["on_battery"]:
-                flags.append("ON BATTERY %d min" % r["on_battery"])
+                flags.append("ON BATTERY %d min from %s UTC" % (r["on_battery"], time.strftime("%d %b %H:%M", time.gmtime(r["battery_from"]))))
             if r["no_mains"]:
                 flags.append("input mains absent %d min" % r["no_mains"])
             if r["charge_min"] < 99.5:

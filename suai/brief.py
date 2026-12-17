@@ -20,12 +20,18 @@ PER_TASK = 3
 SYSTEM = """You write the weekly mail of the automatic supervisor of the Virgo site infrastructure (vacuum, clean rooms,
 oxygen sensors, nitrogen tanks, power supplies, air conditioning). The full report is on a web page; the mail must be
 short. For each task you are given its chapter of the weekly report. Return, per task, the main NEW issues of the week:
-- at most 3 per task, each one line of at most 180 characters: what, where (place or channel as written in the chapter),
-  and when (day, time UTC) when the chapter gives it;
+- at most 3 per task, each one line of at most 240 characters: what, where (place or channel as written in the chapter),
+  and when: always the day and time UTC the chapter gives for it;
 - only problems that appeared or happened during the week: an anomaly new and still present, an alert mailed, a fault,
   a loop out of its setpoint, a counter or sensor that stopped; not items described as known, not things that are normal;
 - when the issue rests on a reading, write the channel name and its value as the chapter gives them
   (e.g. "VAC_DELTAP3_PRESSURE = +7 Pa against the Main Hall"); never invent a channel name;
+- a rise or a change: give the value reached and the usual (reference) level, both as the chapter gives them;
+- a status value: keep the meaning the chapter gives next to it (e.g. "= 1025: fault to be reset + fault (or module offline)");
+- several units with the same issue: name every one of them, none left out (e.g. "CB UPS1, CB UPS2 and CB UPS3");
+- keep "for <duration> from <time>" and "since <time>" exactly as written: an issue that lasted a while and ended is not
+  "since"; "no data" (NOTEXIST) means the channel is not published and its state is unknown: say "no data", never
+  turn the label of such a channel into a fact;
 - only facts written in the chapter, no cause and no advice;
 - an empty list for a task with nothing new."""
 SCHEMA = {"type": "object", "required": ["tasks"], "properties": {"tasks": {"type": "array", "items": {
@@ -90,18 +96,10 @@ def compose(r, found, model):
     subject = "[SuAI] Weekly report, %s: %s" % (time.strftime("%d %b %Y", time.gmtime(r["t1"])),
                                                  "%d new issue%s" % (n, "" if n == 1 else "s") if n else "nothing new")
     out = ["SuAI weekly report, %s to %s UTC" % (when(r["t0"]), when(r["t1"])), ""]
-    quiet = [t for t, v in found.items() if not v]
-    if n:
-        out.append("New issues of the week:")
-        for t, v in found.items():
-            if v:
-                out.append("")
-                out.append(t)
-                out += ["  - " + x for x in v]
-        out.append("")
-    if quiet:
-        out.append("Nothing new: %s." % ", ".join(quiet))
-        out.append("")
+    out.append("New issues of the week:")
+    for t, v in found.items():
+        out += ["", t] + (["  - " + x for x in v] if v else ["  nothing new"])
+    out.append("")
     out += links(r)
     out += ["", "Each task page ends with a logbook entry ready to publish." if (r.get("drafts")) else "",
             "Issues chosen by the language model %s of the supervisor computer; the report is the reference." % model if model else

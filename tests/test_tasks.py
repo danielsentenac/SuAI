@@ -667,8 +667,8 @@ def test_weekly_brief(monkeypatch):
     r = {"kind": "weekly", "day": "2026-12-15", "t0": 1797000000.0, "t1": 1797600000.0, "drafts": True}
     subject, body = brief.compose(r, found, model)
     assert subject == "[SuAI] Weekly report, 18 Dec 2026: 1 new issue"
-    assert "https://example/suai/reports/weekly/2026-12-15/index.html" in body and "Nothing new: CLEAN ROOMS" in body
-    assert len(body.splitlines()) < 20
+    assert "https://example/suai/reports/weekly/2026-12-15/index.html" in body and "CLEAN ROOMS\n  nothing new" in body
+    assert len(body.splitlines()) < 32
 
 
 def test_o2_status_meaning():

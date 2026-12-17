@@ -47,6 +47,9 @@ the same equipment. Write a short, factual entry in English for the people of th
 - a text that starts with one sentence summing up the week, then lists the notable facts with their dates and times (UTC)
   and the place or equipment, as short lines starting with "- "; when a fact rests on a reading, write the channel
   name and its value as the chapter gives them (e.g. "VAC_DELTAP3_PRESSURE = +7 Pa"); never invent a channel name;
+- a rise: the value reached and the usual level; a status value: its meaning as the chapter gives it; several units
+  with the same issue: name them all; keep "for ... from ..." and "since ..." as written; "no data" (NOTEXIST) means
+  the channel is not published: never turn its label into a fact;
 - only facts present in the chapter or the alerts: no cause, no advice, no number that is not in them;
 - when nothing notable happened, say so in one or two lines;
 - do not mention the supervisor, the report or the language model; do not sign;
