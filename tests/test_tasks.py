@@ -490,6 +490,30 @@ def test_ups_stops_communicating(tmp_path):
     assert subject == "[SuAI] UPS server: 20 of 38 UPS not communicating" and "server itself" in text
 
 
+def test_vacuum_rack_stops_communicating(tmp_path):
+    """17 Dec 2026 13:37 UTC: the 900N rack stops answering the vacuum server (RackStatus -1 then -2)."""
+    from suai import statuswatch, alertlog
+    rules = [{"category": "Rack", "label": "900N", "channel": "VAC_TUBE900N_RackStatus", "rule": "in:-1|-2", "limit": ""},
+             {"category": "Valve", "label": "V31 900N", "channel": "VAC_TUBE900N_I2C_V31ST", "rule": "in:2", "limit": ""},
+             {"category": "Rack", "label": "MOB1", "channel": "VAC_PCOUNTERMOB1_RackStatus", "rule": "in:-1|-2", "limit": ""}]
+    tr = statuswatch.Tracker(tmp_path / "s.sqlite")
+    t = 1797514620.0
+    ok = {"VAC_TUBE900N_RackStatus": "0", "VAC_TUBE900N_I2C_V31ST": "1", "VAC_PCOUNTERMOB1_RackStatus": "0"}
+    tr.update(t - 10, rules, ok)
+    tr.update(t, rules, dict(ok, VAC_TUBE900N_RackStatus="-1", VAC_PCOUNTERMOB1_RackStatus="-2"))
+    lost = dict(ok, VAC_TUBE900N_RackStatus="-2", VAC_TUBE900N_I2C_V31ST="NOTEXIST", VAC_PCOUNTERMOB1_RackStatus="-2")
+    tr.update(t + 60, rules, lost)
+    assert tr.racks_silent(t + 300) == []                                # 10 min first
+    due = tr.racks_silent(t + 600)
+    assert [ch for _, ch, _ in due] == ["VAC_TUBE900N_RackStatus"]        # counter racks belong to the clean-room watch
+    subject, text = statuswatch.rack_silent_mail(due, rules, lost, tr.racks_silent_all())
+    assert subject == "[SuAI] Vacuum rack not communicating: 900N" and alertlog.task_of(subject) == "VACUUM"
+    assert "VAC_TUBE900N_RackStatus = -2: communication error" in text and "17 Dec 2026 13:37 UTC" in text
+    assert "without data now: VAC_TUBE900N_I2C_V31ST" in text
+    tr.mark_mailed([i for i, _, _ in due], t + 600)
+    assert tr.racks_silent(t + 7200) == []                               # once per silence
+
+
 def test_ups_on_battery_too_long(tmp_path):
     from suai import statuswatch, ups
     rules = [{"category": "UPS", "label": "%s: running on battery" % u, "channel": "INF_%s_BATTERY_WORK_ST" % u,

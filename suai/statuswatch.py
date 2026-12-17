@@ -206,6 +206,24 @@ class Tracker:
                 out.append((i, m.group(1)) + self._silence(i))
         return out
 
+    def racks_silent(self, now):
+        """Vacuum racks without communication for RACK_SILENT_AFTER seconds, whose silence is not announced yet:
+        [(event id, rack channel, start of the silence)]. Particle-counter racks are left to the clean-room watch."""
+        out = []
+        for i, ch, _ in self._unmailed("VAC_%_RackStatus"):
+            if ch.startswith("VAC_PCOUNTER"):
+                continue
+            first, _pre, told = self._silence(i)
+            if told is None and now - first >= RACK_SILENT_AFTER:
+                out.append((i, ch, first))
+        return out
+
+    def racks_silent_all(self):
+        """Every vacuum rack not communicating now: [(event id, channel, start of the silence, preexisting, announced at)]."""
+        return [(i, ch) + self._silence(i) for i, ch in self.db.execute(
+            "SELECT id, channel FROM events WHERE end IS NULL AND kind='anomaly' AND channel LIKE 'VAC_%_RackStatus'"
+            " AND channel NOT LIKE 'VAC_PCOUNTER%' ORDER BY start, channel")]
+
     def ups_on_battery(self, now):
         """UPS units running on battery for long enough, not yet announced: [(event id, name, start)].
         Once one unit is due, the others already on battery for a minute come in the same mail (an outage puts
@@ -299,6 +317,44 @@ def supply_mail(since, places, values):
                 lines.append("  %-30s %s" % (c, values.get(c)))
     lines += ["", "SuAI only reports: it has not acted on the plant."]
     return "[SuAI] POWER: %s on batteries, no generator" % ", ".join(b for b, _ in places), "\n".join(lines) + "\n"
+
+
+def rack_silent_mail(racks, rules, values, others=()):
+    """Mail sent when vacuum racks stop communicating with the vacuum server. racks: [(event id, channel, start)] newly
+    silent; others: [(event id, channel, start, preexisting, announced at)] of every rack silent now."""
+    from . import status
+    day = lambda t: time.strftime("%d %b %Y %H:%M", time.gmtime(t))
+    label = {r["channel"]: r["label"].strip() for r in rules}
+    pre = {o[0] for o in others if o[3]}
+    names = [label.get(ch, ch) for _, ch, _ in racks]
+    rest = [o for o in others if o[1] not in {ch for _, ch, _ in racks}]
+
+    def rack(ch, since):
+        v = values.get(ch)
+        out = ["  %-8s %s (%s = %s: %s)" % (label.get(ch, ch), since, ch, v,
+                                           status.VALUES.get("Rack", {}).get(str(v), "communication error"))]
+        prefix = ch[:-len("RackStatus")]
+        lost = sorted({r["channel"] for r in rules if r["channel"].startswith(prefix) and r["channel"] != ch
+                       and str(values.get(r["channel"])) in ("None", "NOTEXIST")})
+        if lost:
+            out.append("  %-8s without data now: %s" % ("", ", ".join(lost)))
+        return out
+
+    lines = ["These vacuum racks have not communicated with the vacuum server for more than %d minutes:" % (
+                 RACK_SILENT_AFTER // 60), ""]
+    for i, ch, start in racks:
+        lines += rack(ch, ("already silent when SuAI started watching it, %s UTC" if i in pre else "silent since %s UTC") % day(start))
+    if rest:
+        lines += ["", "Also not communicating, already announced:"]
+        for _, ch, start, p, told in rest:
+            since = ("already silent when SuAI started watching it, %s UTC" if p else "silent since %s UTC") % day(start)
+            lines += rack(ch, since + ("; announced %s" % time.strftime("%d %b", time.gmtime(told)) if told else ""))
+    lines += ["", "While a rack is silent the gauges, pumps and valves it reads are unknown to the vacuum server:",
+              "their values are not updated and their alarms cannot fire.",
+              "", "Check the power and the network connection of the rack.",
+              "", "SuAI only reports: it has not acted on the plant."]
+    subject = "[SuAI] Vacuum rack not communicating: %s" % ", ".join(names + [label.get(o[1], o[1]) for o in rest])
+    return subject, "\n".join(lines) + "\n"
 
 
 def ups_silent_mail(units, total, desc, values, others=()):
@@ -469,6 +525,17 @@ def run(args):
                         except Exception as exc:
                             ups_retry = t0 + 600
                             log.warning("UPS mail failed: %s", str(exc)[:200])
+                # a vacuum rack stops communicating: what it reads is unknown; mail after 10 min, once per silence
+                if args.mail and t0 >= ups_retry:
+                    racks = tracker.racks_silent(t0)
+                    if racks:
+                        try:
+                            from . import mailer
+                            mailer.send(mailer.load(args.mail), *rack_silent_mail(racks, rules, values, tracker.racks_silent_all()))
+                            tracker.mark_mailed([i for i, _, _ in racks], t0)
+                        except Exception as exc:
+                            ups_retry = t0 + 600
+                            log.warning("rack mail failed: %s", str(exc)[:200])
                 # a UPS stays on battery: its supply is lost and no generator took over; mail after 3 min, once per episode
                 if args.mail and t0 >= ups_retry:
                     longer = tracker.ups_on_battery(t0)
@@ -648,6 +715,7 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
 HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Room", "Fuel")
 HVAC_AFTER = {"Boiler": 900, "Chilled water": 900, "Air compressor": 600, "Room": 1200, "Fuel": 60}
 REMAIL_AFTER = 6 * 3600
+RACK_SILENT_AFTER = 600  # s a vacuum rack may stay without communication before a mail
 NODATA_AFTER = 1800  # s without data before it counts as a change (a producer restart is shorter)
 CHAIN_GAP = 120  # s: events of a channel closer than this belong to one episode (a status flickering to NOTEXIST)
 TASKS = (
