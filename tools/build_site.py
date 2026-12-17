@@ -197,9 +197,9 @@ def visual_report(out, data, r):
         drafts = logdraft.stored(data, r["kind"], r["day"])
         for name, tasks in ALERT_TASKS.items():                 # last section of each task page: the logbook drafts
             page = folder / "tasks" / name / "index.html"
-            cards = "".join(draft_card(drafts[t]) for t in tasks if t in drafts)
-            if cards and page.exists():
-                page.write_text(with_drafts(page.read_text(), cards))
+            entries = "".join(draft_card(drafts[t]) for t in tasks if t in drafts)
+            if entries and page.exists():
+                page.write_text(with_drafts(page.read_text(), entries))
         lead = ("%s, in figures: each page shows the state at the end of the period, %s, and the anomalies of the period. "
                 "<a href=\"../%s.html\">The same report as text</a>." % (title, stamp(r["t1"]), r["day"]))
         body = '<section><h2>Pages of this report</h2><div class="tasks">%s</div></section>' % cards(made)
