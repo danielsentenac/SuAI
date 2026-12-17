@@ -345,6 +345,34 @@ def application(channel):
     return next((a for a, prefix in APPLICATIONS if channel.startswith(prefix)), "Virgo")
 
 
+_RACKS = None
+
+
+def rack_descriptions(path="config/racks.csv"):
+    """{rack: description} of the racks of the vacuum servers (DEVICE lines of their configuration)."""
+    global _RACKS
+    if _RACKS is None:
+        p = pathlib.Path(path)
+        _RACKS = dict(l.split(";", 1) for l in p.read_text().splitlines()
+                      if l.strip() and not l.startswith(("#", "rack;"))) if p.exists() else {}
+    return _RACKS
+
+
+def rack_of(channel):
+    """Rack of a communication channel, as in its name: VAC_<rack>_..., the 1500 m laboratory racks being LAB1500N_<n>."""
+    if not is_comm(channel):
+        return None
+    m = re.match(r"VAC_(LAB1500N_\d+|[A-Za-z0-9]+)_", channel)
+    return m.group(1) if m else None
+
+
+def instrument_of(channel):
+    """Instrument of a communication status channel, e.g. VAC_LAB1500N_2_P21COMST -> P21, VAC_TUBE1500W_M2_SICEM_COMERR_ST
+    -> M2_SICEM (communication error flag)."""
+    rest = channel[len("VAC_%s_" % rack_of(channel)):]
+    return re.sub(r"_?(COMST|COMERR_ST)$", "", rest)
+
+
 def is_comm(channel):
     return channel.endswith(COMM_SUFFIXES)
 
@@ -395,10 +423,13 @@ def comm_mail(task, due, every, rules, values):
     noun = {"Rack": "rack", "Instrument com": "instrument"}
 
     def name(e):
-        _, ch, cat, label, kind = e[:5]
-        return ("%s %s" % (noun[cat], label.strip()) if cat in noun else label.strip()) if is_comm(ch) else ch
+        ch = e[1]
+        rk = rack_of(ch)
+        if not rk:
+            return ch
+        return "rack %s" % rk if ch.endswith("RackStatus") else "%s %s" % (rk, instrument_of(ch))
 
-    def unit(e, told=None):
+    def state(e, told):
         _, ch, cat, label, kind, first, pre, _t, _ = e
         v = values.get(ch)
         since = ("already %s when SuAI started watching it, %s UTC" if pre else "%s since %s UTC") % (
@@ -406,14 +437,15 @@ def comm_mail(task, due, every, rules, values):
         if told:
             since += "; announced %s" % time.strftime("%d %b", time.gmtime(told))
         what = status.VALUES.get("Rack", {}).get(str(v), "no communication") if kind == "anomaly" else "no data"
-        out = ["  %s: %s (%s = %s: %s)" % (name(e), since, ch, v, what)]
-        if is_comm(ch):
-            prefix = ch[:-len(next(x for x in COMM_SUFFIXES if ch.endswith(x)))]
-            lost = sorted({r["channel"] for r in rules if r["channel"].startswith(prefix) and r["channel"] != ch
-                           and str(values.get(r["channel"])) in ("None", "NOTEXIST")})
-            if lost:
-                out.append("    without data now: %s" % ", ".join(lost))
-        return out
+        return "%s (%s = %s: %s)" % (since, ch, v, what)
+
+    def lost(ch, indent):
+        if not is_comm(ch):
+            return []
+        prefix = ch[:-len(next(x for x in COMM_SUFFIXES if ch.endswith(x)))]
+        gone = sorted({r["channel"] for r in rules if r["channel"].startswith(prefix) and r["channel"] != ch
+                       and str(values.get(r["channel"])) in ("None", "NOTEXIST")})
+        return ["%s  without data now: %s" % (indent, ", ".join(gone))] if gone else []
 
     ids = {e[0] for e in due}
     rest = [e for e in every if e[0] not in ids]
@@ -421,13 +453,27 @@ def comm_mail(task, due, every, rules, values):
                  task, COMM_SILENT_AFTER // 60, NODATA_AFTER // 60), ""]
 
     def grouped(rows, told):
-        out, apps = [], ["Virgo"] + [a for a, _ in APPLICATIONS]
-        for app in sorted({application(e[1]) for e in rows}, key=apps.index):
+        """Units by application (vacuum), then by rack (one thread of the vacuum server), then by instrument."""
+        out, apps, desc = [], ["Virgo"] + [a for a, _ in APPLICATIONS], rack_descriptions()
+        racked = [e for e in rows if rack_of(e[1])]
+        for app in sorted({application(e[1]) for e in racked}, key=apps.index):
+            ind = "    " if task == "VACUUM" else "  "
             if task == "VACUUM":
                 out.append("  %s" % app)
-            for e in rows:
-                if application(e[1]) == app:
-                    out += [("  " if task == "VACUUM" else "") + l for l in unit(e, e[7] if told else None)]
+            for rk in dict.fromkeys(rack_of(e[1]) for e in racked if application(e[1]) == app):
+                mine = [e for e in racked if rack_of(e[1]) == rk]
+                head = [e for e in mine if e[1].endswith("RackStatus")]
+                title = "rack %s%s" % (rk, " (%s)" % desc[rk] if rk in desc else "")
+                if head:
+                    out += ["%s%s: %s" % (ind, title, state(head[0], head[0][7] if told else None))] + lost(head[0][1], ind)
+                else:
+                    out.append(ind + title)
+                for e in mine:
+                    if e not in head:
+                        out += ["%s  %s: %s" % (ind, instrument_of(e[1]), state(e, e[7] if told else None))] + lost(e[1], ind + "  ")
+        for e in rows:
+            if not rack_of(e[1]):
+                out.append("  %s: %s" % (e[1], state(e, e[7] if told else None)))
         return out
 
     lines += grouped(due, False)

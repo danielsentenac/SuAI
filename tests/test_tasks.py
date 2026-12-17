@@ -520,14 +520,17 @@ def test_units_stop_communicating(tmp_path):
     assert [e[1] for e in every] == ["VAC_CRYOLINK_MG_COMST", "VAC_TUBE900N_RackStatus"]   # silent from the start: listed
     assert [e[1] for e in due["CLEAN ROOMS"][1]] == ["VAC_PCOUNTERNE_PC3_COMST"]          # PC1 of NE is not installed
     subject, text = statuswatch.comm_mail("VACUUM", d, every, rules, lost)
-    assert subject == "[SuAI] Vacuum: not communicating: rack 900N (2 in all)" and alertlog.task_of(subject) == "VACUUM"
+    assert subject == "[SuAI] Vacuum: not communicating: rack TUBE900N (2 in all)" and alertlog.task_of(subject) == "VACUUM"
     assert "VAC_TUBE900N_RackStatus = -2: communication error" in text and "17 Dec 2026 13:37 UTC" in text
     assert "without data now: VAC_TUBE900N_I2C_V31ST" in text
-    assert "\n  Virgo\n    rack 900N: silent since" in text                # vacuum units grouped by application
+    assert "\n  Virgo\n    rack TUBE900N: silent since" in text                # vacuum units grouped by application
     assert statuswatch.application("VAC_LAB1500N_2_P21COMST") == "Lab1500N"
+    assert (statuswatch.rack_of("VAC_LAB1500N_2_P21COMST"), statuswatch.instrument_of("VAC_LAB1500N_2_P21COMST")) == ("LAB1500N_2", "P21")
+    assert statuswatch.instrument_of("VAC_TUBE1500W_M2_SICEM_COMERR_ST") == "M2_SICEM"
+    assert "\n    rack CRYOLINK\n      MG: already silent" in text                # instruments under their rack
     assert statuswatch.application("VAC_RGA1500N_M3_COMST") == "Virgo"
     subject, _ = statuswatch.comm_mail("CLEAN ROOMS", *due["CLEAN ROOMS"], rules, lost)
-    assert subject == "[SuAI] Clean rooms: not communicating: instrument PCOUNTERNE_PC3"
+    assert subject == "[SuAI] Clean rooms: not communicating: PCOUNTERNE PC3"
     assert alertlog.task_of(subject) == "CLEAN ROOMS"
     for task, (d, _e) in due.items():
         tr.mark_mailed([e[0] for e in d], t + 660)

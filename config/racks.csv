@@ -1,0 +1,22 @@
+# Racks of the vacuum servers, one Modbus thread each (DEVICE lines of the server configuration; Lab1500NVac1 serves
+# the 1500 m laboratory and test stations). rack: name in the channels (VAC_<rack>_...); description: as in the configuration.
+rack;description
+LAB1500N_1;SICEM 2
+LAB1500N_2;MaxiGauge, DCU, camera pan
+LAB1500N_3;camera tronco
+LAB1500N_4;camera 3
+LAB1500N_5;SICEM 1
+LAB1500N_7;temperature sensors (Arduino 16)
+LAB1500N_8;laboratory air conditioning
+PCOUNTER1500N;particle counter, 1500 N clean room
+PCOUNTER1500W;particle counters, 1500 W
+PCOUNTERMOB1;mobile particle counter 1
+PCOUNTERMOB2;mobile particle counter 2
+PCOUNTERMOB3;mobile particle counter 3
+TUBE1500W;tube test at 1500 W
+CRYO1500W;cryotrap test at 1500 W
+DELTAP1;delta P 1
+DELTAP2;delta P 2
+DELTAP3;delta P 3
+DELTAP4;delta P 4
+DELTAP5;delta P 5
