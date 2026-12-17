@@ -337,6 +337,14 @@ COMM_SUBJECT = {"VACUUM": "Vacuum", "CLEAN ROOMS": "Clean rooms", "O2 SENSORS": 
 POWER_CATEGORIES = ("Mains", "Board", "Grid", "Switch")
 
 
+APPLICATIONS = (("Lab1500N", "VAC_LAB1500N_"), ("CRYO1500W", "VAC_CRYO1500W_"), ("TUBE1500W", "VAC_TUBE1500W_"))
+
+
+def application(channel):
+    """Vacuum application of a channel: one of the 1500 m test installations, or Virgo."""
+    return next((a for a, prefix in APPLICATIONS if channel.startswith(prefix)), "Virgo")
+
+
 def is_comm(channel):
     return channel.endswith(COMM_SUFFIXES)
 
@@ -411,12 +419,20 @@ def comm_mail(task, due, every, rules, values):
     rest = [e for e in every if e[0] not in ids]
     lines = ["%s: these units do not communicate (no answer for more than %d minutes, or no data for more than %d):" % (
                  task, COMM_SILENT_AFTER // 60, NODATA_AFTER // 60), ""]
-    for e in due:
-        lines += unit(e)
+
+    def grouped(rows, told):
+        out, apps = [], ["Virgo"] + [a for a, _ in APPLICATIONS]
+        for app in sorted({application(e[1]) for e in rows}, key=apps.index):
+            if task == "VACUUM":
+                out.append("  %s" % app)
+            for e in rows:
+                if application(e[1]) == app:
+                    out += [("  " if task == "VACUUM" else "") + l for l in unit(e, e[7] if told else None)]
+        return out
+
+    lines += grouped(due, False)
     if rest:
-        lines += ["", "Also not communicating:"]
-        for e in rest:
-            lines += unit(e, e[7])
+        lines += ["", "Also not communicating:"] + grouped(rest, True)
     lines += ["", "While a unit does not communicate, what it measures is unknown: its values are not updated and its alarms",
               "cannot fire.", "", "Check the power and the network connection of the unit.",
               "", "SuAI only reports: it has not acted on the plant."]
