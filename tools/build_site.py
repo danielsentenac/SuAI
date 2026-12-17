@@ -136,7 +136,8 @@ def unstable_card(data, name, t0, now):
     from suai import instability, statuswatch
     cats = {r["channel"]: r["category"] for r in statuswatch.load_rules(str(ROOT / "config" / "status_rules.csv"))}
     skip = instability.not_installed(str(ROOT / "config" / "not_installed.txt"))
-    by_task = instability.summarize(instability.gaps(data, t0, now), cats, t0, now, skip)
+    rows, first_poll = instability.gaps(data, t0, now)
+    by_task = instability.summarize(rows, cats, t0, now, skip, first_poll)
     units = [u for t in ALERT_TASKS[name] for u in by_task.get(t, [])]
     shown = sorted(p[len("VAC_"):].rstrip("_") for p in skip if p.startswith("VAC_")) if name == "vacuum" else ()
     return instability.card(units, t0, now, shown, "Unstable units: data that came and went")

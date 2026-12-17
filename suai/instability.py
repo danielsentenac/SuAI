@@ -57,35 +57,44 @@ def task_of(channel, category):
 
 
 def gaps(data, t0, t1):
-    """[(channel, start, end or None, preexisting)] of the spells without data overlapping [t0, t1)."""
+    """([(channel, start, end or None, preexisting)] of the spells without data overlapping [t0, t1), time the watch started)."""
     p = pathlib.Path(data) / "status.sqlite"
     if not p.exists():
-        return []
+        return [], None
     con = sqlite3.connect("file:%s?mode=ro" % p, uri=True)
     try:
+        row = con.execute("SELECT value FROM meta WHERE key='first_poll'").fetchone()
         return con.execute("SELECT channel, start, end, preexisting FROM gaps WHERE start < ? AND (end IS NULL OR end > ?)",
-                           (t1, t0)).fetchall()
+                           (t1, t0)).fetchall(), float(row[0]) if row else None
     except sqlite3.OperationalError:                       # a database from before the gaps were recorded
-        return []
+        return [], None
     finally:
         con.close()
 
 
-def summarize(rows, categories, t0, t1, skip=()):
+def summarize(rows, categories, t0, t1, skip=(), first_poll=None):
     """{task: [unit rows]} from the spells. A unit row: unit, channels, drops, missing (s), longest (s), longest_start,
-    ongoing (still missing at t1), permanent, colour. Rows sorted by drops (most first), the permanent ones last."""
-    spells = {}
-    for ch, start, end, _pre in rows:
+    ongoing (still missing at t1), permanent, known_from, colour. A unit is measured from when SuAI started watching it:
+    the start of the watch, or the start of a spell already there when its rule came in (before, nothing is known).
+    Rows sorted by drops (most first), the permanent ones last."""
+    spells, known = {}, {}
+    base = max(t0, first_poll or t0)
+    for ch, start, end, pre in rows:
         if ch.startswith(skip) or ch not in categories:
             continue
         task = task_of(ch, categories[ch])
         if not task:
             continue
         key = (task, unit_of(ch))
-        spells.setdefault(key, []).append((max(start, t0), min(end if end is not None else t1, t1), ch))
+        if pre:
+            known[key] = max(min(known.get(key, start), start), base)
+        spells.setdefault(key, []).append((start, end if end is not None else t1, ch))
     out = {}
     for (task, unit), sp in spells.items():
-        sp.sort()
+        k0 = known.get((task, unit), base)
+        sp = sorted((max(s, k0), min(e, t1), ch) for s, e, ch in sp if min(e, t1) > max(s, k0))
+        if not sp:
+            continue
         merged = []
         for s, e, ch in sp:
             if merged and s <= merged[-1][1] + JOIN:
@@ -94,13 +103,13 @@ def summarize(rows, categories, t0, t1, skip=()):
                 merged.append([s, e])
         missing = sum(e - s for s, e in merged)
         longest = max(merged, key=lambda m: m[1] - m[0])
-        permanent = missing >= PERMANENT * (t1 - t0)
+        permanent = missing >= PERMANENT * (t1 - k0)
         n = len(merged)
         colour = GREY if permanent else next(c for lo, hi, _l, c in CLASSES if n >= lo and (hi is None or n <= hi))
         out.setdefault(task, []).append({
             "unit": unit, "channels": sorted({ch for _s, _e, ch in sp}), "drops": n, "missing": missing,
             "longest": longest[1] - longest[0], "longest_start": longest[0], "ongoing": merged[-1][1] >= t1 - 1,
-            "permanent": permanent, "colour": colour})
+            "permanent": permanent, "known_from": k0, "colour": colour})
     for task in out:
         out[task].sort(key=lambda r: (r["permanent"], -r["drops"], -r["missing"], r["unit"]))
     return out
@@ -142,14 +151,15 @@ def card(units, t0, t1, skipped=(), title="Unstable units"):
     for u in units:
         ch = u["channels"]
         names = ", ".join(ch[:3]) + (" and %d more" % (len(ch) - 3) if len(ch) > 3 else "")
+        since = (" since SuAI watches it (%s UTC)" % day(u["known_from"])) if u["known_from"] > t0 + 60 else ""
         if u["permanent"]:
-            what, longest = "missing the whole period", "&ndash;"
+            what, longest = "missing the whole period" + since, "&ndash;"
         else:
             what = "%d drop%s" % (u["drops"], "" if u["drops"] == 1 else "s")
             longest = "%s (%s UTC)%s" % (duration(u["longest"]), day(u["longest_start"]), ", still missing" if u["ongoing"] else "")
         rows.append('<tr><td><span class="sw" style="background:%s"></span><b>%s</b></td><td>%s</td><td class="n">%s</td>'
                     '<td class="n">%.1f %%</td><td>%s</td><td class="small">%s</td></tr>' % (
-                        u["colour"], esc(u["unit"]), what, duration(u["missing"]), 100 * (1 - u["missing"] / (t1 - t0)),
+                        u["colour"], esc(u["unit"]), what, duration(u["missing"]), 100 * (1 - u["missing"] / (t1 - u["known_from"])),
                         longest, esc(names)))
     return (head + legend() + '<table class="list"><tr><th>Unit</th><th>Drops</th><th>Missing</th><th>Available</th>'
             '<th>Longest</th><th>Channels</th></tr>%s</table>' % "".join(rows) + note + "</section>\n")
