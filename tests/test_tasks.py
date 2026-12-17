@@ -589,15 +589,15 @@ def test_logbook_buffer_and_drafts(tmp_path, monkeypatch):
                                      "body": "WEB boiler shutdown, TB boiler low LPG pressure; DET fan coils stopped."}],
             day(now - 40 * 86400): [{"id": 69984, "when": day(now - 40 * 86400) + " · 09:36", "section": "On-call intervention",
                                       "author": "Oncall-system", "title": "On-call intervention", "body": "WAB ACS problem: AHU inverter shut down."}],
-            day(now - 300 * 86400): [{"id": 60000, "when": day(now - 300 * 86400) + " · 10:00", "section": "Vacuum",
+            day(now - 400 * 86400): [{"id": 60000, "when": day(now - 400 * 86400) + " · 10:00", "section": "Vacuum",
                                        "author": "x", "title": "old", "body": "boiler"}]}
     reader = lambda d: book.get(time.strftime("%d %b %Y", time.strptime(d, "%Y-%m-%d")), [])
     db = logbuffer.open_db(tmp_path)
-    assert logbuffer.refresh(db, now, reader=reader, pause=0) == 2              # the 300-day-old entry is outside the buffer
-    db.execute("INSERT INTO entries VALUES (1, ?, 's', 'a', 't', 'b')", (now - 400 * 86400,))
+    assert logbuffer.refresh(db, now, reader=reader, pause=0) == 2              # the 400-day-old entry is outside the buffer
+    db.execute("INSERT INTO entries VALUES (1, ?, 's', 'a', 't', 'b')", (now - 500 * 86400,))
     logbuffer.refresh(db, now, reader=reader, pause=0)
     assert db.execute("SELECT count(*) FROM entries").fetchone()[0] == 2         # pruned
-    assert [e["id"] for _, e in logbuffer.search(db, ["boiler", "WEB"], now - 183 * 86400, now)] == [70307]
+    assert [e["id"] for _, e in logbuffer.search(db, ["boiler", "WEB"], now - 365 * 86400, now)] == [70307]
     report = ("SuAI weekly report\n\n" + "=" * 78 + "\nTASK 6: AIR CONDITIONING (HVAC)\n" + "=" * 78 + "\n\n"
               "--- Alerts sent by mail ---\n05 Dec 00:47 UTC  HVAC: 2 problems: TB heating supply to CEB 51.4; WEB boiler: water out 46.2\n\n"
               "--- Regulation loops ---\n  West End building\n    Hot loop   21.0 / 22.0 °C\n        -> further than 0.5 °C from its setpoint for 30 % of the time\n"

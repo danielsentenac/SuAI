@@ -4,7 +4,7 @@ The listing of the logbook is read one day at a time (a day holds at most a few 
 query returns). Days already read are not read again, except the last two, which are refreshed; entries older than
 KEEP_DAYS are deleted. The buffer is used to point to earlier entries in the drafts of logbook entries (suai.logdraft).
 
-Run:  python3 -m suai.logbuffer daily --data /var/lib/suai           (first run: about 10 min to fill six months)
+Run:  python3 -m suai.logbuffer daily --data /var/lib/suai           (first run: about 20 min to fill a year)
       python3 -m suai.logbuffer search --data /var/lib/suai boiler TB
 """
 import argparse
@@ -15,7 +15,7 @@ import sqlite3
 import sys
 import time
 
-KEEP_DAYS = 183
+KEEP_DAYS = 365
 URL = "https://logbook.virgo-gw.eu/virgo/?r=%d"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entries (id INTEGER PRIMARY KEY, t REAL, section TEXT, author TEXT, title TEXT, body TEXT);

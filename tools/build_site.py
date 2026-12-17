@@ -131,7 +131,7 @@ def draft_card(d):
             '<p><button type="button" onclick="navigator.clipboard.writeText(this.nextElementSibling.textContent);this.textContent=\'Copied\'">Copy the entry</button>'
             '<textarea hidden>%s</textarea></p></section>\n') % (
         esc(d["task"].capitalize().replace("(ups)", "(UPS)").replace("(hvac)", "(HVAC)")), esc(d["section"]), by, esc(d["title"]), body,
-        ("<p>Related entries of the last six months:</p><ul>%s</ul>" % rel) if rel else "", esc(full))
+        ("<p>Related entries of the last year:</p><ul>%s</ul>" % rel) if rel else "", esc(full))
 
 
 def with_drafts(text, cards):

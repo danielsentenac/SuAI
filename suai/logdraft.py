@@ -1,7 +1,7 @@
 """Drafts of logbook entries, one per task, written from the chapter of the task in the weekly report.
 
 For each task: the chapter of the report (what the supervisor measured), the alerts it mailed in the period, and the
-earlier logbook entries of the last six months that name the same equipment and places (suai.logbuffer) are put
+earlier logbook entries of the last year that name the same equipment and places (suai.logbuffer) are put
 together. The local language model (suai.llm), when there is one, writes the title and the text and chooses, among
 those earlier entries only, the ones worth pointing to; any other entry number it writes is removed. Without the
 model, the draft lists the findings of the chapter as they are. The drafts are kept in logdraft.sqlite and shown at
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS drafts (kind TEXT, day TEXT, task TEXT, model TEXT, m
 SECTION = {"VACUUM": "Vacuum", "CLEAN ROOMS": "Infrastructures > Contamination Control", "O2 SENSORS": "Safety",
            "NITROGEN TANKS": "Vacuum > Cryo Trap", "POWER SUPPLIES (UPS)": "Infrastructures > Electrical installation",
            "AIR CONDITIONING (HVAC)": "Infrastructures > Air Conditioning"}
-BACK = 183 * 86400                       # how far back earlier entries are looked for
+BACK = 365 * 86400                       # how far back earlier entries are looked for (the whole buffer)
 CODES = re.compile(r"(?<![A-Za-z0-9])(?:[NW](?:\d{2,4})|NEB|WEB|CEB|MCB|TB|WAB|NAB|TEB|DET|INJ|NI|WI|NE|WE|PR|SR|BS|MC|IB|"
                    r"FCEB|FCIB|FCIM|FCEM|COB|EER|DER|SQZ|TCS|SNEB|SWEB|SDB1|SDB2|SIB1|SIB2|EIB|EQB1|EQB2|GE1|GE2)(?![A-Za-z0-9])")
 NOUNS = ("boiler", "chiller", "compressor", "turbo", "ion pump", "scroll", "cryotrap", "cryostat", "valve", "gauge", "RGA",
