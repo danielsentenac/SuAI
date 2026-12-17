@@ -136,7 +136,8 @@ def draft(data, task, report, t0, t1, use_model=True):
         chosen += [int(i) for i in re.findall(r"#(\d{5,6})", body) if int(i) in allowed and int(i) not in chosen]
     else:
         model = ""
-        found = findings(text)
+        from .brief import new_items                            # the new anomalies too, as in the weekly mail
+        found = list(dict.fromkeys(findings(text) + ["new, still present: " + x for x in new_items(text)]))
         title = "%s: week of %s%s" % (task.capitalize().replace("(ups)", "(UPS)").replace("(hvac)", "(HVAC)"), span,
                                       "" if found else ", nothing to report")
         body = ("Notable facts of the week (%s UTC):\n" % span + "\n".join("- " + f for f in found)) if found else \
