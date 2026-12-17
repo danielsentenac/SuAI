@@ -134,8 +134,8 @@ def legend():
 
 CSS = ("<style>.unstable .sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin:0 5px 0 12px;vertical-align:-1px}"
        ".unstable .legend .sw:first-child{margin-left:0}.unstable td.n{text-align:right;font-variant-numeric:tabular-nums}"
-       ".unstable td .sw{margin-left:0}.unstable td.ch{white-space:normal;overflow-wrap:anywhere;min-width:260px;max-width:360px}"
-       ".unstable td.lg{white-space:normal;min-width:180px;max-width:280px}.unstable td.dr{white-space:normal;max-width:150px}</style>")
+       ".unstable td .sw{margin-left:0}"
+       ".unstable td.lg{white-space:normal}.unstable td.dr{white-space:normal;max-width:150px}</style>")
 
 
 def card(units, t0, t1, skipped=(), title="Unstable units"):
@@ -152,8 +152,6 @@ def card(units, t0, t1, skipped=(), title="Unstable units"):
     rows = []
     for u in units:
         ch = u["channels"]
-        names = '<span title="%s">%s</span>' % (esc(", ".join(ch)), esc(", ".join(ch[:2])) + (
-            " and %d more" % (len(ch) - 2) if len(ch) > 2 else ""))
         watched = "since SuAI watches it, %s UTC" % day(u["known_from"])
         if u["permanent"]:
             what, longest = "missing all the period", watched if u["known_from"] > t0 + 60 else "&ndash;"
@@ -162,9 +160,9 @@ def card(units, t0, t1, skipped=(), title="Unstable units"):
             longest = "%s (%s UTC)%s" % (duration(u["longest"]), day(u["longest_start"]), ", still missing" if u["ongoing"] else
                                          ", missing when the watch began" if u["from_start"] else "")
         avail = 100 * (1 - u["missing"] / (t1 - u["known_from"]))
-        rows.append('<tr><td><span class="sw" style="background:%s"></span><b>%s</b></td><td class="dr">%s</td><td class="n">%s</td>'
-                    '<td class="n">%s</td><td class="lg">%s</td><td class="small ch">%s</td></tr>' % (
-                        u["colour"], esc(u["unit"]), what, duration(u["missing"]),
-                        "&gt; 99.9 %" if 99.9 < avail < 100 else "%.1f %%" % avail, longest, names))
+        rows.append('<tr><td><span class="sw" style="background:%s"></span><b title="%d channels: %s">%s</b></td><td class="dr">%s</td>'
+                    '<td class="n">%s</td><td class="n">%s</td><td class="lg">%s</td></tr>' % (
+                        u["colour"], len(ch), esc(", ".join(ch)), esc(u["unit"]), what, duration(u["missing"]),
+                        "&gt; 99.9 %" if 99.9 < avail < 100 else "%.1f %%" % avail, longest))
     return (head + legend() + '<table class="list"><tr><th>Unit</th><th>Drops</th><th>Missing</th><th>Available</th>'
-            '<th>Longest</th><th>Channels</th></tr>%s</table>' % "".join(rows) + note + "</section>\n")
+            '<th>Longest</th></tr>%s</table>' % "".join(rows) + note + "</section>\n")
