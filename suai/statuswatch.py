@@ -426,6 +426,9 @@ def comm_task(channel, category, kind):
     for the tasks without such a status (tanks, HVAC plant, electrical measurements) the loss of the data counts."""
     if channel.startswith("INF_") and "UPS" in channel or "PCOUNTERMOB" in channel:
         return None                       # UPS units: own mail; mobile counter racks are off while not in use
+    from . import instability
+    if channel.startswith(instability.not_installed()):
+        return None                       # stations not installed yet
     m = re.match(r"VAC_PCOUNTER(\w+?)_PC(\d+)_", channel)
     if m and (m.group(1), m.group(2)) not in installed_counters():
         return None                       # a counter position without a counter never answers

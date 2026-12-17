@@ -552,6 +552,33 @@ def test_units_stop_communicating(tmp_path):
     assert "Also not communicating" in text and "announced 17 Dec" in text
 
 
+def test_unstable_units():
+    """Spells without data per unit and task, coloured by how often the unit dropped (17 Dec 2026)."""
+    from suai import instability
+    t0, t1 = 1797000000.0, 1797000000.0 + 7 * 86400
+    cats = {"VAC_TUBE900N_RackStatus": "Rack", "VAC_TUBE900N_I2C_V31ST": "Valve", "VAC_TUBELAL600N_V21ST": "Valve",
+            "VAC_TUBE300N_RackStatus": "Rack", "INF_N1500_UPS3_COM_ST": "Rack", "VAC_NE1_LN2_LEVEL": "Tank",
+            "ENV_WAB_FiberLab_TE": "Room", "VAC_CRYOLINK_MG_COMST": "Instrument com"}
+    rows = [("VAC_TUBE900N_RackStatus", t0 + 1000, t0 + 1100, 0), ("VAC_TUBE900N_I2C_V31ST", t0 + 1030, t0 + 1150, 0),  # one rack drop
+            ("VAC_TUBE900N_RackStatus", t0 + 90000, None, 0)]                                                  # and still missing
+    rows += [("VAC_TUBELAL600N_V21ST", t0 + k * 20000, t0 + k * 20000 + 30, 0) for k in range(12)]           # 12 short drops
+    rows += [("VAC_TUBE300N_RackStatus", t0 - 86400, None, 1), ("VAC_CRYOLINK_MG_COMST", t0 - 86400, None, 1),
+             ("INF_N1500_UPS3_COM_ST", t0 + 5000, t0 + 6260, 0), ("VAC_NE1_LN2_LEVEL", t0 + 7000, t0 + 7060, 0),
+             ("ENV_WAB_FiberLab_TE", t0 + 100, t0 + 200, 0), ("ENV_WAB_FiberLab_TE", t0 + 400, t0 + 500, 0)]
+    by = instability.summarize(rows, cats, t0, t1, ("VAC_TUBE300N_",))
+    vac = {u["unit"]: u for u in by["VACUUM"]}
+    assert set(vac) == {"TUBE900N", "TUBELAL600N", "CRYOLINK"}                          # TUBE300N is not installed
+    assert vac["TUBE900N"]["drops"] == 2 and vac["TUBE900N"]["ongoing"] and vac["TUBE900N"]["colour"] == "#338ced"
+    assert vac["TUBELAL600N"]["drops"] == 12 and vac["TUBELAL600N"]["colour"] == "#0e3d7e"
+    assert vac["CRYOLINK"]["permanent"] and vac["CRYOLINK"]["colour"] == instability.GREY
+    assert [u["unit"] for u in by["VACUUM"]] == ["TUBELAL600N", "TUBE900N", "CRYOLINK"]   # most drops first, permanent last
+    assert by["POWER SUPPLIES (UPS)"][0]["unit"] == "N1500_UPS3" and by["POWER SUPPLIES (UPS)"][0]["longest"] == 1260
+    assert by["NITROGEN TANKS"][0]["drops"] == 1 and by["AIR CONDITIONING (HVAC)"][0]["drops"] == 2
+    html = instability.card(by["VACUUM"], t0, t1, ["TUBE300N"])
+    assert "10 drops or more" in html and "missing the whole period" in html and "Not installed, left out: TUBE300N" in html
+    assert "21 min (" in instability.card(by["POWER SUPPLIES (UPS)"], t0, t1)
+
+
 def test_ups_on_battery_too_long(tmp_path):
     from suai import statuswatch, ups
     rules = [{"category": "UPS", "label": "%s: running on battery" % u, "channel": "INF_%s_BATTERY_WORK_ST" % u,

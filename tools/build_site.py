@@ -109,6 +109,7 @@ def task_pages(out, data, now, days=7, back="SuAI: Tasks and History", skip=()):
                 fresh.unlink(missing_ok=True)
         nav = '<nav class="top" style="font-size:13.5px"><a href="../../index.html">%s</a></nav>' % esc(back)
         text = with_alerts(text, alerts_card(data, name, now - days * 86400, now))
+        text = with_drafts(text, unstable_card(data, name, now - days * 86400, now))
         dest.write_text(text.replace("<main>", "<main>\n" + nav, 1))
         made[name] = when
     return made
@@ -126,6 +127,19 @@ def alerts_card(data, name, t0, now):
     return '<section class="card" id="alerts"><h2>Alerts sent by mail, %s to %s</h2>%s%s</section>\n' % (
         stamp(t0, "%d %b"), stamp(now, "%d %b %Y"),
         '<table class="list">%s</table>' % body if rows else "<p>None.</p>", note)
+
+
+def unstable_card(data, name, t0, now):
+    """The units of the task whose data came and went in [t0, now), coloured by how often; '' for a page that is not a task."""
+    if name not in ALERT_TASKS:
+        return ""
+    from suai import instability, statuswatch
+    cats = {r["channel"]: r["category"] for r in statuswatch.load_rules(str(ROOT / "config" / "status_rules.csv"))}
+    skip = instability.not_installed(str(ROOT / "config" / "not_installed.txt"))
+    by_task = instability.summarize(instability.gaps(data, t0, now), cats, t0, now, skip)
+    units = [u for t in ALERT_TASKS[name] for u in by_task.get(t, [])]
+    shown = sorted(p[len("VAC_"):].rstrip("_") for p in skip if p.startswith("VAC_")) if name == "vacuum" else ()
+    return instability.card(units, t0, now, shown, "Unstable units: data that came and went")
 
 
 def draft_card(d):

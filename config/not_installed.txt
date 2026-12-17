@@ -1,0 +1,5 @@
+# Stations not installed yet: their channels never have data. Left out of the alerts on units that stop communicating
+# and of the unstable units. One channel prefix per line.
+VAC_TUBE300N_
+VAC_TUBE300W_
+VAC_TUBE0W_
