@@ -117,7 +117,7 @@ def section(rows, now, days, full=False):
             lines.append("    %-28s %s = %s" % (d["label"], d["value"], now_text.strip()))
             lines += ["        -> %s" % b for b in bad]
             if d["since"] and d["since"] > now - days * 86400 + 3600:
-                lines.append("        followed since %s only" % time.strftime("%d %b %H:%M", time.gmtime(d["since"])))
+                lines.append("        (the supervisor has the readings of this loop from %s only: the problem may be older)" % time.strftime("%d %b %H:%M", time.gmtime(d["since"])))
         if lines:
             out.append("  %s" % PLACE.get(place, place))
             out += lines
