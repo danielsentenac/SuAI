@@ -13,8 +13,16 @@ INVALID = {"---", "255", "...", ""}
 
 
 def load_rules(path):
+    """The rules of the file, with the limits changed from what was learned (suai.tuning) laid over them."""
+    import pathlib
+    from . import tuning
     with open(path, newline="") as f:
-        return list(csv.DictReader(f))
+        rules = list(csv.DictReader(f))
+    over = tuning.overlay(pathlib.Path(path).name)
+    for r in rules:
+        if (r["channel"], "limit") in over:
+            r["limit"], r["file_limit"] = "%g" % over[(r["channel"], "limit")][0], r.get("limit", "")
+    return rules
 
 
 def _num(v):

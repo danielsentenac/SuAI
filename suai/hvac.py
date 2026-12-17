@@ -22,8 +22,16 @@ AT_LIMIT = 0.5                  # share of the period at the limit from which a 
 
 
 def load(path="config/hvac.csv"):
+    """The loops of the file, with the tolerances changed from what was learned (suai.tuning) laid over them."""
+    import pathlib
+    from . import tuning
     rows = [l.rstrip("\n").split(";") for l in open(path) if l.strip() and not l.startswith("#")]
-    return [dict(zip(rows[0], r)) for r in rows[1:]]
+    loops = [dict(zip(rows[0], r)) for r in rows[1:]]
+    over = tuning.overlay(pathlib.Path(path).name)
+    for u in loops:
+        if (u["value"], "tol") in over:
+            u["tol"], u["file_tol"] = "%g" % over[(u["value"], "tol")][0], u.get("tol", "")
+    return loops
 
 
 def channels(loops):

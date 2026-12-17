@@ -23,7 +23,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import knowledge, llm, reportdb, site
+from . import knowledge, llm, reportdb, site, tuning
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TASKS = llm.TASKS
@@ -191,6 +191,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.record(who, "%s note %s" % (state, ",".join(map(str, ids))))
                 republish(self.data)
                 return self.send(303, "", where=page_url() + "#note%s" % (ids[0] if ids and done else ""))
+            if path in ("/tune-accept", "/tune-refuse", "/tune-revert"):
+                i = int((re.findall(r"\d+", f.get("id", "")) or ["0"])[0])
+                state = {"/tune-accept": "active", "/tune-refuse": "refused", "/tune-revert": "reverted"}[path]
+                tdb = tuning.open_db(self.data)
+                try:
+                    r = {x["id"]: x for x in tuning.rows(tdb)}.get(i)
+                    done = tuning.decide(tdb, i, state, who)
+                finally:
+                    tdb.close()
+                if done:
+                    self.record(who, "limit change %d %s: %s" % (i, state, tuning.describe(r)))
+                    republish(self.data)
+                return self.send(303, "", where=page_url() + "#change%d" % i)
             if path == "/add":
                 task, item, text = f.get("task", ""), f.get("item", "").strip() or "general", f.get("text", "")
                 if task not in TASKS or not text:

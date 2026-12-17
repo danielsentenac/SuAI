@@ -655,8 +655,16 @@ def run(args):
     actions = safeactions.load(args.actions) if pathlib.Path(args.actions).exists() else []
     first = True
     skip = 2  # like the app: do not trust the very first cycles after start
+    from . import tuning
+    tuned, tuned_check = tuning.version(root), 0.0
     while True:
         t0 = time.time()
+        if t0 - tuned_check >= 60:                              # a limit accepted or reverted on the knowledge page
+            tuned_check = t0
+            v = tuning.version(root)
+            if v != tuned:
+                tuned, rules = v, load_rules(args.rules)
+                log.info("limits changed on the knowledge page: rules reloaded")
         try:
             vals, _gps = jchv.fetch(names, timeout=20)
             if skip:
@@ -1000,13 +1008,20 @@ def report(args):
     if model:
         habits = knowledge.habits_text(kdb)
         previous = kdb.execute("SELECT day, text FROM syntheses WHERE day<? ORDER BY day DESC LIMIT 4", (day,)).fetchall()[::-1]
+        from . import tuning
+        cat = tuning.catalogue()
         got = llm.ask(llm.material(text, habits, knowledge.notes(kdb, "accepted"), knowledge.notes(kdb, "proposed"),
-                                   knowledge.notes(kdb, "refused"), previous))
+                                   knowledge.notes(kdb, "refused"), previous, tuning.material(cat, text + "\n" + habits)))
         if got:
             synth = got[0]
             for q in llm.checked(got[1], text, habits):
                 i = knowledge.add(kdb, q["task"], q["item"], q["text"], source="thor", basis=q.get("basis", ""), now=now)
                 new_ids += [i] if i else []
+            tdb = tuning.open_db(args.data)
+            for q in got[2]:
+                if q["key"] in text + habits:                   # only a limit the material names
+                    tuning.propose(tdb, q["file"], q["key"], q["field"], q["value"], q.get("basis", ""), now=now, cat=cat)
+            tdb.close()
             kdb.execute("INSERT OR REPLACE INTO syntheses VALUES (?,?,?,?)", (day, kind, model, synth))
             kdb.commit()
     else:                                                       # a plain print shows the synthesis already written for that day
@@ -1016,7 +1031,10 @@ def report(args):
         head, rest = text.split("\n", 1)
         text = head + "\n\nSYNTHESIS (written by the language model %s on the supervisor computer, from the chapters below; the chapters are the reference)\n%s\n" % (
             model, "\n".join("  " + l for l in synth.split("\n") if l.strip())) + rest
-    text += _bar("KNOWLEDGE (what the supervisor has learned)") + knowledge.chapter(kdb, new_ids)
+    from . import tuning
+    tdb = tuning.open_db(args.data)
+    text += _bar("KNOWLEDGE (what the supervisor has learned)") + knowledge.chapter(kdb, new_ids) + tuning.chapter(tdb)
+    tdb.close()
 
     from . import site
     refs = site.cited(text)

@@ -105,8 +105,11 @@ def load_thresholds(path="config/cleanroom_thresholds.csv"):
     """Trained sizes (Pa) from which a dip or a peak counts, per sensor: {channel: (dip, peak)}."""
     if not pathlib.Path(path).exists():
         return {}
+    from . import tuning
     rows = csv.DictReader((l for l in open(path) if not l.startswith("#")), delimiter=";")
-    return {r["sensor"]: (float(r["dip_pa"]) if r["dip_pa"] else None, float(r["peak_pa"]) if r["peak_pa"] else None) for r in rows}
+    over = tuning.overlay(pathlib.Path(path).name)                  # sizes changed from what was learned
+    val = lambda r, f: over[(r["sensor"], f)][0] if (r["sensor"], f) in over else float(r[f]) if r[f] else None
+    return {r["sensor"]: (val(r, "dip_pa"), val(r, "peak_pa")) for r in rows}
 
 
 def peaks(t, mean, lo, hi, dip=None, peak=None):

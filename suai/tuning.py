@@ -1,0 +1,227 @@
+"""Limits of the configuration files changed from what was learned: proposed by the local model, decided by a person.
+
+Which limits can change (CATALOGUE): the numeric limit of a status rule (below, above, lt_min, ge_max) in
+status_rules.csv, the tolerance of an air-conditioning loop in hvac.csv, and the trained dip and peak sizes of a
+clean-room sensor in cleanroom_thresholds.csv. Nothing else: no rule is added, removed or switched off.
+
+A change is kept on the supervisor computer (tuning.sqlite in the data folder), not written into config/, which a
+deploy overwrites. The loaders of those three files lay the changes in force over the values of the file, so the
+watch, the report and the pages all use them. Each change keeps the value of the file, who decided it and when; it
+can be reverted. `python3 -m suai.tuning list` prints the changes in force, to carry them into config/ in the repository.
+
+Bounds on a proposal: the new value is a number, a status limit moves by at most MAX_STATUS of its value, a
+tolerance or a trained size by at most a factor MAX_FACTOR. A change that makes an alert less sensitive is marked so.
+"""
+import argparse
+import csv
+import os
+import pathlib
+import sqlite3
+import time
+
+MAX_STATUS = 0.30       # a status limit moves by at most 30 % of its value
+MAX_FACTOR = 2.0        # a tolerance or a trained size is at most doubled or halved
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tunings (
+    id INTEGER PRIMARY KEY,
+    file TEXT NOT NULL, key TEXT NOT NULL, field TEXT NOT NULL,   -- e.g. status_rules.csv, INF_TB_HEATER_PRI_OUT_TE, limit
+    old REAL NOT NULL, new REAL NOT NULL,                         -- value of the file when proposed, value proposed
+    basis TEXT, state TEXT NOT NULL,                              -- proposed | active | refused | reverted
+    source TEXT NOT NULL, created REAL NOT NULL, decided REAL, who TEXT
+);
+"""
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def data_dir():
+    return pathlib.Path(os.environ.get("SUAI_DATA", "/var/lib/suai"))
+
+
+def open_db(data=None, create=True):
+    p = pathlib.Path(data or data_dir()) / "tuning.sqlite"
+    if not create and not p.exists():
+        return None
+    db = sqlite3.connect(str(p), timeout=30)
+    db.executescript(SCHEMA)
+    return db
+
+
+def _num(s):
+    try:
+        return float(str(s).strip())
+    except ValueError:
+        return None
+
+
+def catalogue(config=None):
+    """Every limit that may change: {(file, key, field): dict(value, label, less, kind)}; less = the direction
+    ('higher' or 'lower') that makes the alert less sensitive."""
+    config = pathlib.Path(config or ROOT / "config")
+    out = {}
+    p = config / "status_rules.csv"
+    if p.exists():
+        with open(p, newline="") as f:
+            for r in csv.DictReader(f):
+                v = _num(r.get("limit", ""))
+                if r.get("rule") in ("below", "lt_min", "above", "ge_max") and v is not None:
+                    low = r["rule"] in ("below", "lt_min")
+                    out[("status_rules.csv", r["channel"], "limit")] = dict(
+                        value=v, label="%s, %s: alert when %s %g" % (r["category"], r["label"], "below" if low else "at or above", v),
+                        less="lower" if low else "higher", kind="status")
+    p = config / "hvac.csv"
+    if p.exists():
+        rows = [l.rstrip("\n").split(";") for l in open(p) if l.strip() and not l.startswith("#")]
+        for r in (dict(zip(rows[0], x)) for x in rows[1:]):
+            v = _num(r.get("tol", ""))
+            if v is not None and r.get("value"):
+                out[("hvac.csv", r["value"], "tol")] = dict(value=v, label="%s %s: tolerance around the setpoint, %g %s" % (
+                    r["place"], r["label"], v, r.get("unit", "")), less="higher", kind="size")
+    p = config / "cleanroom_thresholds.csv"
+    if p.exists():
+        for r in csv.DictReader((l for l in open(p) if not l.startswith("#")), delimiter=";"):
+            for field, what in (("dip_pa", "dip"), ("peak_pa", "peak")):
+                v = _num(r.get(field, ""))
+                if v is not None:
+                    out[("cleanroom_thresholds.csv", r["sensor"], field)] = dict(
+                        value=v, label="%s: size from which a pressure %s counts, %g Pa" % (r["sensor"], what, v), less="higher", kind="size")
+    return out
+
+
+def check(cat, file, key, field, new):
+    """Why a proposed value is not allowed ('' when it is)."""
+    c = cat.get((file, key, field))
+    if c is None:
+        return "not a limit that can change"
+    if new is None:
+        return "not a number"
+    old = c["value"]
+    if new == old:
+        return "same value as the file"
+    if c["kind"] == "status":
+        if old == 0 or abs(new - old) > MAX_STATUS * abs(old):
+            return "moves by more than %.0f %% of the value of the file" % (100 * MAX_STATUS)
+    elif new <= 0 or not (old / MAX_FACTOR <= new <= old * MAX_FACTOR):
+        return "more than a factor %g from the value of the file" % MAX_FACTOR
+    return ""
+
+
+def less_sensitive(cat, file, key, field, new):
+    c = cat[(file, key, field)]
+    return (new > c["value"]) == (c["less"] == "higher")
+
+
+def propose(db, file, key, field, new, basis="", source="thor", now=None, cat=None):
+    """Store a proposal; None when it is not allowed or already made (whatever was decided)."""
+    cat = cat if cat is not None else catalogue()
+    new = _num(new)
+    if check(cat, file, key, field, new):
+        return None
+    if db.execute("SELECT 1 FROM tunings WHERE file=? AND key=? AND field=? AND new=?", (file, key, field, new)).fetchone():
+        return None
+    c = db.execute("INSERT INTO tunings (file, key, field, old, new, basis, state, source, created) VALUES (?,?,?,?,?,?,?,?,?)",
+                   (file, key, field, cat[(file, key, field)]["value"], new, basis, "proposed", source, now or time.time()))
+    db.commit()
+    return c.lastrowid
+
+
+def rows(db, state=None):
+    cols = ("id", "file", "key", "field", "old", "new", "basis", "state", "source", "created", "decided", "who")
+    q = "SELECT %s FROM tunings %s ORDER BY id" % (", ".join(cols), "WHERE state=?" if state else "")
+    return [dict(zip(cols, r)) for r in db.execute(q, (state,) if state else ())]
+
+
+def decide(db, i, state, who, now=None):
+    """accept -> active (any other change in force on the same limit is reverted), refuse -> refused,
+    revert -> reverted. Returns True when something changed."""
+    r = db.execute("SELECT file, key, field, state FROM tunings WHERE id=?", (i,)).fetchone()
+    if not r:
+        return False
+    allowed = {"active": ("proposed", "refused", "reverted"), "refused": ("proposed",), "reverted": ("active",)}
+    if r[3] not in allowed[state]:
+        return False
+    now = now or time.time()
+    if state == "active":
+        db.execute("UPDATE tunings SET state='reverted', decided=?, who=? WHERE file=? AND key=? AND field=? AND state='active'",
+                   (now, who, r[0], r[1], r[2]))
+    db.execute("UPDATE tunings SET state=?, decided=?, who=? WHERE id=?", (state, now, who, i))
+    db.commit()
+    return True
+
+
+def overlay(file, data=None):
+    """Changes in force for one file: {(key, field): (new, old)}. Empty when there is no tuning database."""
+    db = open_db(data, create=False)
+    if db is None:
+        return {}
+    try:
+        return {(k, f): (n, o) for k, f, n, o in db.execute(
+            "SELECT key, field, new, old FROM tunings WHERE file=? AND state='active'", (file,))}
+    except sqlite3.Error:
+        return {}
+    finally:
+        db.close()
+
+
+def version(data=None):
+    """Changes whenever a decision is taken: the watch reloads its rules then."""
+    db = open_db(data, create=False)
+    if db is None:
+        return None
+    try:
+        return db.execute("SELECT COUNT(*), MAX(decided) FROM tunings").fetchone()
+    finally:
+        db.close()
+
+
+def fmt(v):
+    return "%g" % v
+
+
+def describe(r, cat=None):
+    cat = cat if cat is not None else catalogue()
+    c = cat.get((r["file"], r["key"], r["field"]))
+    less = c is not None and less_sensitive(cat, r["file"], r["key"], r["field"], r["new"])
+    return "%s %s %s: %s -> %s%s%s" % (r["file"], r["key"], r["field"], fmt(r["old"]), fmt(r["new"]),
+                                       "  (alert LESS sensitive)" if less else "  (alert more sensitive)" if c else "",
+                                       "" if c else "  (limit no longer in the file)")
+
+
+def material(cat, text, limit=60):
+    """The limits named in a text (report, habits), for the model: one line each."""
+    out = [(k, c) for k, c in cat.items() if k[1] in text][:limit]
+    return "\n".join("%s | %s | %s | now %s | %s; less sensitive if %s" % (k[0], k[1], k[2], fmt(c["value"]), c["label"], c["less"])
+                     for k, c in out)
+
+
+def chapter(db, cat=None):
+    """Lines for the KNOWLEDGE chapter of a report: changes in force and changes waiting."""
+    cat = cat if cat is not None else catalogue()
+    act, prop = rows(db, "active"), rows(db, "proposed")
+    if not act and not prop:
+        return ""
+    out = ["", "LIMITS CHANGED FROM THE CONFIGURATION FILES (%d in force; the watch, the report and the pages use them)" % len(act)]
+    out += ["  change %d  %s   accepted by %s, %s" % (r["id"], describe(r, cat), r["who"] or "?", time.strftime("%Y-%m-%d", time.gmtime(r["decided"])))
+            for r in act]
+    if prop:
+        out += ["", "LIMIT CHANGES PROPOSED BY THE THOR, WAITING FOR YOUR DECISION (%d): accept or refuse them on the knowledge page" % len(prop)]
+        for r in prop:
+            out += ["  change %d  %s" % (r["id"], describe(r, cat))] + (["          drawn from: %s" % r["basis"]] if r["basis"] else [])
+    return "\n".join(out) + "\n"
+
+
+def main():
+    p = argparse.ArgumentParser(prog="suai.tuning")
+    p.add_argument("cmd", choices=("list",))
+    p.add_argument("--data", default=str(data_dir()))
+    a = p.parse_args()
+    db = open_db(a.data)
+    cat = catalogue()
+    for state in ("active", "proposed"):
+        print("%s:" % ("IN FORCE (carry these into config/ in the repository)" if state == "active" else "PROPOSED"))
+        for r in rows(db, state):
+            print("  %d  %s   by %s, %s" % (r["id"], describe(r, cat), r["who"] or r["source"],
+                                           time.strftime("%Y-%m-%d", time.gmtime(r["decided"] or r["created"]))))
+
+
+if __name__ == "__main__":
+    main()

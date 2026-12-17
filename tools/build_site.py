@@ -281,6 +281,50 @@ form.know button.yes { border-color:var(--good); color:var(--good); } form.know 
 """
 
 
+def limits_section(data, know, day):
+    """Limit changes of the configuration (suai.tuning): waiting, in force, and the earlier ones."""
+    from suai import tuning
+    db = tuning.open_db(data)
+    rows, cat = tuning.rows(db), tuning.catalogue()
+    db.close()
+    if not rows:
+        return ('<section class="card"><h2>Limits changed from what was learned: none</h2><p>The language model may propose to change a '
+                'limit of the configuration (a status limit, a loop tolerance, a clean-room dip or peak size) when the notes and the weeks '
+                'show it does not fit the plant. A person accepts or refuses each change here; an accepted change can be reverted.</p></section>')
+
+    def btn(r, *acts):
+        if not know:
+            return ""
+        return '<form class="know" method="post" action="%s/%s"><input type="hidden" name="who"><input type="hidden" name="id" value="%d">%s</form>' % (
+            esc(know), acts[0][0], r["id"], "".join('<button class="%s" formaction="%s/%s">%s</button>' % (c, esc(know), a, l) for a, l, c in acts))
+
+    def table(rs, acts):
+        out = ""
+        for r in rs:
+            c = cat.get((r["file"], r["key"], r["field"]))
+            less = c is not None and tuning.less_sensitive(cat, r["file"], r["key"], r["field"], r["new"])
+            effect = ('<span class="flag">alert less sensitive</span>' if less else '<span class="flag note">alert more sensitive</span>') if c else '<span class="flag note">no longer in the file</span>'
+            out += ('<tr id="change%d"><td>%d</td><td><code>%s</code><br><span class="when">%s, %s</span></td><td>%s</td><td><b>%s &rarr; %s</b> %s%s</td><td>%s</td>%s</tr>') % (
+                r["id"], r["id"], esc(r["key"]), esc(r["file"]), esc(r["field"]), esc(c["label"]) if c else "",
+                tuning.fmt(r["old"]), tuning.fmt(r["new"]), effect, '<br><span class="when">drawn from: %s</span>' % esc(r["basis"]) if r["basis"] else "",
+                esc("%s %s%s" % ({"proposed": "proposed on", "active": "in force since", "refused": "refused on", "reverted": "reverted on"}[r["state"]],
+                                 day(r["decided"] or r["created"]), " by %s" % r["who"] if r["who"] else "")),
+                "<td>%s</td>" % btn(r, *acts) if know and acts else "")
+        return ('<div class="scroll"><table class="list"><thead><tr><th>Change</th><th>Limit</th><th>What it does</th><th>File value &rarr; new value</th><th></th>%s</tr></thead><tbody>%s</tbody></table></div>'
+                % ("<th>Decide</th>" if know and acts else "", out))
+    by = lambda s: [r for r in rows if r["state"] == s]
+    body = ""
+    if by("proposed"):
+        body += '<h3>Proposed by the Thor, waiting for a decision: %d</h3>%s' % (len(by("proposed")), table(by("proposed"), (("tune-accept", "Accept", "yes"), ("tune-refuse", "Refuse", "no"))))
+    body += '<h3>In force: %d</h3>%s' % (len(by("active")), table(by("active"), (("tune-revert", "Revert to the file", "no"),)) if by("active") else "<p>None: every limit is the one of the configuration files.</p>")
+    old = by("refused") + by("reverted")
+    if old:
+        body += '<h3>Refused or reverted: %d</h3>%s' % (len(old), table(old, (("tune-accept", "Accept after all", "yes"),)))
+    return ('<section class="card"><h2>Limits changed from what was learned</h2><p>A change accepted here is used at once by the watch, the '
+            'reports and the pages, in place of the value of the configuration file; the file itself is not touched. A status limit moves by '
+            'at most %.0f %%, a tolerance or a trained size by at most a factor %g.</p>%s</section>') % (100 * tuning.MAX_STATUS, tuning.MAX_FACTOR, body)
+
+
 def knowledge_page(out, data, now):
     """What the supervisor has learned: notes accepted, proposals waiting, last synthesis, habits of the statuses.
     With SUAI_KNOW_URL set, each note has buttons and a form teaches SuAI (suai.knowweb on the supervisor computer)."""
@@ -326,6 +370,7 @@ def knowledge_page(out, data, now):
     body += ('<section class="card"><h2>Proposed by the Thor, waiting for a decision: %d</h2>%s<p>A proposal changes nothing in the reports until it is accepted. %s</p></section>') % (
         len(prop), table(prop, lambda n: "proposed on " + day(n["created"]), ("accept", "Accept", "yes"), ("refuse", "Refuse", "no")),
         "Accept or refuse it with the buttons." if know else 'To decide, on the supervisor computer: <code>python3 -m suai.knowledge accept N</code> or <code>refuse N</code>.')
+    body += limits_section(data, know, day)
     syn = db.execute("SELECT day, kind, model, text FROM syntheses ORDER BY day DESC LIMIT 1").fetchone()
     if syn:
         body += '<section class="card"><h2>Last synthesis by the language model</h2><p class="when">%s report of %s, model %s, running on the supervisor computer</p><pre class="report wrap">%s</pre></section>' % (

@@ -135,6 +135,8 @@ def main():
     r["drafts"] = bool(logdraft.stored(a.data, "weekly", r["day"]))
     from . import knowledge
     waiting = knowledge.notes(knowledge.open_db(a.data), "proposed")
+    from . import tuning
+    waiting += tuning.rows(tuning.open_db(a.data), "proposed")             # limit changes wait on the same page
     r["proposals"] = (sum(n["created"] >= r["t0"] for n in waiting), len(waiting))
     found, model = issues(r["body"], not a.no_model)
     subject, body = compose(r, found, model)

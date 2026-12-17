@@ -21,7 +21,7 @@ SYSTEM = """You assist the people in charge of the vacuum system and of the infr
 A supervisor program follows the slow-control channels and writes a report by fixed rules. You receive that report, the habits \
 of the statuses over the past weeks, the notes of knowledge already accepted by the people in charge, and your previous syntheses.
 
-Write two things.
+Write three things.
 
 1. "synthesis": at most 12 lines of plain text for the top of the report. Say what deserves attention this period, most important \
 first, and what changed compared with the previous periods. Give the exact channel name and the value for every item you mention. \
@@ -33,10 +33,20 @@ that drifts over the weeks. Each has "task" (one of the task names), "item" (the
 channel, otherwise a short name), "text" (one sentence, a statement, not an instruction) and "basis" (the lines or numbers \
 it is drawn from). Do not repeat a note already listed as accepted, proposed or refused. Propose nothing rather than something weak.
 
+3. "tunings": at most 3 changes of a limit of the configuration, only from the list LIMITS THAT CAN CHANGE, and only when the \
+material shows that the limit does not fit the plant: an alert that is raised week after week while an accepted note says that \
+state is normal, or a reading that crosses the limit in normal operation. Each has "file", "key" and "field" exactly as listed, \
+"value" (the new number) and "basis" (the notes, lines and numbers that show it, and what the alert will do with the new value). \
+Prefer a note to a change of limit; propose no change rather than a weak one, and say so in the basis when a change makes an \
+alert less sensitive. A person decides each change.
+
 Rules: use only what is in the material you are given; never invent a channel, a value, a cause or a date. When you suppose a \
 cause, say that it is a supposition. Never tell anyone to operate a valve, a pump or any equipment. Plain sentences, no markdown."""
 
-SCHEMA = {"type": "object", "required": ["synthesis", "proposals"], "properties": {
+SCHEMA = {"type": "object", "required": ["synthesis", "proposals", "tunings"], "properties": {
+    "tunings": {"type": "array", "maxItems": 3, "items": {"type": "object", "required": ["file", "key", "field", "value", "basis"], "properties": {
+        "file": {"type": "string"}, "key": {"type": "string"}, "field": {"type": "string"}, "value": {"type": "number"},
+        "basis": {"type": "string"}}}},
     "synthesis": {"type": "string"},
     "proposals": {"type": "array", "maxItems": 5, "items": {"type": "object", "required": ["task", "item", "text", "basis"], "properties": {
         "task": {"type": "string", "enum": list(TASKS)}, "item": {"type": "string"}, "text": {"type": "string"}, "basis": {"type": "string"}}}}}}
@@ -54,7 +64,7 @@ def available():
     return MODEL if MODEL in names or MODEL + ":latest" in names else ""
 
 
-def material(report, habits, known, pending, refused, previous):
+def material(report, habits, known, pending, refused, previous, limits=""):
     parts = ["REPORT OF THE PERIOD (written by the supervisor program)\n" + report[:MAX_REPORT]]
     if len(report) > MAX_REPORT:
         parts[0] += "\n[report cut here: %d more characters]" % (len(report) - MAX_REPORT)
@@ -63,6 +73,8 @@ def material(report, habits, known, pending, refused, previous):
     parts.append("NOTES ACCEPTED BY THE PEOPLE IN CHARGE\n" + fmt(known))
     parts.append("NOTES ALREADY PROPOSED, WAITING\n" + fmt(pending))
     parts.append("NOTES REFUSED (do not propose them again)\n" + fmt(refused))
+    parts.append("LIMITS THAT CAN CHANGE (file | key | field | value now | what it does; the direction that makes the alert less sensitive)\n"
+                 + (limits or "none named in the report"))
     parts.append("YOUR PREVIOUS SYNTHESES\n" + ("\n\n".join("%s:\n%s" % p for p in previous) or "none: this is the first one"))
     return "\n\n==========\n\n".join(parts)
 
@@ -81,12 +93,13 @@ def chat(system, text, schema, timeout=1800, ctx=32768):
 
 
 def ask(text, timeout=1800):
-    """Send the material to the local model. Returns (synthesis, proposals) or None when it cannot answer."""
+    """Send the material to the local model. Returns (synthesis, proposals, tunings) or None when it cannot answer."""
     got = chat(SYSTEM, text, SCHEMA, timeout)
     if got is None:
         return None
     props = [p for p in got.get("proposals", []) if isinstance(p, dict) and p.get("task") in TASKS and p.get("item") and p.get("text")]
-    return str(got.get("synthesis", "")).strip(), props[:5]
+    tunes = [t for t in got.get("tunings", []) if isinstance(t, dict) and all(k in t for k in ("file", "key", "field", "value"))]
+    return str(got.get("synthesis", "")).strip(), props[:5], tunes[:3]
 
 
 def checked(props, report, habits):
