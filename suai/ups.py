@@ -68,6 +68,26 @@ def _mean(a):
     return float(np.mean(a)) if len(a) else float("nan")
 
 
+def charge_low_at(t, cmin):
+    """Time of the lowest charge (None if none)."""
+    ok = np.isfinite(cmin)
+    return float(t[ok][np.argmin(cmin[ok])]) if ok.any() else None
+
+
+def change_at(t, y, before, after):
+    """When a level went from `before` to `after`: the last time the hourly median crossed halfway between them."""
+    ok = np.isfinite(y)
+    if ok.sum() < 2 or not np.isfinite(before) or not np.isfinite(after) or before == after:
+        return None
+    tt, yy = t[ok], y[ok]
+    hour = np.floor(tt / 3600)
+    hours, idx = np.unique(hour, return_index=True)
+    med = np.array([np.median(yy[hour == h]) for h in hours])
+    side = (med - (before + after) / 2) * np.sign(after - before) > 0
+    cross = np.where(side[1:] & ~side[:-1])[0]
+    return float(tt[idx[cross[-1] + 1]]) if len(cross) else (float(tt[idx[0]]) if side[0] else None)
+
+
 def measure(store, devs, now, days):
     """Per UPS: charge and remaining time at the start and end of the period (6-hour means), minutes on battery
     and minutes without input mains."""
@@ -82,8 +102,10 @@ def measure(store, devs, now, days):
         ubcl, rbt = col(0, "mean"), col(1, "mean")
         seen = t[np.isfinite(rbt)]
         first, last = (t < (seen[0] + 6 * 3600 if len(seen) else 0)), (t >= now - 6 * 3600)
+        rbt0, rbt1 = _mean(rbt[first]), _mean(rbt[last])
         out.append({"ups": d, "charge": _mean(ubcl[last]), "charge_min": float(np.nanmin(col(0, "min"))) if np.isfinite(ubcl).any() else float("nan"),
-                    "rbt0": _mean(rbt[first]), "rbt": _mean(rbt[last]),
+                    "charge_min_at": charge_low_at(t, col(0, "min")) if len(t) else None,
+                    "rbt0": rbt0, "rbt": rbt1, "rbt_change_at": change_at(t, rbt, rbt0, rbt1) if len(t) else None,
                     "on_battery": int((col(2, "max") == 1).sum()),
                     "battery_from": float(t[col(2, "max") == 1][0]) if (col(2, "max") == 1).any() else None, "no_mains": int((col(3, "min") == 0).sum()),
                     "minutes": int(np.isfinite(ubcl).sum())})
@@ -103,10 +125,12 @@ def section(rows, days, full):
                 flags.append("ON BATTERY %d min from %s UTC" % (r["on_battery"], time.strftime("%d %b %H:%M", time.gmtime(r["battery_from"]))))
             if r["no_mains"]:
                 flags.append("input mains absent %d min" % r["no_mains"])
+            at = lambda x: " on %s UTC" % time.strftime("%d %b %H:%M", time.gmtime(x)) if x else ""
             if r["charge_min"] < CHARGE_DROP:
-                flags.append("charge went down to %.0f %% (INF_%s_UBCL)" % (r["charge_min"], r["ups"]))
+                flags.append("charge went down to %.0f %%%s (INF_%s_UBCL)" % (r["charge_min"], at(r.get("charge_min_at")), r["ups"]))
             if abs(change) >= RBT_CHANGE:
-                flags.append("remaining time changed %+.0f %% (INF_%s_RBT)" % (100 * change, r["ups"]))
+                flags.append("remaining time changed %+.0f %%%s, from %.0f to %.0f min (INF_%s_RBT)" % (
+                    100 * change, at(r.get("rbt_change_at")), r["rbt0"], r["rbt"], r["ups"]))
             if not flags and not full:
                 continue
             note = "charge %3.0f %%   remaining %4.0f min (was %4.0f)   %s" % (r["charge"], r["rbt"], r["rbt0"], "; ".join(flags))

@@ -843,8 +843,9 @@ def power(args):
         # the week: minutes on battery, without mains, lowest charge, change of the remaining time
         onb = int((d.col(ch("BATTERY_WORK_ST"), "max") == 1).sum())
         nom = int((d.col(ch("INPUT_MAIN_ST"), "min") == 0).sum())
-        cmin = d.col(ch("UBCL"), "min")
-        cmin = float(np.nanmin(cmin)) if np.isfinite(cmin).any() else None
+        clow = d.col(ch("UBCL"), "min")
+        cmin = float(np.nanmin(clow)) if np.isfinite(clow).any() else None
+        cmin_at = ups.charge_low_at(np.asarray(d.t, float), clow) if cmin is not None else None
         y = d.col(ch("RBT"))
         ok = np.isfinite(y) & (y > 0)
         rbt0 = float(np.median(y[ok][:360])) if ok.sum() > 720 else None
@@ -852,12 +853,14 @@ def power(args):
         if onb or nom:
             k = np.where((d.col(ch("BATTERY_WORK_ST"), "max") == 1) | (d.col(ch("INPUT_MAIN_ST"), "min") == 0))[0]
             items.append((1, d.t[k[-1]], "%s: %d min on battery, %d min without input mains in the period, last on %s UTC%s." % (
-                where, onb, nom, stamp(d.t[k[-1]]), "; charge went down to %.0f %%" % cmin if cmin is not None and cmin < ups.CHARGE_DROP else ""), MAINS))
+                where, onb, nom, stamp(d.t[k[-1]]), "; charge went down to %.0f %% on %s UTC" % (cmin, stamp(cmin_at)) if cmin is not None and cmin < ups.CHARGE_DROP else ""), MAINS))
         elif cmin is not None and cmin < ups.CHARGE_DROP:         # a few points are the reading, not a discharge
-            items.append((2, now, "%s: charge went down to %.0f %% in the period, without the UPS saying it was on battery." % (where, cmin), MAINS))
+            items.append((2, cmin_at, "%s: charge went down to %.0f %% on %s UTC, without the UPS saying it was on battery." % (
+                where, cmin, stamp(cmin_at)), MAINS))
         if rbt0 and rbt1 and abs(rbt1 - rbt0) / rbt0 >= 0.15:
-            items.append((2 if rbt1 < rbt0 else 3, now, "%s: remaining battery time went from %.0f to %.0f min in the period (%+.0f %%)." % (
-                where, rbt0, rbt1, 100 * (rbt1 - rbt0) / rbt0), AUTONOMY))
+            when = ups.change_at(np.asarray(d.t, float), y, rbt0, rbt1)
+            items.append((2 if rbt1 < rbt0 else 3, when or now, "%s: remaining battery time went from %.0f to %.0f min (%+.0f %%)%s." % (
+                where, rbt0, rbt1, 100 * (rbt1 - rbt0) / rbt0, " on %s UTC" % stamp(when) if when else " in the period"), AUTONOMY))
         if charge is None or (com is not None and round(com) != 0):
             since = ""
             c = d.col(ch("COM_ST"))

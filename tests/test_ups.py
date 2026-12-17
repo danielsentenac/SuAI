@@ -20,8 +20,11 @@ def test_ups_section_lists_only_what_changed(tmp_path):
     b = rows[1]
     assert b["on_battery"] == 20 and b["no_mains"] == 20 and b["charge_min"] == 80 and round(b["rbt"]) == 40
     weekly = ups.section(rows, 7, False)
-    assert "B UPS" in weekly and "ON BATTERY 20 min" in weekly and "remaining time changed -33 %" in weekly
-    assert "charge went down to 80 %" in weekly and rows[0]["charge_min"] == 99
+    assert "B UPS" in weekly and "ON BATTERY 20 min" in weekly
+    assert "charge went down to 80 % on " in weekly and rows[0]["charge_min"] == 99
+    assert rows[1]["charge_min_at"] == now - 7 * 86400 + 60 * 3000            # the first minute at its lowest
+    assert abs(rows[1]["rbt_change_at"] - (now - 7 * 86400 + 60 * 5000)) <= 3600   # RBT 60 -> 40 at minute 5000
+    assert "remaining time changed -33 % on " in weekly and "from 60 to 40 min" in weekly
     assert "A UPS" not in weekly and "1 UPS without change" in weekly and "1 give no data" in weekly
     monthly = ups.section(rows, 30, True)
     assert "A UPS" in monthly and "C UPS         no data".replace("  ", " ")[:5] in monthly
