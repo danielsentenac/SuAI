@@ -123,6 +123,20 @@ class Tracker:
         rows = self._unmailed("INF_%UPS%_BATTERY_WORK_ST")
         return ups.on_battery(rows, now, 60) if ups.on_battery(rows, now) else []
 
+    def hvac_due(self, now):
+        """HVAC rule breaks that have lasted long enough and are not announced yet: [(event id, channel, start)].
+        A channel announced in the last REMAIL_AFTER seconds is not announced again (a value hovering at its limit
+        opens and closes events). Once one break is due, the other open HVAC breaks come in the same mail."""
+        rows = self.db.execute(
+            "SELECT id, channel, label, category, start FROM events WHERE end IS NULL AND kind='anomaly' AND category IN (%s)"
+            " AND id NOT IN (SELECT event_id FROM mailed)" % ",".join("?" * len(HVAC_CATEGORIES)), HVAC_CATEGORIES).fetchall()
+        recent = set(self.db.execute(
+            "SELECT e.channel, e.label FROM events e JOIN mailed m ON m.event_id = e.id WHERE m.t > ?", (now - REMAIL_AFTER,)))
+        rows = [r for r in rows if (r[1], r[2]) not in recent]
+        if not any(now - start >= HVAC_AFTER.get(cat, 900) for _, _, _, cat, start in rows):
+            return []
+        return [(i, (c, lab), start) for i, c, lab, _, start in rows]
+
     def mark_mailed(self, ids, t):
         self.db.executemany("INSERT OR IGNORE INTO mailed VALUES (?, ?)", [(i, t) for i in ids])
         self.db.commit()
@@ -230,6 +244,29 @@ def ups_battery_extra(units):
     return ["INF_%s%s" % (u, k) for _, u, _ in units for k in ("_UBCL", "_RBT", "_INPUT_MAIN_ST")]
 
 
+def hvac_mail(due, rules, values):
+    """Mail for HVAC plant breaks. due: [(event id, (channel, label), start)]."""
+    by = {(r["channel"], r["label"]): r for r in rules}
+    lines, short = [], []
+    for _, key, start in sorted(due, key=lambda x: x[2]):
+        r, c = by.get(key, {}), key[0]
+        v = values.get(c)
+        try:
+            vtxt = "%.1f" % float(v)
+        except (TypeError, ValueError):
+            vtxt = str(v)
+        lim = "%s %s" % ("below" if r.get("rule") in ("lt_min", "below") else "above", r.get("limit", ""))
+        lines.append("  %-44s now %-7s %s (limit), since %s UTC   [%s]" % (
+            r.get("label", c), vtxt, lim, time.strftime("%d %b %H:%M", time.gmtime(start)), c))
+        short.append("%s %s" % (r.get("label", c), vtxt))
+    subject = "[SuAI] HVAC: " + (short[0] if len(short) == 1 else "%d problems: %s" % (len(short), "; ".join(short[:3]) + (" ..." if len(short) > 3 else "")))
+    text = ("Air conditioning plant: these readings have been outside their limits for longer than the delay of their kind "
+            "(boilers and chilled water %d min, compressed air %d min, rooms %d min):\n\n%s\n\n"
+            "Limits are those of config/status_rules.csv (categories %s). SuAI only reads the plant; it acts on nothing.\n" % (
+                HVAC_AFTER["Boiler"] // 60, HVAC_AFTER["Air compressor"] // 60, HVAC_AFTER["Room"] // 60, "\n".join(lines), ", ".join(HVAC_CATEGORIES)))
+    return subject, text
+
+
 def ups_battery_mail(units, total, desc, values):
     """Mail sent when UPS units stay on battery: their supply is lost and no generator took over.
     units: [(event id, name, start)]; values must hold the charge, remaining time and input mains of each unit."""
@@ -270,6 +307,7 @@ def run(args):
     supply_since, supply_mailed = None, False
     from . import ups
     ups_desc, ups_retry = ups.describe(), 0.0
+    hvac_retry = 0.0
     ups_total = sum(1 for r in rules if r["channel"].startswith("INF_") and "UPS" in r["channel"] and r["channel"].endswith("_COM_ST"))
     held = {r["channel"] for r in rules if r["category"] == "Board"}    # board meters read 0 for 1-4 s now and then
     previous = {}
@@ -338,6 +376,17 @@ def run(args):
                         except Exception as exc:
                             ups_retry = t0 + 600
                             log.warning("UPS battery mail failed: %s", str(exc)[:200])
+                # air conditioning plant: boilers, chilled water, compressed air, rooms out of their limits for long enough
+                if args.mail and t0 >= hvac_retry:
+                    due = tracker.hvac_due(t0)
+                    if due:
+                        try:
+                            from . import mailer
+                            mailer.send(mailer.load(args.mail), *hvac_mail(due, rules, values))
+                            tracker.mark_mailed([i for i, _, _ in due], t0)
+                        except Exception as exc:
+                            hvac_retry = t0 + 600
+                            log.warning("HVAC mail failed: %s", str(exc)[:200])
                 # the changeover switch connects the buildings to nothing: mail after 2 min (a return to the grid can take 44 s)
                 if values[mains.SWITCH] == "2":
                     switch_since = switch_since or t0
@@ -487,6 +536,10 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
 
 
 # The work of the supervisor, by task. Each status-rule category belongs to one sub-task.
+# HVAC plant rules (config/status_rules.csv) and how long a break lasts before it is mailed
+HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Room", "Fuel")
+HVAC_AFTER = {"Boiler": 900, "Chilled water": 900, "Air compressor": 600, "Room": 1200, "Fuel": 60}
+REMAIL_AFTER = 6 * 3600
 TASKS = (
     ("VACUUM", (("Valves", ("Valve",)),
                 ("Instrument statuses", ("TurboBox", "TurboBoxTemp", "TurboPower", "TurboTemp", "Ionic", "Golden",
@@ -497,7 +550,7 @@ TASKS = (
     ("O2 SENSORS", (("Alarm channels", ("O2 Sensor",)),)),
     ("NITROGEN TANKS", ()),
     ("POWER SUPPLIES (UPS)", (("Mains and UPS output: interruptions; ENEL voltage high; changeover switch; other boards", ("Mains", "Grid", "Switch", "Board")), ("UPS statuses", ("UPS",)))),
-    ("AIR CONDITIONING (HVAC)", ()),
+    ("AIR CONDITIONING (HVAC)", (("Plant: boilers, chilled water, compressed air, fuel; rooms", HVAC_CATEGORIES),)),
 )
 
 

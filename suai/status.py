@@ -39,6 +39,10 @@ def breaks(rule, value, limit=""):
         return x != 1
     if rule == "negative":
         return x < 0
+    if rule in ("below", "above"):      # plant readings (HVAC): an exact 0 is a gap of the monitoring, not a reading
+        if x == 0:
+            return None
+        return x < float(limit) if rule == "below" else x >= float(limit)
     if rule == "ge_max":
         return x >= float(limit)
     if rule == "lt_min":
@@ -75,7 +79,7 @@ def meaning(category, channel, value, path="config/error_codes.csv"):
 # What a status is, in words, and what its values mean (texts of the Vacuum Supervisor app). "*" = any other value.
 NOUN = {"Valve": "valve", "TurboBox": "turbo pump controller", "TurboBoxTemp": "turbo controller box temperature",
         "TurboTemp": "turbo pump temperature", "TurboPower": "turbo pump power", "Ionic": "ion pump", "Golden": "golden state", "Mains": "voltage of", "Grid": "ENEL voltage at", "Switch": "", "Board": "",
-        "Heating (SICEM)": "bake-out heating", "Compressor": "compressor", "Compress Air": "compressed air", "RGA": "RGA",
+        "Heating (SICEM)": "bake-out heating", "Compressor": "compressor", "Compress Air": "compressed air", "Boiler": "boiler", "Chilled water": "chilled water", "Air compressor": "air compressor", "Room": "room", "Fuel": "fuel", "RGA": "RGA",
         "Instrument com": "communication with", "Rack": "rack", "Safety action": "safety action"}
 VALUES = {
     "Valve": {"0": "moving", "1": "open", "2": "closed", "3": "communication error", "4": "moving, in fault", "5": "open, in fault",

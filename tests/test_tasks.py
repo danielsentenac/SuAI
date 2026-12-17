@@ -542,3 +542,38 @@ def test_alerts_on_task_pages(tmp_path):
     major = '<main><header></header>\n<section class="card major"><h2>Major</h2></section><figure></figure>'
     out = build_site.with_alerts(major, card)
     assert out.index("card major") < out.index('id="alerts"') < out.index("<figure>")
+
+
+def test_hvac_plant_mail(tmp_path):
+    from suai import statuswatch, alertlog
+    from suai.status import load_rules, breaks
+    rules = [r for r in load_rules("config/status_rules.csv") if r["category"] in statuswatch.HVAC_CATEGORIES]
+    assert len(rules) >= 30 and {r["rule"] for r in rules} == {"below", "above"}
+    assert breaks("below", "0", "50") is None and breaks("below", "49.9", "50") and not breaks("below", "65", "50")
+    pick = [r for r in rules if r["channel"] in ("INF_TB_HEATER_CEB_OUT_TE", "INF_DER_TE", "ENV_EER_TE")]
+    tr = statuswatch.Tracker(tmp_path / "s.sqlite")
+    t = 1480467000 + 315964800 - 18                                     # 4 Dec 2026 23:30 UTC
+    ok = {"INF_TB_HEATER_CEB_OUT_TE": "66.0", "INF_DER_TE": "22.8", "ENV_EER_TE": "20.4"}
+    tr.update(t - 600, pick, ok)
+    tr.update(t, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="51.6"))      # the TB boiler has stopped
+    tr.update(t + 300, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="0"))   # a monitoring gap: neither a fault nor an end
+    tr.update(t + 600, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="50.9", INF_DER_TE="28.4"))
+    assert tr.hvac_due(t + 600) == []                                   # boilers wait 15 min
+    tr.update(t + 900, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="50.2", INF_DER_TE="28.9"))
+    due = tr.hvac_due(t + 900)
+    # the gap reopened the boiler event at t + 600: due 15 min after, at t + 1500
+    assert due == []
+    tr.update(t + 1500, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="49.6", INF_DER_TE="29.5"))
+    due = tr.hvac_due(t + 1500)
+    assert sorted(k[0] for _, k, _ in due) == ["INF_DER_TE", "INF_TB_HEATER_CEB_OUT_TE"]   # the room comes along
+    subject, text = statuswatch.hvac_mail(due, pick, {"INF_TB_HEATER_CEB_OUT_TE": "49.6", "INF_DER_TE": "29.5"})
+    assert subject.startswith("[SuAI] HVAC: 2 problems: TB heating supply to CEB 49.6")
+    assert "below 52 (limit)" in text and "above 28 (limit)" in text
+    assert alertlog.task_of(subject) == "AIR CONDITIONING (HVAC)"
+    tr.mark_mailed([i for i, _, _ in due], t + 1500)
+    assert tr.hvac_due(t + 3600) == []                                  # mailed once
+    tr.update(t + 4000, pick, ok)                                       # back to normal
+    tr.update(t + 4100, pick, dict(ok, ENV_EER_TE="14.0"))              # EE room too cold: same channel, other rule
+    tr.update(t + 5400, pick, dict(ok, ENV_EER_TE="14.0", INF_DER_TE="29"))
+    due = tr.hvac_due(t + 5400)
+    assert [k for _, k, _ in due] == [("ENV_EER_TE", "EE room (CEB) cold")]   # the DER room was mailed < 6 h ago

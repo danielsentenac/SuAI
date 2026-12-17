@@ -1224,3 +1224,42 @@ Switch,Technical Building 1 board without grid,SUAI_TEB1_SWITCH,in:3,
 Board,Technical Building board 2 without power,INF_ELE_TEB2_QGBT_Ptot_rms,lt_min,1000
 Board,NAB board (North arm) without power,INF_ELE_NAB_QGBT_Ptot_rms,lt_min,1000
 Board,WAB board (West arm) without power,INF_ELE_WAB_QGBT_Ptot_rms,lt_min,1000
+Boiler,TB boiler (LPG): water out,INF_TB_HEATER_PRI_OUT_TE,below,50
+Boiler,TB heating supply to CEB,INF_TB_HEATER_CEB_OUT_TE,below,52
+Boiler,TB heating supply to INJ,INF_TB_HEATER_INJ_OUT_TE,below,52
+Boiler,CEB heating water in,INF_CEB_HEATER_IN_TE,below,42
+Boiler,WEB boiler: water out,INF_WEB_HEATER_PRI_OUT_TE,below,50
+Boiler,WEB heating line out,INF_WEB_HEATER_LINE_OUT_TE,below,48
+Boiler,NEB boiler: water out,INF_NEB_HEATER_PRI_OUT_TE,below,50
+Boiler,NEB heating line out,INF_NEB_HEATER_LINE_OUT_TE,below,50
+Chilled water,TB chiller R: water out,INF_TB_CHILLER_R_OUT_TE,above,14
+Chilled water,TB chilled-water tank,INF_TB_CHILLER_TANK_TE,above,14
+Chilled water,WEB chiller: water out,INF_WEB_CHILLER_OUT_TE,above,15
+Chilled water,NEB chiller: water out,INF_NEB_CHILLER_OUT_TE,above,15
+Chilled water,MCB chiller: water out,INF_MCB_CHILLER_OUT_TE,above,20
+Air compressor,TB compressor 1,INF_TB_AIR_COMP1_PRES,below,5.5
+Air compressor,TB compressor 2,INF_TB_AIR_COMP2_PRES,below,5.5
+Air compressor,WEB compressor 1,INF_WEB_AIR_COMP1_PRES,below,5.0
+Air compressor,WEB compressor 2,INF_WEB_AIR_COMP2_PRES,below,5.5
+Air compressor,WEB compressed-air line,INF_WEB_AIR_COMP_LINE_PRES,below,6.2
+Air compressor,NEB compressor 1,INF_NEB_AIR_COMP1_PRES,below,5.0
+Air compressor,NEB compressor 2,INF_NEB_AIR_COMP2_PRES,below,5.0
+Air compressor,NEB compressed-air line,INF_NEB_AIR_COMP_LINE_PRES,below,5.5
+Air compressor,FCB compressed air,INF_FCB_COMP_PRES,below,6.5
+Room,DET electronics room hot,INF_DER_TE,above,28
+Room,EE room (CEB) hot,ENV_EER_TE,above,28
+Room,EE room (CEB) cold,ENV_EER_TE,below,15
+Room,1500 W class-100 room cold,ENV_WAB_Class100_TE,below,18
+Room,1500 W class-100 room hot,ENV_WAB_Class100_TE,above,26
+Room,CEB class-100 room cold,INF_CEB_Class100_TE,below,16.5
+Room,CEB class-100 room hot,INF_CEB_Class100_TE,above,21
+Room,CEB hall hot,INF_CEB_HALL_TE,above,25
+Room,CEB hall cold,INF_CEB_HALL_TE,below,19
+Room,WEB hall hot,INF_WEB_HALL_TE,above,25
+Room,WEB hall cold,INF_WEB_HALL_TE,below,19
+Room,NEB hall hot,INF_NEB_HALL_TE,above,25
+Room,NEB hall cold,INF_NEB_HALL_TE,below,19
+Room,MCB hall hot,INF_MCB_HALL_TE,above,25
+Room,MCB hall cold,INF_MCB_HALL_TE,below,19
+Room,TCS room hot,INF_TCSroom_TE,above,29
+Room,DET lab humidity low (EDB),ENV_EDB_HU,below,30
