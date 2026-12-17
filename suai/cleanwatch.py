@@ -684,9 +684,10 @@ def section(events, rooms, days, full=False, hall=(), slots=(), levels=()):
     out = ["CLEAN ROOMS, CENTRAL BUILDING  (door openings seen on the differential pressure, last %d days)" % days]
     if hall:
         neg = [h for h in hall if h["negative"] > 0.5]
-        out.append("  Main Hall against outside (should be positive): %s" % (
+        last = hall[-1]
+        out.append("  Main Hall against outside (should be positive): %s; %s = %+.0f Pa, median of %s" % (
             "HALL BELOW OUTSIDE PRESSURE on %d of %d days, air conditioning to check" % (len(neg), len(hall)) if neg
-            else "positive on all %d days" % len(hall)))
+            else "positive on all %d days" % len(hall), HALL, last["median"], time.strftime("%d %b", time.gmtime(last["day"] * 86400))))
         for h in (hall if full else hall[-7:]):
             out.append("    " + hall_line(h))
     latest = {room: v for day, room, v in sorted(levels)}
@@ -697,8 +698,8 @@ def section(events, rooms, days, full=False, hall=(), slots=(), levels=()):
         if r["deltap"] == HALL:
             continue
         if r["room"] in latest and latest[r["room"]] < MIN_LEVEL:
-            out.append("  %-26s NO OVERPRESSURE: %+.0f Pa against the Main Hall (it should be above)"
-                       % (r["room"].split(" (PC6")[0], latest[r["room"]]))
+            out.append("  %-26s NO OVERPRESSURE: %s = %+.0f Pa against the Main Hall, daily median (it should be above)"
+                       % (r["room"].split(" (PC6")[0], r["deltap"], latest[r["room"]]))
         ev = [e for e in events if e["room"] == r["room"]]
         doors = [e for e in ev if e["kind"] == "door"]
         dirty = [e for e in doors if e["particles"]]
@@ -955,7 +956,8 @@ def daily(args):
             if args.mail and (d["state"] != "OK" or was is not None):
                 from . import mailer
                 subject = "[SuAI] Particle counter %s (%s): %s" % (d["name"], d["location"], d["state"].upper() if d["state"] != "OK" else "status OK again")
-                body = ("%s, %s: instrument status \"%s\" since %s UTC.\n" % (d["name"], d["location"], d["state"], when(d["since"]))
+                body = ("%s, %s: instrument status \"%s\" since %s UTC (VAC_PCOUNTER%s_INSTRST).\n" % (
+                            d["name"], d["location"], d["state"], when(d["since"]), d["name"].replace(" ", "_"))
                         + ("A flow error usually means the pumping path to the instrument is broken.\n" if "Flow" in d["state"] else ""))
                 refused = mailer.send(mailer.load(args.mail), subject, body)
                 print("mail accepted by the server" if not refused else "refused: %r" % (refused,))
@@ -974,9 +976,10 @@ def daily(args):
                 name = room.split(" (PC6")[0]
                 subject = "[SuAI] Clean room %s: %s" % (name, "NO OVERPRESSURE against the Main Hall" if now_state == "low" else "overpressure is back")
                 history = con.execute("SELECT day, median FROM levels WHERE room=? ORDER BY day DESC LIMIT 10", (room,)).fetchall()
-                body = ("%s: daily median %+.0f Pa against the Main Hall on %s. A clean room should stay above the hall.\n"
+                channel = next((r["deltap"] for r in rooms if r["room"] == room), "")
+                body = ("%s: %s = %+.0f Pa against the Main Hall, daily median of %s. A clean room should stay above the hall.\n"
                         "Possible causes: a door left open, the air handling of the room, or the sensor itself.\n\n"
-                        % (room, v, time.strftime("%d %b", time.gmtime(day * 86400)))
+                        % (room, channel, v, time.strftime("%d %b", time.gmtime(day * 86400)))
                         + "\n".join("%s  %+5.0f Pa" % (time.strftime("%d %b", time.gmtime(d * 86400)), m) for d, m in reversed(history)) + "\n")
                 refused = mailer.send(mailer.load(args.mail), subject, body)
                 print("mail accepted by the server" if not refused else "refused: %r" % (refused,))

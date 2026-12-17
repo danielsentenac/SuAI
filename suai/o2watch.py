@@ -140,16 +140,17 @@ def section(store, con, sensors, now, days):
                 states.append("%s: no data" % label)
             else:
                 on = int((y[ok] != 0).sum())
-                states.append("%s: %s" % (label, "none" if on == 0 else "ON %d min%s" % (on, ", still on (value %d)" % y[ok][-1] if y[ok][-1] != 0 else "")))
+                states.append("%s: %s" % (label, "none" if on == 0 else "ON %d min%s (VAC_%s_O2_%s)" % (
+                    on, ", still on, value %d" % y[ok][-1] if y[ok][-1] != 0 else "", code, c)))
         out.append("  " + ";  ".join(states))
         lows, odd, codes = [], [], {}
         for s in mine:
             y, st = col(s["channel"], "min"), col(s["channel"] + "_ST", "max")
             ok = np.isfinite(y) & (y > 1)
             if ok.any():
-                lows.append((float(y[ok].min()), s["sensor"], float(t[ok][np.argmin(y[ok])])))
+                lows.append((float(y[ok].min()), "%s, %s" % (s["sensor"], s["channel"]), float(t[ok][np.argmin(y[ok])])))
             if np.isfinite(st).any():
-                codes[s["sensor"]] = int(st[np.isfinite(st)][-1])
+                codes["%s (%s_ST)" % (s["sensor"], s["channel"])] = int(st[np.isfinite(st)][-1])
         if lows:
             v, name, when_ = min(lows)
             mean_all = np.nanmean([np.nanmean(np.where(col(s["channel"]) > 1, col(s["channel"]), np.nan)) for s in mine])

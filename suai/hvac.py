@@ -114,7 +114,7 @@ def section(rows, now, days, full=False):
             now_text = fmt(d["now"], d["unit"]) + (" / " + fmt(d["sp"], d["unit"]) if d["sp"] is not None else "") + " " + unit
             if d["output"] is not None:
                 now_text += ", output %.0f %%" % d["output"]
-            lines.append("    %-28s %s" % (d["label"], now_text.strip()))
+            lines.append("    %-28s %s = %s" % (d["label"], d["value"], now_text.strip()))
             lines += ["        -> %s" % b for b in bad]
             if d["since"] and d["since"] > now - days * 86400 + 3600:
                 lines.append("        followed since %s only" % time.strftime("%d %b %H:%M", time.gmtime(d["since"])))

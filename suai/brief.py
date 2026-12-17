@@ -20,10 +20,12 @@ PER_TASK = 3
 SYSTEM = """You write the weekly mail of the automatic supervisor of the Virgo site infrastructure (vacuum, clean rooms,
 oxygen sensors, nitrogen tanks, power supplies, air conditioning). The full report is on a web page; the mail must be
 short. For each task you are given its chapter of the weekly report. Return, per task, the main NEW issues of the week:
-- at most 3 per task, each one line of at most 140 characters: what, where (place or channel as written in the chapter),
+- at most 3 per task, each one line of at most 180 characters: what, where (place or channel as written in the chapter),
   and when (day, time UTC) when the chapter gives it;
 - only problems that appeared or happened during the week: an anomaly new and still present, an alert mailed, a fault,
   a loop out of its setpoint, a counter or sensor that stopped; not items described as known, not things that are normal;
+- when the issue rests on a reading, write the channel name and its value as the chapter gives them
+  (e.g. "VAC_DELTAP3_PRESSURE = +7 Pa against the Main Hall"); never invent a channel name;
 - only facts written in the chapter, no cause and no advice;
 - an empty list for a task with nothing new."""
 SCHEMA = {"type": "object", "required": ["tasks"], "properties": {"tasks": {"type": "array", "items": {

@@ -45,7 +45,8 @@ supervisor (what it measured during the week), the alerts it mailed, and a list 
 the same equipment. Write a short, factual entry in English for the people of the site:
 - a title of at most 90 characters naming the task and the main fact of the week;
 - a text that starts with one sentence summing up the week, then lists the notable facts with their dates and times (UTC)
-  and the place or equipment, as short lines starting with "- "; give channel names when the chapter gives them;
+  and the place or equipment, as short lines starting with "- "; when a fact rests on a reading, write the channel
+  name and its value as the chapter gives them (e.g. "VAC_DELTAP3_PRESSURE = +7 Pa"); never invent a channel name;
 - only facts present in the chapter or the alerts: no cause, no advice, no number that is not in them;
 - when nothing notable happened, say so in one or two lines;
 - do not mention the supervisor, the report or the language model; do not sign;

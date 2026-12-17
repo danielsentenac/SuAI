@@ -101,9 +101,9 @@ def section(rows, days, full):
             if r["no_mains"]:
                 flags.append("input mains absent %d min" % r["no_mains"])
             if r["charge_min"] < 99.5:
-                flags.append("charge went down to %.0f %%" % r["charge_min"])
+                flags.append("charge went down to %.0f %% (INF_%s_UBCL)" % (r["charge_min"], r["ups"]))
             if abs(change) >= RBT_CHANGE:
-                flags.append("remaining time changed %+.0f %%" % (100 * change))
+                flags.append("remaining time changed %+.0f %% (INF_%s_RBT)" % (100 * change, r["ups"]))
             if not flags and not full:
                 continue
             note = "charge %3.0f %%   remaining %4.0f min (was %4.0f)   %s" % (r["charge"], r["rbt"], r["rbt0"], "; ".join(flags))
