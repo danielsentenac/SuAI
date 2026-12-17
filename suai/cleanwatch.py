@@ -545,6 +545,41 @@ def room_levels(store, rooms, t0, t1):
     return out
 
 
+def pa(v):
+    """A pressure difference: one decimal below 1 Pa, so that -0.3 Pa is not written -0 Pa."""
+    return "%+.1f Pa" % v if abs(v) < 1 else "%+.0f Pa" % v
+
+
+def day_ranges(days):
+    """Days (day numbers since the epoch) as '12 Dec, 14-17 Dec'."""
+    out, days = [], sorted(set(days))
+    d = lambda x: time.strftime("%d %b", time.gmtime(x * 86400)).lstrip("0")
+    i = 0
+    while i < len(days):
+        j = i
+        while j + 1 < len(days) and days[j + 1] == days[j] + 1:
+            j += 1
+        out.append(d(days[i]) if i == j else "%s-%s" % (d(days[i]).split()[0], d(days[j])))
+        i = j + 1
+    return ", ".join(out)
+
+
+def low_days(levels, room):
+    """Days whose daily median of the room was below MIN_LEVEL, and the number of days with a median."""
+    mine = [(day, v) for day, r, v in levels if r == room]
+    return [day for day, v in mine if v < MIN_LEVEL], len(mine)
+
+
+def dates(events, most=5):
+    """When the events happened: all of them up to `most`, otherwise the first and the last."""
+    t = sorted(e["start"] for e in events)
+    if not t:
+        return ""
+    if len(t) <= most:
+        return " (%s UTC)" % ", ".join(when(x).lstrip("0") for x in t)
+    return " (first %s, last %s UTC)" % (when(t[0]).lstrip("0"), when(t[-1]).lstrip("0"))
+
+
 def level_changes(levels):
     """Day-to-day changes of the room levels: (day, room, before, after)."""
     out, last = [], {}
@@ -615,8 +650,10 @@ def anomalies(events, hall, levels, rooms):
         latest[room] = (day, v)
     for r in rooms:
         if r["deltap"] != HALL and r["room"] in latest and latest[r["room"]][1] < MIN_LEVEL:
-            out.append((1, latest[r["room"]][0] * 86400.0, "%s has no overpressure: %+.0f Pa against the Main Hall on the last day. It should be above."
-                        % (name(r["room"]), latest[r["room"]][1])))
+            low, n = low_days(levels, r["room"])
+            out.append((1, latest[r["room"]][0] * 86400.0, "%s has no overpressure: %s against the Main Hall on the last day (daily median); "
+                        "below %+.0f Pa on %d of %d days: %s. It should be above."
+                        % (name(r["room"]), pa(latest[r["room"]][1]), MIN_LEVEL, len(low), n, day_ranges(low))))
     for day, room, a, b in level_changes(levels):
         out.append((1, day * 86400.0, "%s: overpressure changed from %+.0f to %+.0f Pa on %s (daily median)."
                     % (name(room), a, b, time.strftime("%d %b", time.gmtime(day * 86400)).lstrip("0"))))
@@ -698,16 +735,19 @@ def section(events, rooms, days, full=False, hall=(), slots=(), levels=()):
         if r["deltap"] == HALL:
             continue
         if r["room"] in latest and latest[r["room"]] < MIN_LEVEL:
-            out.append("  %-26s NO OVERPRESSURE: %s = %+.0f Pa against the Main Hall, daily median (it should be above)"
-                       % (r["room"].split(" (PC6")[0], r["deltap"], latest[r["room"]]))
+            low, n = low_days(levels, r["room"])
+            out.append("  %-26s NO OVERPRESSURE: %s = %s against the Main Hall, daily median of the last day (it should be above "
+                       "%+.0f Pa); below on %d of %d days: %s"
+                       % (r["room"].split(" (PC6")[0], r["deltap"], pa(latest[r["room"]]), MIN_LEVEL, len(low), n, day_ranges(low)))
         ev = [e for e in events if e["room"] == r["room"]]
         doors = [e for e in ev if e["kind"] == "door"]
         dirty = [e for e in doors if e["particles"]]
         losses = [e for e in ev if e["kind"] == "loss of overpressure"]
         alone = [e for e in ev if e["kind"] == "particles alone"]
-        out.append("  %-26s %3d door openings (%.0f min open in all), %d followed by a particle rise; "
-                   "%d losses of overpressure; %d particle rises without a dip"
-                   % (r["room"].split(" (PC6")[0], len(doors), sum(e["seconds"] for e in doors) / 60, len(dirty), len(losses), len(alone)))
+        out.append("  %-26s %3d door openings%s (%.0f min open in all), %d followed by a particle rise; "
+                   "%d losses of overpressure%s; %d particle rises without a dip%s"
+                   % (r["room"].split(" (PC6")[0], len(doors), dates(doors), sum(e["seconds"] for e in doors) / 60, len(dirty),
+                      len(losses), dates(losses), len(alone), dates(alone)))
     if slots:
         out.append("  Interventions announced in the logbook, and what the sensors saw then:")
         for room, it, seen in slots:

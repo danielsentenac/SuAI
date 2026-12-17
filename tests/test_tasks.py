@@ -552,6 +552,19 @@ def test_units_stop_communicating(tmp_path):
     assert "Also not communicating" in text and "announced 17 Dec" in text
 
 
+def test_clean_room_dates():
+    """Statements of the clean-room chapter carry their dates (17 Dec 2026)."""
+    from suai import cleanwatch
+    d0 = 20431                                                        # 9 Dec 2025 in days since the epoch
+    assert cleanwatch.day_ranges([d0, d0 + 2, d0 + 3, d0 + 4]) == "9 Dec, 11-13 Dec"
+    assert cleanwatch.pa(-0.3) == "-0.3 Pa" and cleanwatch.pa(7.2) == "+7 Pa"
+    ev = [{"start": d0 * 86400.0 + 3600 * k} for k in (1, 2)]
+    assert cleanwatch.dates(ev) == " (9 Dec 01:00, 9 Dec 02:00 UTC)"
+    assert cleanwatch.dates(ev * 3).startswith(" (first 9 Dec 01:00, last 9 Dec 02:00")
+    levels = [(d0, "SAS", 25.0), (d0 + 1, "SAS", -0.3), (d0 + 2, "SAS", -0.2)]
+    assert cleanwatch.low_days(levels, "SAS") == ([d0 + 1, d0 + 2], 3)
+
+
 def test_unstable_units():
     """Spells without data per unit and task, coloured by how often the unit dropped (17 Dec 2026)."""
     from suai import instability
