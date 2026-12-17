@@ -550,7 +550,7 @@ TASKS = (
     ("O2 SENSORS", (("Alarm channels", ("O2 Sensor",)),)),
     ("NITROGEN TANKS", ()),
     ("POWER SUPPLIES (UPS)", (("Mains and UPS output: interruptions; ENEL voltage high; changeover switch; other boards", ("Mains", "Grid", "Switch", "Board")), ("UPS statuses", ("UPS",)))),
-    ("AIR CONDITIONING (HVAC)", (("Plant: boilers, chilled water, compressed air, fuel; rooms", HVAC_CATEGORIES),)),
+    ("AIR CONDITIONING (HVAC)", (("Plant: boilers, chilled water, compressed air; rooms", HVAC_CATEGORIES),)),
 )
 
 
