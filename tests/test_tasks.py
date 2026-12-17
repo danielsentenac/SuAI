@@ -577,3 +577,47 @@ def test_hvac_plant_mail(tmp_path):
     tr.update(t + 5400, pick, dict(ok, ENV_EER_TE="14.0", INF_DER_TE="29"))
     due = tr.hvac_due(t + 5400)
     assert [k for _, k, _ in due] == [("ENV_EER_TE", "EE room (CEB) cold")]   # the DER room was mailed < 6 h ago
+
+
+def test_logbook_buffer_and_drafts(tmp_path, monkeypatch):
+    import sys, time
+    from suai import logbuffer, logdraft
+    now = 1797500000.0                                                   # 17 Dec 2026
+    day = lambda t: time.strftime("%d %b %Y", time.gmtime(t))
+    book = {day(now - 3 * 86400): [{"id": 70307, "when": day(now - 3 * 86400) + " · 13:47", "section": "Infrastructures > Equipment",
+                                     "author": "Davide Soldani", "title": "Boiler and DET electronic room problems",
+                                     "body": "WEB boiler shutdown, TB boiler low LPG pressure; DET fan coils stopped."}],
+            day(now - 40 * 86400): [{"id": 69984, "when": day(now - 40 * 86400) + " · 09:36", "section": "On-call intervention",
+                                      "author": "Oncall-system", "title": "On-call intervention", "body": "WAB ACS problem: AHU inverter shut down."}],
+            day(now - 300 * 86400): [{"id": 60000, "when": day(now - 300 * 86400) + " · 10:00", "section": "Vacuum",
+                                       "author": "x", "title": "old", "body": "boiler"}]}
+    reader = lambda d: book.get(time.strftime("%d %b %Y", time.strptime(d, "%Y-%m-%d")), [])
+    db = logbuffer.open_db(tmp_path)
+    assert logbuffer.refresh(db, now, reader=reader, pause=0) == 2              # the 300-day-old entry is outside the buffer
+    db.execute("INSERT INTO entries VALUES (1, ?, 's', 'a', 't', 'b')", (now - 400 * 86400,))
+    logbuffer.refresh(db, now, reader=reader, pause=0)
+    assert db.execute("SELECT count(*) FROM entries").fetchone()[0] == 2         # pruned
+    assert [e["id"] for _, e in logbuffer.search(db, ["boiler", "WEB"], now - 183 * 86400, now)] == [70307]
+    report = ("SuAI weekly report\n\n" + "=" * 78 + "\nTASK 6: AIR CONDITIONING (HVAC)\n" + "=" * 78 + "\n\n"
+              "--- Alerts sent by mail ---\n05 Dec 00:47 UTC  HVAC: 2 problems: TB heating supply to CEB 51.4; WEB boiler: water out 46.2\n\n"
+              "--- Regulation loops ---\n  West End building\n    Hot loop   21.0 / 22.0 °C\n        -> further than 0.5 °C from its setpoint for 30 % of the time\n"
+              + "=" * 78 + "\nKNOWLEDGE\n")
+    text = logdraft.chapter(report, "AIR CONDITIONING (HVAC)")
+    assert text.startswith("--- Alerts") and "KNOWLEDGE" not in text
+    f = logdraft.findings(text)
+    assert f[0].startswith("alert mailed: 05 Dec 00:47 UTC  HVAC") and f[1].startswith("Hot loop   21.0 / 22.0 °C: further than 0.5")
+    assert {"WEB", "TB", "boiler"} <= set(logdraft.keywords("\n".join(f)))
+    d = logdraft.draft(str(tmp_path), "AIR CONDITIONING (HVAC)", report, now - 7 * 86400, now, use_model=False)
+    assert d["section"] == "Infrastructures > Air Conditioning" and d["model"] == ""
+    assert [e["id"] for e in d["related"]] == [70307]
+    out = logdraft.plain(d)
+    assert "- alert mailed: 05 Dec 00:47 UTC" in out and "https://logbook.virgo-gw.eu/virgo/?r=70307" in out
+    assert logdraft._clean("see #70307 and #12345", {70307}) == "see #70307 and an earlier entry"
+    empty = logdraft.draft(str(tmp_path), "O2 SENSORS", report, now - 7 * 86400, now, use_model=False)
+    assert empty["title"].endswith("nothing to report") and empty["related"] == []
+    logdraft.make_all(str(tmp_path), "weekly", "2026-12-17", report, now - 7 * 86400, now, ["AIR CONDITIONING (HVAC)"], False, log=lambda *a: None)
+    sys.path.insert(0, "tools")
+    import build_site
+    card = build_site.draft_card(logdraft.stored(str(tmp_path), "weekly", "2026-12-17")["AIR CONDITIONING (HVAC)"])
+    assert "Logbook entry, ready to publish: Air conditioning (HVAC)" in card and "?r=70307" in card and "Copy the entry" in card
+    assert build_site.with_drafts("<main>x</main>", card).endswith(card + "</main>")

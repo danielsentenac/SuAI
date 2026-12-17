@@ -25,7 +25,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 import site_plans  # noqa: E402
-from suai import alertlog, reportdb, site  # noqa: E402
+from suai import alertlog, logbuffer, logdraft, reportdb, site  # noqa: E402
 
 esc = html.escape
 # name, title, what it shows, how it is made: ("plan", site_plans name, archive folder or None) or ("copy", folder under reports/)
@@ -116,6 +116,29 @@ def alerts_card(data, name, t0, now):
         '<table class="list">%s</table>' % body if rows else "<p>None.</p>", note)
 
 
+def draft_card(d):
+    """A logbook entry ready to publish (suai.logdraft): suggested section, title, text, earlier entries; a copy button."""
+    when = lambda t: time.strftime("%d %b %Y", time.gmtime(t))
+    rel = "".join('<li><a href="%s" target="_blank" rel="noopener">#%d</a> %s, %s: %s</li>' % (
+        logbuffer.URL % e["id"], e["id"], when(e["t"]), esc(e["author"]), esc(e["title"])) for e in d["related"])
+    body = site.linked(esc(d["body"]))
+    full = "Title: %s\n\n%s" % (d["title"], logdraft.plain(d))
+    by = ("Written by the language model %s of the supervisor computer from the chapter of this task; " % esc(d["model"])) if d["model"] else \
+         "The findings of the chapter, as they are (no language model was available); "
+    return ('<section class="card logdraft"><h2>Logbook entry, ready to publish: %s</h2>'
+            '<p class="small">Section: <b>%s</b>. %sto be read and corrected before posting.</p>'
+            '<p><b>%s</b></p><pre class="report">%s</pre>%s'
+            '<p><button type="button" onclick="navigator.clipboard.writeText(this.nextElementSibling.textContent);this.textContent=\'Copied\'">Copy the entry</button>'
+            '<textarea hidden>%s</textarea></p></section>\n') % (
+        esc(d["task"].capitalize().replace("(ups)", "(UPS)").replace("(hvac)", "(HVAC)")), esc(d["section"]), by, esc(d["title"]), body,
+        ("<p>Related entries of the last six months:</p><ul>%s</ul>" % rel) if rel else "", esc(full))
+
+
+def with_drafts(text, cards):
+    """The drafts go last, just before the end of the page."""
+    return text.replace("</main>", cards + "</main>", 1) if cards else text
+
+
 def with_alerts(text, card):
     """Put the card after the major site event banner when there is one, else right after the page header."""
     if not card:
@@ -159,6 +182,12 @@ def visual_report(out, data, r):
     title = "%s report, %s" % (r["kind"].capitalize(), period(r))
     if not (folder / "index.html").exists():                    # drawn once: the history does not change afterwards
         made = task_pages(folder, data, r["t1"], days, back=title, skip=("architecture",))
+        drafts = logdraft.stored(data, r["kind"], r["day"])
+        for name, tasks in ALERT_TASKS.items():                 # last section of each task page: the logbook drafts
+            page = folder / "tasks" / name / "index.html"
+            cards = "".join(draft_card(drafts[t]) for t in tasks if t in drafts)
+            if cards and page.exists():
+                page.write_text(with_drafts(page.read_text(), cards))
         lead = ("%s, in figures: each page shows the state at the end of the period, %s, and the anomalies of the period. "
                 "<a href=\"../%s.html\">The same report as text</a>." % (title, stamp(r["t1"]), r["day"]))
         body = '<section><h2>Pages of this report</h2><div class="tasks">%s</div></section>' % cards(made)

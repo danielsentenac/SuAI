@@ -682,6 +682,12 @@ def report(args):
         from . import reportdb
         reportdb.save(reportdb.open_db(args.data), "monthly" if args.monthly else "weekly", now - days * 86400, now,
                       subject, text, bool(args.mail) and not refused)
+        if not args.monthly:                                    # a logbook entry ready to publish, per task, for the report in figures
+            try:
+                from . import logdraft
+                logdraft.make_all(args.data, "weekly", day, text, now - days * 86400, now, llm.TASKS, use_model)
+            except Exception as exc:
+                print("logbook drafts not written: %s" % str(exc)[:200])
 
 
 def main():
