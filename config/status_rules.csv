@@ -1268,3 +1268,9 @@ Room,1500 W fiber lab cold,ENV_WAB_FiberLab_TE,below,17
 Room,1500 W fiber lab hot,ENV_WAB_FiberLab_TE,above,26
 Room,1500 W fiber storage cold,ENV_WAB_FiberStorage_TE,below,19
 Room,1500 W fiber storage hot,ENV_WAB_FiberStorage_TE,above,26
+Rack,PCOUNTERCB,VAC_PCOUNTERCB_RackStatus,in:-1|-2,
+Rack,PCOUNTERNE,VAC_PCOUNTERNE_RackStatus,in:-1|-2,
+Rack,PCOUNTERWE,VAC_PCOUNTERWE_RackStatus,in:-1|-2,
+Tank,CB3 liquid-nitrogen tank level,VAC_CB3_LN2_LEVEL,negative,
+Tank,NE1 liquid-nitrogen tank level,VAC_NE1_LN2_LEVEL,negative,
+Tank,WE1 liquid-nitrogen tank level,VAC_WE1_LN2_LEVEL,negative,

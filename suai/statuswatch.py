@@ -206,23 +206,35 @@ class Tracker:
                 out.append((i, m.group(1)) + self._silence(i))
         return out
 
-    def racks_silent(self, now):
-        """Vacuum racks without communication for RACK_SILENT_AFTER seconds, whose silence is not announced yet:
-        [(event id, rack channel, start of the silence)]. Particle-counter racks are left to the clean-room watch."""
+    def _comm_open(self):
+        """Open events of units that do not communicate, for the tasks other than the UPS units (they have their own mail):
+        [(event id, channel, category, label, kind, start of the silence, preexisting, announced at, task)]."""
         out = []
-        for i, ch, _ in self._unmailed("VAC_%_RackStatus"):
-            if ch.startswith("VAC_PCOUNTER"):
-                continue
-            first, _pre, told = self._silence(i)
-            if told is None and now - first >= RACK_SILENT_AFTER:
-                out.append((i, ch, first))
+        for i, ch, cat, label, kind in self.db.execute(
+                "SELECT id, channel, category, label, kind FROM events WHERE end IS NULL ORDER BY start, channel"):
+            task = comm_task(ch, cat, kind)
+            if task:
+                out.append((i, ch, cat, label, kind) + self._silence(i) + (task,))
         return out
 
-    def racks_silent_all(self):
-        """Every vacuum rack not communicating now: [(event id, channel, start of the silence, preexisting, announced at)]."""
-        return [(i, ch) + self._silence(i) for i, ch in self.db.execute(
-            "SELECT id, channel FROM events WHERE end IS NULL AND kind='anomaly' AND channel LIKE 'VAC_%_RackStatus'"
-            " AND channel NOT LIKE 'VAC_PCOUNTER%' ORDER BY start, channel")]
+    def comm_silent(self, now):
+        """{task: [due], every: [open]} of the units not communicating. A unit is due when its communication status has said
+        so for COMM_SILENT_AFTER seconds, or when its data have been missing long enough to be an event (NODATA_AFTER),
+        and its silence is not announced yet. Once one unit of a task is due, the mail lists every silent unit of the task.
+        A unit already silent when SuAI started watching it is listed, never announced on its own."""
+        due = {}
+        every = self._comm_open()
+        mailed = self._mailed_ids()
+        for e in every:
+            i, ch, cat, label, kind, first, pre, told, task = e
+            if told is not None or i in mailed:
+                continue
+            if not pre and (kind == "nodata" or now - first >= COMM_SILENT_AFTER):
+                due.setdefault(task, []).append(e)
+        return {task: (d, [e for e in every if e[8] == task]) for task, d in due.items()}
+
+    def _mailed_ids(self):
+        return {i for (i,) in self.db.execute("SELECT event_id FROM mailed")}
 
     def ups_on_battery(self, now):
         """UPS units running on battery for long enough, not yet announced: [(event id, name, start)].
@@ -319,41 +331,98 @@ def supply_mail(since, places, values):
     return "[SuAI] POWER: %s on batteries, no generator" % ", ".join(b for b, _ in places), "\n".join(lines) + "\n"
 
 
-def rack_silent_mail(racks, rules, values, others=()):
-    """Mail sent when vacuum racks stop communicating with the vacuum server. racks: [(event id, channel, start)] newly
-    silent; others: [(event id, channel, start, preexisting, announced at)] of every rack silent now."""
+COMM_SUFFIXES = ("RackStatus", "COMST", "COMERR_ST")
+COMM_SUBJECT = {"VACUUM": "Vacuum", "CLEAN ROOMS": "Clean rooms", "O2 SENSORS": "O2 sensors",
+                "NITROGEN TANKS": "Nitrogen tanks", "AIR CONDITIONING (HVAC)": "HVAC", "POWER SUPPLIES (UPS)": "POWER"}
+POWER_CATEGORIES = ("Mains", "Board", "Grid", "Switch")
+
+
+def is_comm(channel):
+    return channel.endswith(COMM_SUFFIXES)
+
+
+def comm_task(channel, category, kind):
+    """Task of a unit that does not communicate (an open event), or None if the event is not a communication loss.
+    A communication status (rack, instrument) counts when it says "no communication" or when it is itself missing;
+    for the tasks without such a status (tanks, HVAC plant, electrical measurements) the loss of the data counts."""
+    if channel.startswith("INF_") and "UPS" in channel or "PCOUNTERMOB" in channel:
+        return None                       # UPS units: own mail; mobile counter racks are off while not in use
+    m = re.match(r"VAC_PCOUNTER(\w+?)_PC(\d+)_", channel)
+    if m and (m.group(1), m.group(2)) not in installed_counters():
+        return None                       # a counter position without a counter never answers
+    if not is_comm(channel) and kind != "nodata":
+        return None
+    if channel.startswith(("VAC_PCOUNTER", "VAC_DELTAP")) or category == "Clean-room delta P":
+        return "CLEAN ROOMS"
+    if "_O2_" in channel or category == "O2 Sensor":
+        return "O2 SENSORS"
+    if category == "Tank":
+        return "NITROGEN TANKS"
+    if category in HVAC_CATEGORIES:
+        return "AIR CONDITIONING (HVAC)"
+    if category in POWER_CATEGORIES:
+        return "POWER SUPPLIES (UPS)"
+    if channel.startswith("VAC_") and is_comm(channel):
+        return "VACUUM"
+    return None
+
+
+_COUNTERS = None
+
+
+def installed_counters(path="config/particle_counters.csv"):
+    """{(station, counter number)} of the fixed particle counters that are installed."""
+    global _COUNTERS
+    if _COUNTERS is None:
+        p = pathlib.Path(path)
+        _COUNTERS = {tuple(l.split(";")[:2]) for l in p.read_text().splitlines()
+                     if l.strip() and not l.startswith(("#", "station;"))} if p.exists() else set()
+    return _COUNTERS
+
+
+def comm_mail(task, due, every, rules, values):
+    """Mail of a task when some of its units stop communicating. due and every: rows of Tracker.comm_silent."""
     from . import status
     day = lambda t: time.strftime("%d %b %Y %H:%M", time.gmtime(t))
-    label = {r["channel"]: r["label"].strip() for r in rules}
-    pre = {o[0] for o in others if o[3]}
-    names = [label.get(ch, ch) for _, ch, _ in racks]
-    rest = [o for o in others if o[1] not in {ch for _, ch, _ in racks}]
+    noun = {"Rack": "rack", "Instrument com": "instrument"}
 
-    def rack(ch, since):
+    def name(e):
+        _, ch, cat, label, kind = e[:5]
+        return ("%s %s" % (noun[cat], label.strip()) if cat in noun else label.strip()) if is_comm(ch) else ch
+
+    def unit(e, told=None):
+        _, ch, cat, label, kind, first, pre, _t, _ = e
         v = values.get(ch)
-        out = ["  %-8s %s (%s = %s: %s)" % (label.get(ch, ch), since, ch, v,
-                                           status.VALUES.get("Rack", {}).get(str(v), "communication error"))]
-        prefix = ch[:-len("RackStatus")]
-        lost = sorted({r["channel"] for r in rules if r["channel"].startswith(prefix) and r["channel"] != ch
-                       and str(values.get(r["channel"])) in ("None", "NOTEXIST")})
-        if lost:
-            out.append("  %-8s without data now: %s" % ("", ", ".join(lost)))
+        since = ("already %s when SuAI started watching it, %s UTC" if pre else "%s since %s UTC") % (
+            "silent" if kind == "anomaly" else "without data", day(first))
+        if told:
+            since += "; announced %s" % time.strftime("%d %b", time.gmtime(told))
+        what = status.VALUES.get("Rack", {}).get(str(v), "no communication") if kind == "anomaly" else "no data"
+        out = ["  %s: %s (%s = %s: %s)" % (name(e), since, ch, v, what)]
+        if is_comm(ch):
+            prefix = ch[:-len(next(x for x in COMM_SUFFIXES if ch.endswith(x)))]
+            lost = sorted({r["channel"] for r in rules if r["channel"].startswith(prefix) and r["channel"] != ch
+                           and str(values.get(r["channel"])) in ("None", "NOTEXIST")})
+            if lost:
+                out.append("    without data now: %s" % ", ".join(lost))
         return out
 
-    lines = ["These vacuum racks have not communicated with the vacuum server for more than %d minutes:" % (
-                 RACK_SILENT_AFTER // 60), ""]
-    for i, ch, start in racks:
-        lines += rack(ch, ("already silent when SuAI started watching it, %s UTC" if i in pre else "silent since %s UTC") % day(start))
+    ids = {e[0] for e in due}
+    rest = [e for e in every if e[0] not in ids]
+    lines = ["%s: these units do not communicate (no answer for more than %d minutes, or no data for more than %d):" % (
+                 task, COMM_SILENT_AFTER // 60, NODATA_AFTER // 60), ""]
+    for e in due:
+        lines += unit(e)
     if rest:
-        lines += ["", "Also not communicating, already announced:"]
-        for _, ch, start, p, told in rest:
-            since = ("already silent when SuAI started watching it, %s UTC" if p else "silent since %s UTC") % day(start)
-            lines += rack(ch, since + ("; announced %s" % time.strftime("%d %b", time.gmtime(told)) if told else ""))
-    lines += ["", "While a rack is silent the gauges, pumps and valves it reads are unknown to the vacuum server:",
-              "their values are not updated and their alarms cannot fire.",
-              "", "Check the power and the network connection of the rack.",
+        lines += ["", "Also not communicating:"]
+        for e in rest:
+            lines += unit(e, e[7])
+    lines += ["", "While a unit does not communicate, what it measures is unknown: its values are not updated and its alarms",
+              "cannot fire.", "", "Check the power and the network connection of the unit.",
               "", "SuAI only reports: it has not acted on the plant."]
-    subject = "[SuAI] Vacuum rack not communicating: %s" % ", ".join(names + [label.get(o[1], o[1]) for o in rest])
+    names = [name(e) for e in due]
+    subject = "[SuAI] %s: not communicating: %s%s" % (COMM_SUBJECT[task], ", ".join(names[:6]) + (
+        " and %d more" % (len(names) - 6) if len(names) > 6 else ""), " (%d in all)" % len(every) if rest else "")
     return subject, "\n".join(lines) + "\n"
 
 
@@ -525,17 +594,16 @@ def run(args):
                         except Exception as exc:
                             ups_retry = t0 + 600
                             log.warning("UPS mail failed: %s", str(exc)[:200])
-                # a vacuum rack stops communicating: what it reads is unknown; mail after 10 min, once per silence
+                # units of every task that stop communicating (racks, instruments, plant data): mail once per silence
                 if args.mail and t0 >= ups_retry:
-                    racks = tracker.racks_silent(t0)
-                    if racks:
+                    for task, (due, every) in tracker.comm_silent(t0).items():
                         try:
                             from . import mailer
-                            mailer.send(mailer.load(args.mail), *rack_silent_mail(racks, rules, values, tracker.racks_silent_all()))
-                            tracker.mark_mailed([i for i, _, _ in racks], t0)
+                            mailer.send(mailer.load(args.mail), *comm_mail(task, due, every, rules, values))
+                            tracker.mark_mailed([e[0] for e in due], t0)
                         except Exception as exc:
                             ups_retry = t0 + 600
-                            log.warning("rack mail failed: %s", str(exc)[:200])
+                            log.warning("communication mail failed: %s", str(exc)[:200])
                 # a UPS stays on battery: its supply is lost and no generator took over; mail after 3 min, once per episode
                 if args.mail and t0 >= ups_retry:
                     longer = tracker.ups_on_battery(t0)
@@ -715,7 +783,7 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
 HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Room", "Fuel")
 HVAC_AFTER = {"Boiler": 900, "Chilled water": 900, "Air compressor": 600, "Room": 1200, "Fuel": 60}
 REMAIL_AFTER = 6 * 3600
-RACK_SILENT_AFTER = 600  # s a vacuum rack may stay without communication before a mail
+COMM_SILENT_AFTER = 600  # s a rack or an instrument may stay without communication before a mail
 NODATA_AFTER = 1800  # s without data before it counts as a change (a producer restart is shorter)
 CHAIN_GAP = 120  # s: events of a channel closer than this belong to one episode (a status flickering to NOTEXIST)
 TASKS = (

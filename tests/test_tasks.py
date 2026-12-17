@@ -490,28 +490,60 @@ def test_ups_stops_communicating(tmp_path):
     assert subject == "[SuAI] UPS server: 20 of 38 UPS not communicating" and "server itself" in text
 
 
-def test_vacuum_rack_stops_communicating(tmp_path):
-    """17 Dec 2026 13:37 UTC: the 900N rack stops answering the vacuum server (RackStatus -1 then -2)."""
+def test_units_stop_communicating(tmp_path):
+    """17 Dec 2026 13:37 UTC: the 900N rack stops answering the vacuum server (RackStatus -1 then -2). Every task gets
+    the same mail for its own units: racks and instruments, and the data of the tanks and of the HVAC plant."""
     from suai import statuswatch, alertlog
-    rules = [{"category": "Rack", "label": "900N", "channel": "VAC_TUBE900N_RackStatus", "rule": "in:-1|-2", "limit": ""},
-             {"category": "Valve", "label": "V31 900N", "channel": "VAC_TUBE900N_I2C_V31ST", "rule": "in:2", "limit": ""},
-             {"category": "Rack", "label": "MOB1", "channel": "VAC_PCOUNTERMOB1_RackStatus", "rule": "in:-1|-2", "limit": ""}]
+    R = lambda cat, label, ch, rule, limit="": {"category": cat, "label": label, "channel": ch, "rule": rule, "limit": limit}
+    rules = [R("Rack", "900N", "VAC_TUBE900N_RackStatus", "in:-1|-2"), R("Valve", "V31 900N", "VAC_TUBE900N_I2C_V31ST", "in:2"),
+             R("Rack", "MOB1", "VAC_PCOUNTERMOB1_RackStatus", "in:-1|-2"),
+             R("Instrument com", "PCOUNTERNE_PC3", "VAC_PCOUNTERNE_PC3_COMST", "in:1"),
+             R("Instrument com", "PCOUNTERNE_PC1", "VAC_PCOUNTERNE_PC1_COMST", "in:1"),
+             R("Instrument com", "CRYOLINK_MG", "VAC_CRYOLINK_MG_COMST", "in:1"),
+             R("Tank", "NE1 liquid-nitrogen tank level", "VAC_NE1_LN2_LEVEL", "negative"),
+             R("Room", "1500 W fiber lab hot", "ENV_WAB_FiberLab_TE", "above", "26"),
+             R("Rack", "O2 CB", "VAC_CB_O2_RackStatus", "in:-1|-2")]
     tr = statuswatch.Tracker(tmp_path / "s.sqlite")
     t = 1797514620.0
-    ok = {"VAC_TUBE900N_RackStatus": "0", "VAC_TUBE900N_I2C_V31ST": "1", "VAC_PCOUNTERMOB1_RackStatus": "0"}
+    ok = {"VAC_PCOUNTERNE_PC1_COMST": "1", "VAC_CRYOLINK_MG_COMST": "1", "VAC_TUBE900N_RackStatus": "0", "VAC_TUBE900N_I2C_V31ST": "1", "VAC_PCOUNTERMOB1_RackStatus": "0",
+          "VAC_PCOUNTERNE_PC3_COMST": "0", "VAC_NE1_LN2_LEVEL": "5.4", "ENV_WAB_FiberLab_TE": "22", "VAC_CB_O2_RackStatus": "0"}
     tr.update(t - 10, rules, ok)
     tr.update(t, rules, dict(ok, VAC_TUBE900N_RackStatus="-1", VAC_PCOUNTERMOB1_RackStatus="-2"))
-    lost = dict(ok, VAC_TUBE900N_RackStatus="-2", VAC_TUBE900N_I2C_V31ST="NOTEXIST", VAC_PCOUNTERMOB1_RackStatus="-2")
+    lost = dict(ok, VAC_TUBE900N_RackStatus="-2", VAC_TUBE900N_I2C_V31ST="NOTEXIST", VAC_PCOUNTERMOB1_RackStatus="-2",
+                VAC_PCOUNTERNE_PC3_COMST="1", VAC_NE1_LN2_LEVEL="NOTEXIST", ENV_WAB_FiberLab_TE="NOTEXIST")
     tr.update(t + 60, rules, lost)
-    assert tr.racks_silent(t + 300) == []                                # 10 min first
-    due = tr.racks_silent(t + 600)
-    assert [ch for _, ch, _ in due] == ["VAC_TUBE900N_RackStatus"]        # counter racks belong to the clean-room watch
-    subject, text = statuswatch.rack_silent_mail(due, rules, lost, tr.racks_silent_all())
-    assert subject == "[SuAI] Vacuum rack not communicating: 900N" and alertlog.task_of(subject) == "VACUUM"
+    assert tr.comm_silent(t + 300) == {}                                 # 10 min first
+    due = tr.comm_silent(t + 660)
+    assert sorted(due) == ["CLEAN ROOMS", "VACUUM"]                      # data lost for 10 min only: not yet
+    d, every = due["VACUUM"]
+    assert [e[1] for e in d] == ["VAC_TUBE900N_RackStatus"]              # the mobile counter racks are off while unused,
+    assert [e[1] for e in every] == ["VAC_CRYOLINK_MG_COMST", "VAC_TUBE900N_RackStatus"]   # silent from the start: listed
+    assert [e[1] for e in due["CLEAN ROOMS"][1]] == ["VAC_PCOUNTERNE_PC3_COMST"]          # PC1 of NE is not installed
+    subject, text = statuswatch.comm_mail("VACUUM", d, every, rules, lost)
+    assert subject == "[SuAI] Vacuum: not communicating: rack 900N (2 in all)" and alertlog.task_of(subject) == "VACUUM"
     assert "VAC_TUBE900N_RackStatus = -2: communication error" in text and "17 Dec 2026 13:37 UTC" in text
     assert "without data now: VAC_TUBE900N_I2C_V31ST" in text
-    tr.mark_mailed([i for i, _, _ in due], t + 600)
-    assert tr.racks_silent(t + 7200) == []                               # once per silence
+    subject, _ = statuswatch.comm_mail("CLEAN ROOMS", *due["CLEAN ROOMS"], rules, lost)
+    assert subject == "[SuAI] Clean rooms: not communicating: instrument PCOUNTERNE_PC3"
+    assert alertlog.task_of(subject) == "CLEAN ROOMS"
+    for task, (d, _e) in due.items():
+        tr.mark_mailed([e[0] for e in d], t + 660)
+    tr.update(t + 1900, rules, lost)                                     # 30 min without data: the tank and the room
+    due = tr.comm_silent(t + 1900)
+    assert sorted(due) == ["AIR CONDITIONING (HVAC)", "NITROGEN TANKS"]
+    subject, text = statuswatch.comm_mail("NITROGEN TANKS", *due["NITROGEN TANKS"], rules, lost)
+    assert subject == "[SuAI] Nitrogen tanks: not communicating: VAC_NE1_LN2_LEVEL"
+    assert "without data since 17 Dec 2026 13:38 UTC" in text and alertlog.task_of(subject) == "NITROGEN TANKS"
+    subject, _ = statuswatch.comm_mail("AIR CONDITIONING (HVAC)", *due["AIR CONDITIONING (HVAC)"], rules, lost)
+    assert alertlog.task_of(subject) == "AIR CONDITIONING (HVAC)"
+    for task, (d, _e) in due.items():
+        tr.mark_mailed([e[0] for e in d], t + 1900)
+    assert tr.comm_silent(t + 7200) == {}                                # once per silence
+    tr.update(t + 8000, rules, dict(lost, VAC_CB_O2_RackStatus="-2"))   # a new silence lists the units already silent
+    d, every = tr.comm_silent(t + 8700)["O2 SENSORS"]
+    assert [e[1] for e in every] == ["VAC_CB_O2_RackStatus"]
+    _, text = statuswatch.comm_mail("O2 SENSORS", d, tr._comm_open(), rules, lost)
+    assert "Also not communicating" in text and "announced 17 Dec" in text
 
 
 def test_ups_on_battery_too_long(tmp_path):
