@@ -40,6 +40,14 @@ CREATE INDEX IF NOT EXISTS events_open ON events(end);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS mailed (event_id INTEGER PRIMARY KEY, t REAL);  -- events already announced by mail
 CREATE TABLE IF NOT EXISTS rules_seen (channel TEXT, label TEXT, t REAL, PRIMARY KEY (channel, label));  -- first evaluation
+CREATE TABLE IF NOT EXISTS gaps (     -- every spell without valid data of a watched channel, however short (no event, no mail)
+    id INTEGER PRIMARY KEY, channel TEXT NOT NULL,
+    start REAL NOT NULL, end REAL,    -- first poll without data, first poll with data again (NULL while missing)
+    value TEXT,                       -- what was read instead of a value (NOTEXIST, an empty string, 0 for plant readings, ...)
+    preexisting INTEGER NOT NULL      -- 1 if already missing when the watch or its rule started
+);
+CREATE INDEX IF NOT EXISTS gaps_start ON gaps(start);
+CREATE UNIQUE INDEX IF NOT EXISTS gaps_once ON gaps(channel, start);
 """
 
 
@@ -62,6 +70,10 @@ class Tracker:
         row = self.db.execute("SELECT value FROM meta WHERE key='last_poll'").fetchone()
         self.last_poll = float(row[0]) if row else None
         self.seen = {(c, l) for c, l in self.db.execute("SELECT channel, label FROM rules_seen")}
+        self.gaps_open = dict(self.db.execute("SELECT channel, id FROM gaps WHERE end IS NULL"))
+        if self.last_poll:
+            self.db.execute("DELETE FROM gaps WHERE end < ?", (self.last_poll - GAPS_KEEP,))
+            self.db.commit()
 
     def _merge_gaps(self):
         """Short no-data spells recorded before they were ignored are removed: a channel that came back in the state it
@@ -110,6 +122,7 @@ class Tracker:
             self.first_poll = t
             self.db.execute("INSERT OR REPLACE INTO meta VALUES ('first_poll', ?)", (repr(t),))
         changes = []
+        missing, starting = {}, set()             # channels without valid data at this poll; channels of new rules
         seeding = not fresh and not self.seen    # first run with the table: the rules already there are not new
         for r in rules:
             key = (r["channel"], r["label"])
@@ -122,6 +135,10 @@ class Tracker:
             b = breaks(r["rule"], v, r.get("limit", ""))
             kind = "nodata" if b is None else ("anomaly" if b else None)
             sv = None if v is None else str(v)
+            if kind == "nodata":
+                missing[r["channel"]] = sv
+            if fresh or new:
+                starting.add(r["channel"])
             cur = self.open.get(key)
             start, pre = t, fresh or new
             if kind == "nodata" and not (cur and cur[1] == "nodata"):
@@ -145,10 +162,39 @@ class Tracker:
             elif kind and cur[2] != sv:
                 self.db.execute("UPDATE events SET last_value=? WHERE id=?", (sv, cur[0]))
                 self.open[key] = (cur[0], kind, sv)
+        self._record_gaps(t, missing, starting, {r["channel"] for r in rules})
         self.last_poll = t
         self.db.execute("INSERT OR REPLACE INTO meta VALUES ('last_poll', ?)", (repr(t),))
         self.db.commit()
         return changes
+
+    def _record_gaps(self, t, missing, starting, watched):
+        """Open a gap for each channel that has just lost its data, close the gaps of the channels that have it again
+        (or are no longer watched)."""
+        for ch, v in missing.items():
+            if ch not in self.gaps_open:
+                c = self.db.execute("INSERT OR IGNORE INTO gaps (channel, start, end, value, preexisting) VALUES (?,?,NULL,?,?)",
+                                    (ch, t, v, int(ch in starting)))
+                self.gaps_open[ch] = c.lastrowid
+        for ch in [c for c in self.gaps_open if c not in missing]:
+            self.db.execute("UPDATE gaps SET end=? WHERE id=?", (t, self.gaps_open.pop(ch)))
+
+    def gaps(self, t0, t1):
+        """Spells without data that overlap [t0, t1): [(channel, start, end or None, value, preexisting)]."""
+        return self.db.execute("SELECT channel, start, end, value, preexisting FROM gaps WHERE start < ? AND (end IS NULL OR end > ?)"
+                               " ORDER BY channel, start", (t1, t0)).fetchall()
+
+    def seed_gaps(self, older):
+        """Fill the gaps table from the no-data events of an older database (before gaps were recorded). Returns the count."""
+        src = sqlite3.connect(str(older))
+        rows = src.execute("SELECT channel, start, end, last_value, preexisting FROM events WHERE kind='nodata'").fetchall()
+        n = self.db.total_changes
+        self.db.executemany("INSERT OR IGNORE INTO gaps (channel, start, end, value, preexisting) VALUES (?,?,?,?,?)",
+                            [r for r in rows if r[2] is not None])
+        for ch, start, _end, _v, pre in (r for r in rows if r[2] is None):   # still missing: the open gap started earlier
+            self.db.execute("UPDATE gaps SET start=?, preexisting=? WHERE channel=? AND end IS NULL AND start>?", (start, pre, ch, start))
+        self.db.commit()
+        return self.db.total_changes - n
 
     def note_golden(self, defs, labels, values, changes=None):
         """Write next to a golden-state failure which of its conditions do not hold, from the same reading.
@@ -840,6 +886,7 @@ HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Room", "Fuel")
 HVAC_AFTER = {"Boiler": 900, "Chilled water": 900, "Air compressor": 600, "Room": 1200, "Fuel": 60}
 REMAIL_AFTER = 6 * 3600
 COMM_SILENT_AFTER = 600  # s a rack or an instrument may stay without communication before a mail
+GAPS_KEEP = 400 * 86400  # s of gap history kept (the weekly statistics look back one year)
 NODATA_AFTER = 1800  # s without data before it counts as a change (a producer restart is shorter)
 CHAIN_GAP = 120  # s: events of a channel closer than this belong to one episode (a status flickering to NOTEXIST)
 TASKS = (

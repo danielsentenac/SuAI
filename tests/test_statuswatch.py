@@ -60,6 +60,34 @@ def test_short_gaps_merged(tmp_path):
     assert db.execute("SELECT event_id, t FROM mailed").fetchall() == [(ev[0]["id"], 800)]
 
 
+def test_gaps_recorded(tmp_path):
+    """Every spell without data is recorded, even when it is too short to be an event (17 Dec 2026: producer restarts)."""
+    import sqlite3
+    tr = Tracker(tmp_path / "s.sqlite")
+    feed(tr, 0, E="NOTEXIST")                                 # missing from the start
+    feed(tr, 100, A="NOTEXIST", E="NOTEXIST")                 # a 20 s drop
+    feed(tr, 120, E="NOTEXIST")
+    feed(tr, 500, A="-2", B="NOTEXIST")                       # A bad; B drops while E comes back
+    tr = Tracker(tmp_path / "s.sqlite")                       # a restart keeps the open gap
+    feed(tr, 700)
+    g = tr.gaps(0, 1000)
+    assert [(c, s, e, v, p) for c, s, e, v, p in g] == [("A", 100, 120, "NOTEXIST", 0), ("B", 500, 700, "NOTEXIST", 0),
+                                                       ("E", 0, 500, "NOTEXIST", 1)]
+    assert [e["kind"] for e in tr.events()] == ["anomaly"]    # only A's anomaly is an event
+    assert tr.gaps(130, 400) == [("E", 0, 500, "NOTEXIST", 1)]
+    old = tmp_path / "old.sqlite"                             # gaps of an older database, from its no-data events
+    db = sqlite3.connect(str(old))
+    db.executescript("CREATE TABLE events (channel TEXT, kind TEXT, start REAL, end REAL, last_value TEXT, preexisting INT);"
+                     "INSERT INTO events VALUES ('C', 'nodata', 10, 30, 'NOTEXIST', 0), ('A', 'nodata', 100, 120, 'NOTEXIST', 0),"
+                     "('C', 'anomaly', 40, NULL, '-1', 0), ('B', 'nodata', 300, NULL, 'NOTEXIST', 1);")
+    db.commit()
+    assert tr.seed_gaps(old) == 1                             # A's drop is already there
+    assert ("C", 10, 30, "NOTEXIST", 0) in tr.gaps(0, 1000)
+    feed(tr, 800, B="NOTEXIST")                               # B missing again; the older database knew it from 300
+    tr.seed_gaps(old)
+    assert [g for g in tr.gaps(0, 1000) if g[0] == "B" and g[2] is None] == [("B", 300, None, "NOTEXIST", 1)]
+
+
 def test_reopen_after_restart(tmp_path):
     tr = Tracker(tmp_path / "s.sqlite")
     feed(tr, 0)
