@@ -32,12 +32,13 @@ CREATE TABLE IF NOT EXISTS events (
     kind TEXT NOT NULL,              -- anomaly | nodata
     start REAL NOT NULL,             -- unix time first seen
     end REAL,                        -- unix time first seen normal again; NULL while present
-    preexisting INTEGER NOT NULL,    -- 1 if already present when the watch started (true start unknown)
+    preexisting INTEGER NOT NULL,    -- 1 if already present when the watch or its rule started (true start unknown)
     first_value TEXT, last_value TEXT
 );
 CREATE INDEX IF NOT EXISTS events_open ON events(end);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS mailed (event_id INTEGER PRIMARY KEY, t REAL);  -- events already announced by mail
+CREATE TABLE IF NOT EXISTS rules_seen (channel TEXT, label TEXT, t REAL, PRIMARY KEY (channel, label));  -- first evaluation
 """
 
 
@@ -57,6 +58,7 @@ class Tracker:
         self.first_poll = float(row[0]) if row else None
         row = self.db.execute("SELECT value FROM meta WHERE key='last_poll'").fetchone()
         self.last_poll = float(row[0]) if row else None
+        self.seen = {(c, l) for c, l in self.db.execute("SELECT channel, label FROM rules_seen")}
 
     def update(self, t, rules, values):
         """values: dict channel -> raw value. Returns the list of (what, rule, kind, value) changes."""
@@ -65,8 +67,14 @@ class Tracker:
             self.first_poll = t
             self.db.execute("INSERT OR REPLACE INTO meta VALUES ('first_poll', ?)", (repr(t),))
         changes = []
+        seeding = not fresh and not self.seen    # first run with the table: the rules already there are not new
         for r in rules:
             key = (r["channel"], r["label"])
+            new = key not in self.seen           # a rule added to a running watch: what it finds now was already there
+            if new:
+                self.seen.add(key)
+                self.db.execute("INSERT OR IGNORE INTO rules_seen VALUES (?,?,?)", key + (t,))
+                new = not seeding
             v = values.get(r["channel"])
             b = breaks(r["rule"], v, r.get("limit", ""))
             kind = "nodata" if b is None else ("anomaly" if b else None)
@@ -80,7 +88,7 @@ class Tracker:
             if kind and not cur:
                 c = self.db.execute(
                     "INSERT INTO events (channel, category, label, kind, start, end, preexisting, first_value, last_value)"
-                    " VALUES (?,?,?,?,?,NULL,?,?,?)", (r["channel"], r["category"], r["label"], kind, t, int(fresh), sv, sv))
+                    " VALUES (?,?,?,?,?,NULL,?,?,?)", (r["channel"], r["category"], r["label"], kind, t, int(fresh or new), sv, sv))
                 self.open[key] = (c.lastrowid, kind, sv)
                 changes.append(("started", r, kind, sv))
             elif kind and cur[2] != sv:
@@ -265,12 +273,13 @@ def ups_silent_mail(units, total, desc, values, others=()):
     many = silent >= max(3, total // 2)
     lines = ["These UPS units have not communicated with the UPS server (UpsServer3) for more than %d minutes:" % (
                  ups.SILENT_AFTER // 60), ""]
-    for _, u, start in units:
-        lines += unit(u, "silent since %s UTC" % day(start))
+    pre = {o[0] for o in others if o[3]}
+    for i, u, start in units:
+        lines += unit(u, ("already silent when SuAI started watching it, %s UTC" if i in pre else "silent since %s UTC") % day(start))
     if rest:
         lines += ["", "Also not communicating, already announced:"]
         for _, u, start, pre, told in rest:
-            since = ("silent before SuAI started watching it (%s UTC)" if pre else "silent since %s UTC") % day(start)
+            since = ("already silent when SuAI started watching it, %s UTC" if pre else "silent since %s UTC") % day(start)
             lines += unit(u, since + ("; announced %s" % time.strftime("%d %b", time.gmtime(told)) if told else ""))
     lines += ["", "While a unit is silent its charge and state are unknown: if it goes on battery nobody knows how long is left,",
               "its alarms cannot fire and the switch-off the UPS server does at 20 % charge cannot act.",

@@ -1,3 +1,4 @@
+import re
 import numpy as np
 
 from suai import o2watch, tanks
@@ -474,7 +475,13 @@ def test_ups_stops_communicating(tmp_path):
     tr.update(t + 20000, rules, dict(lost, INF_CB_UPS1_COM_ST="NOTEXIST"))
     tr.update(t + 20060, rules, dict(lost, INF_CB_UPS1_COM_ST="-2"))
     assert tr.ups_silent(t + 21000) == []
-    every = tr.ups_silent_all()
+    tr.update(t + 20100, rules + [{"category": "Rack", "label": "CB UPS2", "channel": "INF_CB_UPS2_COM_ST",
+                                   "rule": "in:-1|-2", "limit": ""}], dict(lost, INF_CB_UPS1_COM_ST="-2", INF_CB_UPS2_COM_ST="-2"))
+    due = tr.ups_silent(t + 30000)                                       # a rule added while the unit is silent: announced
+    assert [u for _, u, _ in due] == ["CB_UPS2"]                         # once, as found already silent
+    subject, text = statuswatch.ups_silent_mail(due, 38, {}, {}, tr.ups_silent_all())
+    assert re.search(r"CB_UPS2 +already silent when SuAI started watching it", text)
+    every = [e for e in tr.ups_silent_all() if e[1] != "CB_UPS2"]
     assert [(u, s) for _, u, s, _, _ in every] == [("N330_UPS", t + 9000), ("CB_UPS1", t + 10000)]
     subject, text = statuswatch.ups_silent_mail([(9, "WE_UPS1", t + 30000)], 38, {}, {}, every)
     assert subject == "[SuAI] UPS not communicating: WE_UPS1, N330_UPS, CB_UPS1"
