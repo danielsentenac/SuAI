@@ -28,10 +28,10 @@ import site_plans  # noqa: E402
 from suai import alertlog, logbuffer, logdraft, reportdb, site  # noqa: E402
 
 esc = html.escape
-# name, title, what it shows, how it is made: ("plan", site_plans name, archive folder or None) or ("copy", folder under reports/)
+# name, title, what it shows, how it is made: ("plan", site_plans name, archive folder or None) or ("copy", folder under reports/[, script under tools/ that redraws the copy for the period: --out --end --days])
 TASKS = (
     ("vacuum", "Vacuum", "Buildings and tunnels: gauges, valves, pumps, residual gas analysers, leaks.", ("plan", "vacuum", "data/trend/link")),
-    ("cleanrooms", "Clean rooms", "Central Building clean rooms and the particle counters of every building.", ("copy", "cb_cleanrooms")),
+    ("cleanrooms", "Clean rooms", "Central Building clean rooms and the particle counters of every building.", ("copy", "cb_cleanrooms", "cb_plan_svg.py")),
     ("safety", "O2 sensors and nitrogen tanks", "Oxygen-deficiency sensors by building, tank levels and refills.", ("plan", "safety", None)),
     ("power", "Power supplies (UPS)", "Every UPS on the site: mains, battery charge, alarms.", ("plan", "power", None)),
     ("hvac", "Air conditioning (HVAC)", "Regulation loops of the buildings and laboratories.", ("plan", "hvac", "data/trend/hvac")),
@@ -95,6 +95,18 @@ def task_pages(out, data, now, days=7, back="SuAI: Tasks and History", skip=()):
                 made[name] = dest.stat().st_mtime if dest.exists() else None
                 continue
             text, when = src.read_text(), src.stat().st_mtime
+            if len(how) > 2:                                    # a script redraws the page for the period ending at now
+                fresh = pathlib.Path(str(dest) + ".new")
+                fresh.write_text(text)
+                cmd = [sys.executable, str(ROOT / "tools" / how[2]), "--data", str(data), "--out", str(fresh),
+                       "--end", time.strftime("%Y-%m-%d", time.gmtime(now)), "--days", "%d" % round(days)]
+                done = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT))
+                if done.returncode == 0:
+                    text, when = fresh.read_text(), now
+                else:                                           # the copy as it is
+                    print("page %s NOT REDRAWN: %s" % (name, (done.stderr or "").strip().splitlines()[-1:] or "no output"))
+                    FAILED.add(name)
+                fresh.unlink(missing_ok=True)
         nav = '<nav class="top" style="font-size:13.5px"><a href="../../index.html">%s</a></nav>' % esc(back)
         text = with_alerts(text, alerts_card(data, name, now - days * 86400, now))
         dest.write_text(text.replace("<main>", "<main>\n" + nav, 1))
