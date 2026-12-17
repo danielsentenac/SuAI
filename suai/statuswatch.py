@@ -14,6 +14,7 @@ it happens, and then only counts it. The monthly report lists everything, known 
 Two kinds of event are recorded per rule: "anomaly" (the value breaks the rule) and "nodata" (no valid value).
 """
 import argparse
+import itertools
 import logging
 import pathlib
 import re
@@ -50,7 +51,9 @@ class Tracker:
         self.db.executescript(SCHEMA)
         if "detail" not in [c[1] for c in self.db.execute("PRAGMA table_info(events)")]:
             self.db.execute("ALTER TABLE events ADD COLUMN detail TEXT")      # what failed, noted when the event started
+        self._merge_gaps()
         self.open = {}  # (channel, rule label) -> (event id, kind, last value)
+        self.gap = {}   # (channel, rule label) -> (time the data stopped, preexisting) while a loss is still short
         for i, ch, label, kind, last in self.db.execute(
                 "SELECT id, channel, label, kind, last_value FROM events WHERE end IS NULL"):
             self.open[(ch, label)] = (i, kind, last)
@@ -59,6 +62,46 @@ class Tracker:
         row = self.db.execute("SELECT value FROM meta WHERE key='last_poll'").fetchone()
         self.last_poll = float(row[0]) if row else None
         self.seen = {(c, l) for c, l in self.db.execute("SELECT channel, label FROM rules_seen")}
+
+    def _merge_gaps(self):
+        """Short no-data spells recorded before they were ignored are removed: a channel that came back in the state it
+        had (a producer restarted) keeps one event across the spell."""
+        rows = self.db.execute("SELECT id, channel, label, kind, start, end, last_value FROM events"
+                               " ORDER BY channel, label, start, id").fetchall()
+        mailed = dict(self.db.execute("SELECT event_id, t FROM mailed"))
+        drop, keep = [], {}
+        for _, g in itertools.groupby(rows, key=lambda r: (r[1], r[2])):
+            g, out, i = [list(r) for r in g], [], 0
+            while i < len(g):
+                e = g[i]
+                if e[3] != "nodata" or e[5] is None or e[5] - e[4] >= NODATA_AFTER:
+                    out.append(e)
+                    i += 1
+                    continue
+                prev = out[-1] if out and out[-1][5] is not None and abs(out[-1][5] - e[4]) < 1 else None
+                nxt = g[i + 1] if i + 1 < len(g) and abs(g[i + 1][4] - e[5]) < 1 else None
+                drop.append(e[0])
+                i += 1
+                if prev and nxt and nxt[3] == prev[3]:
+                    prev[5], prev[6] = nxt[5], nxt[6]
+                    if nxt[0] in mailed and prev[0] not in mailed:
+                        mailed[prev[0]] = mailed[nxt[0]]
+                    drop.append(nxt[0])
+                    i += 1
+                elif prev and prev[3] == "anomaly":
+                    prev[5] = e[5]
+                else:
+                    continue
+                keep[prev[0]] = prev
+        if not drop:
+            return
+        for e in keep.values():
+            self.db.execute("UPDATE events SET end=?, last_value=? WHERE id=?", (e[5], e[6], e[0]))
+            if e[0] in mailed:
+                self.db.execute("INSERT OR IGNORE INTO mailed VALUES (?, ?)", (e[0], mailed[e[0]]))
+        self.db.executemany("DELETE FROM events WHERE id=?", [(i,) for i in drop])
+        self.db.executemany("DELETE FROM mailed WHERE event_id=?", [(i,) for i in drop])
+        self.db.commit()
 
     def update(self, t, rules, values):
         """values: dict channel -> raw value. Returns the list of (what, rule, kind, value) changes."""
@@ -80,15 +123,23 @@ class Tracker:
             kind = "nodata" if b is None else ("anomaly" if b else None)
             sv = None if v is None else str(v)
             cur = self.open.get(key)
+            start, pre = t, fresh or new
+            if kind == "nodata" and not (cur and cur[1] == "nodata"):
+                # a short loss of data (a producer restarted) is no change: the state stays the one known before,
+                # and only a loss lasting NODATA_AFTER becomes an event, from the moment the data stopped
+                start, pre = self.gap.setdefault(key, (t, pre))
+                if t - start < NODATA_AFTER:
+                    continue
+            self.gap.pop(key, None)
             if cur and cur[1] != kind:
-                self.db.execute("UPDATE events SET end=? WHERE id=?", (t, cur[0]))
+                self.db.execute("UPDATE events SET end=? WHERE id=?", (start, cur[0]))
                 del self.open[key]
                 changes.append(("cleared", r, cur[1], sv))
                 cur = None
             if kind and not cur:
                 c = self.db.execute(
                     "INSERT INTO events (channel, category, label, kind, start, end, preexisting, first_value, last_value)"
-                    " VALUES (?,?,?,?,?,NULL,?,?,?)", (r["channel"], r["category"], r["label"], kind, t, int(fresh or new), sv, sv))
+                    " VALUES (?,?,?,?,?,NULL,?,?,?)", (r["channel"], r["category"], r["label"], kind, start, int(pre), sv, sv))
                 self.open[key] = (c.lastrowid, kind, sv)
                 changes.append(("started", r, kind, sv))
             elif kind and cur[2] != sv:
@@ -597,6 +648,7 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
 HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Room", "Fuel")
 HVAC_AFTER = {"Boiler": 900, "Chilled water": 900, "Air compressor": 600, "Room": 1200, "Fuel": 60}
 REMAIL_AFTER = 6 * 3600
+NODATA_AFTER = 1800  # s without data before it counts as a change (a producer restart is shorter)
 CHAIN_GAP = 120  # s: events of a channel closer than this belong to one episode (a status flickering to NOTEXIST)
 TASKS = (
     ("VACUUM", (("Valves", ("Valve",)),

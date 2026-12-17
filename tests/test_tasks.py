@@ -579,10 +579,7 @@ def test_hvac_plant_mail(tmp_path):
     tr.update(t + 300, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="0"))   # a monitoring gap: neither a fault nor an end
     tr.update(t + 600, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="50.9", INF_DER_TE="28.4"))
     assert tr.hvac_due(t + 600) == []                                   # boilers wait 15 min
-    tr.update(t + 900, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="50.2", INF_DER_TE="28.9"))
-    due = tr.hvac_due(t + 900)
-    # the gap reopened the boiler event at t + 600: due 15 min after, at t + 1500
-    assert due == []
+    assert len(tr.events()) == 2                                        # the gap left the boiler event as it was
     tr.update(t + 1500, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="49.6", INF_DER_TE="29.5"))
     due = tr.hvac_due(t + 1500)
     assert sorted(k[0] for _, k, _ in due) == ["INF_DER_TE", "INF_TB_HEATER_CEB_OUT_TE"]   # the room comes along
