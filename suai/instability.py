@@ -109,7 +109,8 @@ def summarize(rows, categories, t0, t1, skip=(), first_poll=None):
         out.setdefault(task, []).append({
             "unit": unit, "channels": sorted({ch for _s, _e, ch in sp}), "drops": n, "missing": missing,
             "longest": longest[1] - longest[0], "longest_start": longest[0], "ongoing": merged[-1][1] >= t1 - 1,
-            "permanent": permanent, "known_from": k0, "colour": colour})
+            "permanent": permanent, "known_from": k0, "from_start": (task, unit) in known and longest[0] <= k0 + 1,
+            "colour": colour})
     for task in out:
         out[task].sort(key=lambda r: (r["permanent"], -r["drops"], -r["missing"], r["unit"]))
     return out
@@ -133,7 +134,7 @@ def legend():
 
 CSS = ("<style>.unstable .sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin:0 5px 0 12px;vertical-align:-1px}"
        ".unstable .legend .sw:first-child{margin-left:0}.unstable td.n{text-align:right;font-variant-numeric:tabular-nums}"
-       ".unstable td .sw{margin-left:0}</style>")
+       ".unstable td .sw{margin-left:0}.unstable td.ch{white-space:normal;overflow-wrap:anywhere;max-width:340px}</style>")
 
 
 def card(units, t0, t1, skipped=(), title="Unstable units"):
@@ -150,16 +151,19 @@ def card(units, t0, t1, skipped=(), title="Unstable units"):
     rows = []
     for u in units:
         ch = u["channels"]
-        names = ", ".join(ch[:3]) + (" and %d more" % (len(ch) - 3) if len(ch) > 3 else "")
-        since = (" since SuAI watches it (%s UTC)" % day(u["known_from"])) if u["known_from"] > t0 + 60 else ""
+        names = '<span title="%s">%s</span>' % (esc(", ".join(ch)), esc(", ".join(ch[:2])) + (
+            " and %d more" % (len(ch) - 2) if len(ch) > 2 else ""))
+        watched = "since SuAI watches it, %s UTC" % day(u["known_from"])
         if u["permanent"]:
-            what, longest = "missing the whole period" + since, "&ndash;"
+            what, longest = "missing all the period", watched if u["known_from"] > t0 + 60 else "&ndash;"
         else:
             what = "%d drop%s" % (u["drops"], "" if u["drops"] == 1 else "s")
-            longest = "%s (%s UTC)%s" % (duration(u["longest"]), day(u["longest_start"]), ", still missing" if u["ongoing"] else "")
+            longest = "%s (%s UTC)%s" % (duration(u["longest"]), day(u["longest_start"]), ", still missing" if u["ongoing"] else
+                                         ", already missing when SuAI started watching it" if u["from_start"] else "")
+        avail = 100 * (1 - u["missing"] / (t1 - u["known_from"]))
         rows.append('<tr><td><span class="sw" style="background:%s"></span><b>%s</b></td><td>%s</td><td class="n">%s</td>'
-                    '<td class="n">%.1f %%</td><td>%s</td><td class="small">%s</td></tr>' % (
-                        u["colour"], esc(u["unit"]), what, duration(u["missing"]), 100 * (1 - u["missing"] / (t1 - u["known_from"])),
-                        longest, esc(names)))
+                    '<td class="n">%s</td><td>%s</td><td class="small ch">%s</td></tr>' % (
+                        u["colour"], esc(u["unit"]), what, duration(u["missing"]),
+                        "&gt; 99.9 %" if 99.9 < avail < 100 else "%.1f %%" % avail, longest, names))
     return (head + legend() + '<table class="list"><tr><th>Unit</th><th>Drops</th><th>Missing</th><th>Available</th>'
             '<th>Longest</th><th>Channels</th></tr>%s</table>' % "".join(rows) + note + "</section>\n")

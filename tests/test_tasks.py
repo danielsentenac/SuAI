@@ -578,7 +578,8 @@ def test_unstable_units():
     cats["INF_CB_UPS1_COM_ST"] = "Rack"
     ups = {u["unit"]: u for u in instability.summarize(rows, cats, t0, t1, (), first_poll=t0 + 3600)["POWER SUPPLIES (UPS)"]}
     assert ups["CB_UPS1"]["permanent"] and ups["CB_UPS1"]["known_from"] == t0 + 86400 and not ups["N1500_UPS3"]["permanent"]
-    assert "missing the whole period since SuAI watches it" in instability.card(list(ups.values()), t0, t1)
+    assert "missing all the period</td>" in instability.card(list(ups.values()), t0, t1)
+    assert "since SuAI watches it, 12 Dec" in instability.card(list(ups.values()), t0, t1)
     html = instability.card(by["VACUUM"], t0, t1, ["TUBE300N"])
     assert "10 drops or more" in html and "missing the whole period" in html and "Not installed, left out: TUBE300N" in html
     assert "21 min (" in instability.card(by["POWER SUPPLIES (UPS)"], t0, t1)
