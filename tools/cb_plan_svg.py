@@ -296,17 +296,17 @@ def sensor_status(i):
     return pill("crit", "not OK"), "status other than OK for %d min, first on %s UTC" % (bad.sum(), stamp(st_t[bad][0]))
 
 
-# ---- particle counters: settings, and acquisitions done against those the station programme plans
-# The station starts all its counters for ACQTIME seconds, then waits TIMEINTER seconds (rack module M3). A counter has
-# done an acquisition when its status went to Sampling (6) with no flow, laser or internal error (bits 1, 2, 8).
-from suai import leakwatch  # noqa: E402
+# ---- particle counters, rack by rack. The rack (control module M3) starts all its counters together for ACQTIME s
+# every ACQTIME + TIMEINTER s and overrides the settings of the single counters: the acquisitions are planned at the
+# level of the rack, and each counter is judged on the cycles the rack actually ran (suai.cleanwatch.rack_state).
 STATIONS = (("CB", "Central Building", range(1, 9)), ("NE", "North End", (3, 4)), ("WE", "West End", (3, 4)), ("1500W", "1500 W building", (1, 2, 3, 4)))
 PC_ROOM = {(r.split(";")[0], int(r.split(";")[1])): r.split(";")[2].strip() for r in
            (pathlib.Path(__file__).resolve().parent.parent / "config/particle_counters.csv").read_text().splitlines()[2:] if r.strip()}
-pc_suffix = ("ST", "INSTRST", "COMST", "SAMPLING", "HOLDING", "CYCLE")
 pc_names = [n for st, _, pcs in STATIONS for n in
-            ["VAC_PCOUNTER%s_PC%d_%s" % (st, i, x) for i in pcs for x in pc_suffix] + ["VAC_PCOUNTER%s_%s" % (st, x) for x in ("M3_ACQTIME", "M3_TIMEINTER", "M3_COMST", "RackStatus")]]
+            ["VAC_PCOUNTER%s_PC%d_%s" % (st, i, x) for i in pcs for x in ("ST", "INSTRST", "COMST")] +
+            ["VAC_PCOUNTER%s_%s" % (st, x) for x in ("M3_ACQTIME", "M3_TIMEINTER", "M3_PUMPST", "M3_COMST", "RackStatus")]]
 if args.counter_archive:
+    from suai import leakwatch  # noqa: E402
     at, an, amean, alo, ahi = leakwatch.load_archive(args.counter_archive)
     keep = (at >= t0) & (at < t1)
     pc_t = at[keep]
@@ -316,99 +316,77 @@ else:
     got = Store(args.status_data or args.data).read_minutes(pc_names, t0, t1)
     pc_t, pc_m = np.asarray(got["t"], float), got
 pcc = lambda n, key="mean": pc_m[key][:, pc_names.index(n)] if len(pc_t) else np.array([])
-last = lambda y: (y[np.isfinite(y)][-1] if np.isfinite(y).any() else None)
 
 
-def programme(st):
-    """Acquisition time and interval (s) at the end of the period, acquisitions planned in the period, changes."""
+def rack(st, pcs):
+    """Programme, planned and run acquisitions of the rack, how each counter followed them, interruptions."""
     acq, inter = pcc("VAC_PCOUNTER%s_M3_ACQTIME" % st, "max"), pcc("VAC_PCOUNTER%s_M3_TIMEINTER" % st, "max")
-    ok = np.isfinite(acq) & np.isfinite(inter) & (acq > 0) & (inter > 0)
-    planned = float((60.0 / (acq[ok] + inter[ok])).sum()) if ok.any() else 0.0
-    values = sorted({(int(a), int(i)) for a, i in zip(acq[ok], inter[ok])}, key=lambda v: -int(((acq == v[0]) & (inter == v[1])).sum()))
-    idle = int((np.isfinite(acq) & (acq == 0)).sum())
-    return last(acq), last(inter), planned, values, idle
-
-
-def runs(st, i):
-    """Acquisitions of one counter in the period: (done, with an error), from its status minute by minute."""
-    top = pcc("VAC_PCOUNTER%s_PC%d_ST" % (st, i), "max")
-    err = pcc("VAC_PCOUNTER%s_PC%d_INSTRST" % (st, i), "min")
-    samp = np.isfinite(top) & (top == 6)
-    edges = np.flatnonzero(np.diff(np.concatenate([[0], samp.astype(int), [0]])))
-    good = bad = 0
-    for a, b in zip(edges[::2], edges[1::2]):
-        e = err[a:b]
-        e = e[np.isfinite(e)].astype(int)
-        if len(e) and (e & 11).any():
-            bad += 1
-        else:
-            good += 1
-    return good, bad
-
-
-def counter_row(st, i):
-    name = "VAC_PCOUNTER%s_PC%d_" % (st, i)
-    com = pcc(name + "COMST", "max")
-    seen = np.isfinite(com)
-    sett = [last(pcc(name + x, "max")) for x in ("SAMPLING", "HOLDING", "CYCLE")]
-    setting = "no data" if sett[0] is None else "sampling %d s, holding %d s, %s" % (sett[0], sett[1] or 0, "cycles %d" % sett[2] if sett[2] else "no cycle limit")
-    changes = []
-    for label, x in (("sampling", "SAMPLING"), ("holding", "HOLDING")):
-        y = pcc(name + x, "max")
-        ok = np.isfinite(y) & (y > 0)
-        for k in np.flatnonzero(np.diff(y[ok]) != 0):
-            changes.append("%s %d → %d s on %s UTC" % (label, y[ok][k], y[ok][k + 1], stamp(pc_t[ok][k + 1])))
-    _, _, planned, _, _ = programme(st)
-    good, bad = runs(st, i)
-    notes = []
-    if not seen.any():
-        return pill("note", "no data"), setting, "–", "–", "–", "no data in this period"
-    connected = 100.0 * (com[seen] == 0).mean()
-    if connected < 99:
-        notes.append("connected %.0f %% of the period" % connected)
-    if planned < 1:
-        share = "–"
-        state = pill("note", "no programme")
-    else:
-        pct = min(100.0, 100.0 * good / planned)
-        share = "%.0f %%" % pct
-        state = pill("good", "as planned") if pct >= 95 else pill("warn", "partly") if pct >= 50 else pill("crit", "not as planned")
-    if bad:
-        notes.append("%d acquisitions with a flow, laser or internal error" % bad)
-    top = pcc(name + "ST", "max")
-    acq = last(pcc("VAC_PCOUNTER%s_M3_ACQTIME" % st, "max")) or 0
-    sampling_min, planned_min = int((np.isfinite(top) & (top == 6)).sum()), planned * max(acq, 60) / 60.0
-    if planned >= 1 and sampling_min > 3 * planned_min + 60:        # it kept sampling instead of stopping with the station
-        notes.append("in sampling for %.0f h against %.0f h planned: it did not stop with the station" % (sampling_min / 60.0, planned_min / 60.0))
-    elif planned >= 1 and good + bad < 0.95 * planned:
-        notes.append("did not go to sampling in %d of the planned acquisitions" % round(planned - good - bad))
-    if len(changes) > 3:
-        changes = changes[:3] + ["%d more changes" % (len(changes) - 3)]
-    return state, setting, "%.0f" % planned if planned >= 1 else "–", "%d" % good, share, "; ".join(notes + changes)
-
-
-def station_row(st, label, pcs):
-    acq, inter, planned, values, idle = programme(st)
-    rack_lo, rack_hi = pcc("VAC_PCOUNTER%s_RackStatus" % st, "min"), pcc("VAC_PCOUNTER%s_RackStatus" % st, "max")
-    seen = np.isfinite(rack_hi)
-    if not seen.any():
-        return label, pill("note", "no data"), "–", "–", "%d" % len(pcs), ""
-    rack = pcc("VAC_PCOUNTER%s_RackStatus" % st)              # a minute counts as normal when most of its seconds are
-    rack_ok = 100.0 * (np.abs(rack[np.isfinite(rack)]) < 0.5).mean()
+    pmin, pmax = pcc("VAC_PCOUNTER%s_M3_PUMPST" % st, "min"), pcc("VAC_PCOUNTER%s_M3_PUMPST" % st, "max")
+    if not len(pc_t) or not np.isfinite(pmax).any():
+        return None
+    cycles = cleanwatch.rack_cycles(pc_t, pmin, pmax)
+    values = cleanwatch.programme_values(acq, inter)
+    with np.errstate(invalid="ignore"):
+        silent = np.isfinite(pmax) & (pmax >= cleanwatch.NOT_ANSWERING)
+    r = {"programme": values[0] if values else None, "values": values, "cycles": cycles,
+         "planned": cleanwatch.planned_cycles(acq, inter, np.isfinite(pmax)), "silent": int(silent.sum()),
+         "silent_from": float(pc_t[silent][0]) if silent.any() else None, "counters": {}}
+    for i in pcs:
+        stc = pcc("VAC_PCOUNTER%s_PC%d_ST" % (st, i), "max")
+        r["counters"][i] = cleanwatch.counter_cycles(cycles, pc_t, stc, pcc("VAC_PCOUNTER%s_PC%d_INSTRST" % (st, i), "min")) if np.isfinite(stc).any() else None
+    rk = pcc("VAC_PCOUNTER%s_RackStatus" % st)
+    r["rack_ok"] = 100.0 * (np.abs(rk[np.isfinite(rk)]) < 0.5).mean() if np.isfinite(rk).any() else float("nan")
     m3 = pcc("VAC_PCOUNTER%s_M3_COMST" % st)
-    m3_ok = 100.0 * (m3[np.isfinite(m3)] < 0.5).mean() if np.isfinite(m3).any() else float("nan")
-    state = pill("good", "OK") if rack_ok >= 99 and m3_ok >= 99 else pill("warn", "interrupted") if rack_ok >= 50 else pill("crit", "not OK")
-    prog = "not running" if not acq or not inter else "%d s every %d s" % (acq, acq + inter)
+    r["m3_ok"] = 100.0 * (m3[np.isfinite(m3)] < 0.5).mean() if np.isfinite(m3).any() else float("nan")
+    return r
+
+
+def judge(done, planned):
+    if planned < 1:
+        return "–", pill("note", "no programme")
+    pct = min(100.0, 100.0 * done / planned)
+    return "%.0f %%" % pct, pill("good", "as planned") if pct >= 95 else pill("warn", "partly") if pct >= 50 else pill("crit", "not as planned")
+
+
+def rack_row(label, r, n):
+    """The row of the rack: its programme, acquisitions planned by it and run."""
+    if r is None:
+        return '<tr class="rack"><th>%s</th><td>rack, %d counters</td><td>%s</td><td class="num">–</td><td class="num">–</td><td></td><td class="small">no data from the control module</td></tr>\n' % (label, n, pill("note", "no data"))
+    share, state = judge(len(r["cycles"]), r["planned"])
     notes = []
-    if rack_ok < 99:
-        notes.append("rack status normal %.1f %% of the period" % rack_ok)
-    if m3_ok < 99:
-        notes.append("control module (M3) communication status normal %.0f %% of the period" % m3_ok)
-    if len(values) > 1:
-        notes.append("programme changed in the period (%s)" % ", ".join("%d s every %d s" % (a, a + i) for a, i in values[:3]))
-    if idle > 5:
-        notes.append("no programme for %d min" % idle)
-    return label, state, prog, "%.0f" % planned, "%d" % len(pcs), "; ".join(notes)
+    if r["silent"]:
+        notes.append("control module not answering for %d min, from %s UTC" % (r["silent"], stamp(r["silent_from"])))
+    if r["rack_ok"] < 99:
+        notes.append("rack status normal %.1f %% of the period" % r["rack_ok"])
+    if r["m3_ok"] < 99:
+        notes.append("control module communication normal %.0f %% of the period" % r["m3_ok"])
+    if len(r["values"]) > 1:
+        notes.append("programme changed in the period (%s)" % ", ".join(cleanwatch.every(v) for v in r["values"][:3]))
+    prog = cleanwatch.every(r["programme"]) if r["programme"] else "no programme"
+    return ('<tr class="rack"><th>%s</th><td>rack, %d counters: <b>%s</b></td><td class="num">%.0f</td><td class="num">%d</td><td>%s <span class="small">%s</span></td><td class="small">%s</td></tr>\n'
+            % (label, n, prog, r["planned"], len(r["cycles"]), state, share, "; ".join(notes)))
+
+
+def counter_row(st, i, r):
+    """A counter: the cycles of its rack it followed without an instrument error."""
+    c = r["counters"].get(i) if r else None
+    head = '<tr><td><span class="tag pc">PC%d</span></td><td>%s</td>' % (i, PC_ROOM.get((st, i), ""))
+    if c is None:
+        return head + '<td class="num">–</td><td class="num">–</td><td>%s</td><td class="small">no data in this period</td></tr>\n' % pill("note", "no data")
+    good, bad, missed, extra = c
+    run = len(r["cycles"])
+    share, state = judge(good, run)
+    notes = []
+    com = pcc("VAC_PCOUNTER%s_PC%d_COMST" % (st, i), "max")
+    if np.isfinite(com).any() and (com[np.isfinite(com)] == 0).mean() < 0.99:
+        notes.append("connected %.0f %% of the period" % (100.0 * (com[np.isfinite(com)] == 0).mean()))
+    if bad:
+        notes.append("%d cycle%s with an instrument error" % (bad, "s" if bad > 1 else ""))
+    if missed:
+        notes.append("not sampling in %d cycle%s of the rack" % (missed, "s" if missed > 1 else ""))
+    if extra > 30:
+        notes.append("in sampling %d min outside the cycles of the rack: it does not stop with the rack" % extra)
+    return head + '<td class="num">%d</td><td class="num">%d</td><td>%s <span class="small">%s</span></td><td class="small">%s</td></tr>\n' % (run, good, state, share, "; ".join(notes))
 
 
 dp_rooms = ("outside the building", "Detection Lab", "Personnel SAS, clean-room entry", "Payload Assembly Lab", "Laser Lab (injection)")
@@ -417,11 +395,8 @@ dp_rows = "".join('          <tr><td><span class="tag dp">P%d</span></td><td>%s<
                   % ((i, dp_rooms[i - 1]) + sensor_status(i)) for i in range(1, 6))
 pc_rows = ""
 for st, label, pcs in STATIONS:
-    pc_rows += '          <tr><th colspan="7" style="text-align:left;padding-top:14px">%s</th></tr>\n' % label
-    for i in pcs:
-        pc_rows += ('          <tr><td><span class="tag pc">PC%d</span></td><td>%s</td><td class="small">%s</td><td class="num">%s</td><td class="num">%s</td><td>%s <span class="small">%s</span></td><td class="small">%s</td></tr>\n'
-                    % ((i, PC_ROOM.get((st, i), "")) + (lambda r: (r[1], r[2], r[3], r[0], r[4], r[5]))(counter_row(st, i))))
-st_rows = "".join('          <tr><td>%s</td><td>%s</td><td>%s</td><td class="num">%s</td><td class="num">%s</td><td class="small">%s</td></tr>\n' % station_row(*x) for x in STATIONS)
+    r = rack(st, pcs)
+    pc_rows += rack_row(label, r, len(pcs)) + "".join(counter_row(st, i, r) for i in pcs)
 tables = '''<div class="tables">
     <section class="card">
       <h2>Differential-pressure sensors</h2>
@@ -435,22 +410,11 @@ tables = '''<div class="tables">
     </section>
 
     <section class="card" style="grid-column:1/-1">
-      <h2>Particle counters</h2>
-      <p class="small">Each station starts its counters for a set time, then waits a set interval. Planned = acquisitions the programme of the station asks for in the period; done = times the counter went to sampling without a flow, laser or internal error.</p>
+      <h2>Particle counters, rack by rack</h2>
+      <p class="small">The rack of each building starts all its counters together for a set time, then waits: its programme overrides the settings of the single counters. A rack row compares the acquisitions its programme plans in the period with those it ran; each counter row, the cycles the rack ran with those in which the counter sampled without an instrument error.</p>
       <div class="scroll">
       <table>
-        <thead><tr><th>Counter</th><th>Location</th><th>Settings</th><th class="num">Planned</th><th class="num">Done</th><th>Ran as planned</th><th></th></tr></thead>
-        <tbody>
-%s        </tbody>
-      </table>
-      </div>
-    </section>
-
-    <section class="card" style="grid-column:1/-1">
-      <h2>Counter stations (racks)</h2>
-      <div class="scroll">
-      <table>
-        <thead><tr><th>Station</th><th>Rack and control module</th><th>Programme</th><th class="num">Acquisitions planned</th><th class="num">Counters</th><th></th></tr></thead>
+        <thead><tr><th>Rack / counter</th><th>Programme / location</th><th class="num">Planned</th><th class="num">Done</th><th>Result</th><th></th></tr></thead>
         <tbody>
 %s        </tbody>
       </table>
@@ -458,7 +422,7 @@ tables = '''<div class="tables">
     </section>
   </div>
 
-  ''' % (dp_rows, pc_rows, st_rows)
+  ''' % (dp_rows, pc_rows)
 # weather of the period and what it did to the hall pressure
 if wx is not None:
     k1 = names.index("VAC_DELTAP1_PRESSURE")

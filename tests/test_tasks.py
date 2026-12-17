@@ -621,3 +621,29 @@ def test_logbook_buffer_and_drafts(tmp_path, monkeypatch):
     card = build_site.draft_card(logdraft.stored(str(tmp_path), "weekly", "2026-12-17")["AIR CONDITIONING (HVAC)"])
     assert "Logbook entry, ready to publish: Air conditioning (HVAC)" in card and "?r=70307" in card and "Copy the entry" in card
     assert build_site.with_drafts("<main>x</main>", card).endswith(card + "</main>")
+
+
+def test_counter_racks():
+    import numpy as np
+    from suai import cleanwatch as c
+    t = np.arange(0, 6 * 3600, 60.0) + c.STATUS_FROM                    # six hours of minutes
+    pump = np.full(len(t), 2.0)
+    for start in (5, 67, 129, 191, 253):                                  # the rack ran 5 cycles of 2 min, one every 62 min
+        pump[start:start + 2] = 1
+    pmax = pump.copy()
+    pmax[300:310] = c.NOT_ANSWERING                                        # then its control module stopped answering
+    cycles = c.rack_cycles(t, pump, pmax)
+    assert len(cycles) == 5 and cycles[0] == (t[5], t[6] + 60)
+    acq, inter = np.full(len(t), np.nan), np.full(len(t), np.nan)
+    acq[::30], inter[::30] = 120, 3600                                    # programme read now and then
+    acq[300:310] = inter[300:310] = c.NOT_ANSWERING
+    assert abs(c.planned_cycles(acq, inter) - 6 * 3600 / 3720.0) < 0.01  # carried over the gaps
+    assert c.programme_values(acq, inter) == [(120, 3720)] and c.every((120, 3720)) == "120 s every 62 min"
+    st, err = np.full(len(t), 2.0), np.zeros(len(t))
+    for start in (5, 67, 129, 191):                                       # the counter missed the last cycle
+        st[start] = 6
+    err[129] = 4                                                          # a flow error in the third
+    st[140:180] = 6                                                       # and kept sampling 40 min on its own
+    good, bad, missed, extra = c.counter_cycles(cycles, t, st, err)
+    assert (good, bad, missed, extra) == (3, 1, 1, 40)
+    assert c.follow_text((good, bad, missed, extra), 5) == ("3/5", "1 with an instrument error; not sampling in 1 rack cycle; in Sampling %d min outside the rack cycles" % extra)

@@ -734,11 +734,138 @@ def report_section(data, now, days, full, config="config/cleanrooms.csv"):
 
 
 BUILDINGS = (("CB", "Central Building"), ("NE", "North End building"), ("1500W", "West arm 1500 m building"), ("WE", "West End building"))
+# The rack of each building runs the programme of its control module (M3): every M3_TIMEINTER s it starts all its
+# counters together for M3_ACQTIME s (M3_PUMPST 1, the counters in Sampling, ST 6), and the counts are held in between.
+# The settings of the single counters (sampling, holding, cycles) are overridden by the rack. So the acquisitions are
+# planned at the level of the rack, and each counter is judged on the cycles the rack actually ran.
+NOT_ANSWERING = 255                  # value of the M3 registers when the control module does not answer
 
 
-def buildings_section(data, now, days, config="config/particle_counters.csv"):
-    """The fixed particle counters of every building: mean and highest counts of the period (per size channel,
-    while the counter has flow) and the instrument status."""
+def rack_cycles(t, pump_min, pump_max):
+    """Acquisitions the rack ran: runs of minutes with its pump on (M3_PUMPST 1), joined across a one-minute gap.
+    Returns [(start, end)]."""
+    with np.errstate(invalid="ignore"):
+        on = np.isfinite(pump_min) & (pump_min == 1) & (pump_max < NOT_ANSWERING)
+    out = []
+    for k in np.flatnonzero(on):
+        if out and t[k] - out[-1][1] <= 60:
+            out[-1][1] = t[k] + 60
+        else:
+            out.append([float(t[k]), float(t[k]) + 60])
+    return [tuple(x) for x in out]
+
+
+def held(acq, inter):
+    """The programme minute by minute: valid readings (not 0, not the not-answering value) carried forward over the
+    minutes without one, and the first one backward. NaN where none is known."""
+    with np.errstate(invalid="ignore"):
+        ok = np.isfinite(acq) & np.isfinite(inter) & (acq > 0) & (inter > 0) & (acq != NOT_ANSWERING) & (inter != NOT_ANSWERING)
+    if not ok.any():
+        return np.full(len(acq), np.nan), np.full(len(acq), np.nan)
+    idx = np.where(ok, np.arange(len(acq)), -1)
+    idx = np.maximum.accumulate(idx)
+    idx[idx < 0] = np.flatnonzero(ok)[0]
+    return acq[idx].astype(float), inter[idx].astype(float)
+
+
+def planned_cycles(acq, inter, known=None):
+    """Acquisitions the programme asks for over the minutes where the rack is known: one every ACQTIME + TIMEINTER s."""
+    a, i = held(acq, inter)
+    ok = np.isfinite(a) & (np.ones(len(a), bool) if known is None else known)
+    return float((60.0 / (a[ok] + i[ok])).sum())
+
+
+def programme_values(acq, inter):
+    """[(acq, interval between starts)], the most used first."""
+    with np.errstate(invalid="ignore"):
+        ok = np.isfinite(acq) & np.isfinite(inter) & (acq > 0) & (inter > 0) & (acq != NOT_ANSWERING) & (inter != NOT_ANSWERING)
+    pairs = [(int(a), int(a + i)) for a, i in zip(acq[ok], inter[ok])]
+    return sorted(set(pairs), key=lambda v: -pairs.count(v))
+
+
+def counter_cycles(cycles, t, st_max, instr_min):
+    """How a counter followed the cycles of its rack: (good, with an error, missed, minutes in Sampling outside them).
+    An error is any instrument error (INSTRST 1 to 127: laser, photo-amplifier, flow, configuration, calibration, FPGA)."""
+    with np.errstate(invalid="ignore"):
+        samp = np.isfinite(st_max) & (st_max == 6)
+    inside = np.zeros(len(t), bool)
+    good = bad = missed = 0
+    for a, b in cycles:
+        w = (t >= a - 60) & (t < b + 60)
+        inside |= w
+        if (samp & w).any():
+            e = instr_min[samp & w]
+            e = e[np.isfinite(e)].astype(int)
+            judged = a >= STATUS_FROM                               # the status is not reliable before
+            bad, good = (bad + 1, good) if judged and len(e) and ((e > 0) & (e < 128)).any() else (bad, good + 1)
+        else:
+            missed += 1
+    return good, bad, missed, int((samp & ~inside).sum())
+
+
+def rack_state(store, code, pcs, t0, t1):
+    """Programme, planned and run acquisitions of a rack, and how each of its counters followed them.
+    Returns {programme, planned, cycles, silent (min not answering), silent_from, values, counters: {n: (good, bad, missed, extra)}}."""
+    m3 = ["VAC_PCOUNTER%s_M3_%s" % (code, x) for x in ("ACQTIME", "TIMEINTER", "PUMPST")]
+    per = ["VAC_PCOUNTER%s_PC%s_%s" % (code, n, x) for n in pcs for x in ("ST", "INSTRST")]
+    m = store.read_minutes(m3 + per, t0, t1)
+    t = np.asarray(m["t"], float)
+    if not len(t):
+        return None
+    acq, inter, pmin, pmax = m["max"][:, 0], m["max"][:, 1], m["min"][:, 2], m["max"][:, 2]
+    with np.errstate(invalid="ignore"):
+        silent = np.isfinite(pmax) & (pmax >= NOT_ANSWERING)
+    cycles = rack_cycles(t, pmin, pmax)
+    values = programme_values(acq, inter)
+    out = {"programme": values[0] if values else None, "values": values, "planned": planned_cycles(acq, inter, np.isfinite(pmax)), "cycles": cycles,
+           "silent": int(silent.sum()), "silent_from": float(t[silent][0]) if silent.any() else None,
+           "known": bool(np.isfinite(pmax).any()), "counters": {}}
+    for k, n in enumerate(pcs):
+        st, instr = m["max"][:, len(m3) + 2 * k], m["min"][:, len(m3) + 2 * k + 1]
+        out["counters"][n] = counter_cycles(cycles, t, st, instr) if np.isfinite(st).any() else None
+    return out
+
+
+def every(v):
+    """(acq, interval between starts) as '120 s every 62 min'."""
+    return "%d s every %d min" % (v[0], round(v[1] / 60.0))
+
+
+def rack_line(title, r):
+    """One line for a rack: programme, acquisitions planned and run, interruptions."""
+    if r is None or not r["known"]:
+        return "%s rack: no data from its control module" % title
+    prog = every(r["programme"]) if r["programme"] else "no programme"
+    run, plan = len(r["cycles"]), r["planned"]
+    out = "%s rack: programme %s; %.0f acquisitions planned, %d run" % (title, prog, plan, run)
+    if plan >= 1:
+        out += " (%.0f %%)%s" % (min(100.0, 100.0 * run / plan), "" if run >= 0.95 * plan else "  NOT AS PLANNED")
+    notes = []
+    if r["silent"]:
+        notes.append("control module not answering for %d min from %s UTC" % (r["silent"], when(r["silent_from"])))
+    if len(r["values"]) > 1:
+        notes.append("programme changed (%s)" % ", ".join(every(v) for v in r["values"][:3]))
+    return out + ("; " + "; ".join(notes) if notes else "")
+
+
+def follow_text(c, run):
+    """What a counter did with the cycles of its rack, for the status column."""
+    if c is None:
+        return "", "no status"
+    good, bad, missed, extra = c
+    notes = []
+    if bad:
+        notes.append("%d with an instrument error" % bad)
+    if missed:
+        notes.append("not sampling in %d rack cycle%s" % (missed, "s" if missed > 1 else ""))
+    if extra > 30:
+        notes.append("in Sampling %d min outside the rack cycles" % extra)
+    return "%d/%d" % (good, run), "; ".join(notes)
+
+
+def buildings_section(data, now, days, config="config/particle_counters.csv", mobile="config/mobile_counters.csv"):
+    """Particle counters rack by rack: the programme of the rack, its acquisitions planned and run, then each of its
+    counters: the rack cycles it followed, mean and highest counts of the period, instrument status."""
     counters = load_counters(config)
     if not counters:
         return ""
@@ -749,8 +876,9 @@ def buildings_section(data, now, days, config="config/particle_counters.csv"):
         mine = [c for c in counters if c["station"] == code]
         if not mine:
             continue
-        out.append("%s%s" % (title, "" if code == "CB" else "  (no differential-pressure sensor in this building)"))
-        out.append("  %-6s %-18s %12s %12s %12s   %s" % ("", "", "0.3 um mean", "0.5 um mean", "0.5 um max", "status"))
+        r = rack_state(store, code, [c["counter"] for c in mine], t0, now)
+        out.append(rack_line(title, r) + ("" if code == "CB" else "  (no differential-pressure sensor in this building)"))
+        out.append("  %-6s %-18s %9s %12s %12s %12s   %s" % ("", "", "followed", "0.3 um mean", "0.5 um mean", "0.5 um max", "status"))
         for c in mine:
             base = "VAC_PCOUNTER%s_PC%s_" % (c["station"], c["counter"])
             m = store.read_minutes([base + "UM03", base + "UM05", base + "FLOW"], t0, now)
@@ -762,14 +890,20 @@ def buildings_section(data, now, days, config="config/particle_counters.csv"):
                 status += "; errors in the period: " + ", ".join("%s %d min from %s" % (x, (b - a) / 60, when(a)) for a, b, x in d["errors"][:3])
             if now <= STATUS_FROM or d["state"] == "no data" and ok.sum():
                 status = "status not judged before %s" % when(STATUS_FROM)
+            followed, notes = follow_text(r["counters"].get(c["counter"]) if r else None, len(r["cycles"]) if r else 0)
+            status += ("; " + notes) if notes else ""
             if ok.sum() < 10:
-                out.append("  %-6s %-18s %12s %12s %12s   %s" % ("PC" + c["counter"], c["location"], "no data", "", "", status))
+                out.append("  %-6s %-18s %9s %12s %12s %12s   %s" % ("PC" + c["counter"], c["location"], followed, "no data", "", "", status))
             else:
-                hours = ok.sum() / 60.0
-                out.append("  %-6s %-18s %12s %12s %12s   %s%s" % (
-                    "PC" + c["counter"], c["location"], "{:,.0f}".format(np.nanmean(m["mean"][ok, 0])), "{:,.0f}".format(np.nanmean(m["mean"][ok, 1])),
-                    "{:,.0f}".format(np.nanmax(m["max"][ok, 1])), status, "" if hours >= 0.9 * days * 24 else "   (%.0f h of data)" % hours))
-    out.append("Counts are per size channel, not cumulative.")
+                out.append("  %-6s %-18s %9s %12s %12s %12s   %s" % (
+                    "PC" + c["counter"], c["location"], followed, "{:,.0f}".format(np.nanmean(m["mean"][ok, 0])), "{:,.0f}".format(np.nanmean(m["mean"][ok, 1])),
+                    "{:,.0f}".format(np.nanmax(m["max"][ok, 1])), status))
+    mob = mobile_status(store, load_mobile(mobile), t0, now)
+    if mob:
+        out.append("Mobile counter racks: " + "; ".join("%s %s" % (d["name"], "connected %d min, %s to %s UTC" % (d["minutes"], when(d["first"]), when(d["last"]))
+                                                               if d["used"] else "not used" if d["seen"] else "no data") for d in mob))
+    out.append("Followed: the cycles of its rack in which the counter sampled without error, against those the rack ran. "
+               "The rack starts all its counters together; counts are per size channel, not cumulative, and held between cycles.")
     return "\n".join(out) + "\n"
 
 

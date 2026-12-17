@@ -600,7 +600,7 @@ def report(args):
                    ("Pressures around the separation valves", pressurewatch.report_section(args.data, now, days, args.monthly)),
                    ("Automatic safety actions (Global Safety, LN2 Tank Safety)", safeactions.report_section(args.data, now, days, args.monthly))],
         "CLEAN ROOMS": [("Central Building: doors, overpressure, hall pressure", cleanwatch.report_section(args.data, now, days, args.monthly)),
-                        ("Particle counters, by building", cleanwatch.buildings_section(args.data, now, days))],
+                        ("Particle counters, by rack", cleanwatch.buildings_section(args.data, now, days))],
         "O2 SENSORS": [("Sensors", o2watch.report_section(args.data, now, days))],
         "NITROGEN TANKS": [("Tanks", tanks.report_section(args.data, now, days))],
         "POWER SUPPLIES (UPS)": [("ENEL voltage, mains (IPS) and UPS output", mains.report_section(args.data, now, days, args.monthly)),
