@@ -1,7 +1,7 @@
 # Regulation loops of the Virgo air conditioning (HVAC), from the configurations of the two Eurotherm servers and of the
 # BACnet servers of the injection and detection laboratories (BACnetServer) and of the 1500 W West building (BACnetServer2),
 # whose air-handling unit keeps the clean rooms used for payload work, mirror swaps and the fiber lab. Of BACnetServer2 the
-# humidity regulator input and the dehumidifier registers are left out: they are shifted by one (Dec 2026); the return and
+# humidity regulator input and the dehumidifier registers are left out: their instance numbers do not match their names (Dec 2026); the return and
 # outside air temperatures read 225-262 and a constant 20 degC and are left out too. Room readings are the ENV sensors.
 # place: where the loop is drawn; value / setpoint / output / alarm: channels (empty when there is none);
 # tol: distance from the setpoint beyond which the loop is reported (same unit as the value).
