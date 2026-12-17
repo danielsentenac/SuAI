@@ -1,0 +1,65 @@
+import threading
+import urllib.parse
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+from suai import knowledge, knowweb
+
+
+def test_teach_keeps_what_the_person_said_and_flags_unknown_channels(tmp_path):
+    db = knowledge.open_db(tmp_path)
+    seen = {}
+
+    def fake(material):
+        seen["m"] = material
+        return {"reply": "Understood.", "notes": [
+            {"task": "VACUUM", "item": "VAC_TUBE900N_RackStatus", "text": "The rack  was moved."},
+            {"task": "VACUUM", "item": "VAC_INVENTED_X", "text": "Made up."},
+            {"task": "NOT A TASK", "item": "x", "text": "dropped"}]}
+    reply, notes = knowweb.teach(db, tmp_path, "VACUUM", "TUBE900N rack moved", {"VAC_TUBE900N_RackStatus", "VAC_CB_P21"}, ask=fake)
+    assert reply == "Understood." and len(notes) == 2
+    assert notes[0]["text"] == "The rack was moved." and not notes[0]["unknown"] and notes[1]["unknown"]
+    assert "VAC_TUBE900N_RackStatus" in seen["m"] and "VAC_CB_P21" not in seen["m"]
+
+
+def test_buttons_change_the_notes(tmp_path, monkeypatch):
+    db = knowledge.open_db(tmp_path)
+    p = knowledge.add(db, "VACUUM", "VAC_X", "proposed fact", source="thor")
+    db.close()
+    published = []
+    monkeypatch.setattr(knowweb, "republish", lambda data: published.append(data))
+    monkeypatch.setattr(knowweb, "page_url", lambda: "http://site.example/knowledge.html")
+    knowweb.Handler.data = tmp_path
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), knowweb.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = "http://127.0.0.1:%d" % srv.server_address[1]
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a):
+            return None
+    opener = urllib.request.build_opener(NoRedirect)
+
+    def post(path, **f):
+        try:
+            r = opener.open(url + path, urllib.parse.urlencode(f).encode())
+            return r.status, r.headers.get("Location"), r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers.get("Location"), e.read().decode()
+    try:
+        assert post("/accept", id=str(p))[0] == 400                          # no name, nothing changes
+        code, where, _ = post("/accept", id=str(p), who="Ada")
+        assert code == 303 and where.endswith("#note%d" % p)
+        code, _, _ = post("/add", who="Ada", task="VACUUM", item="", text="A fact taught by hand.")
+        assert code == 303 and len(published) == 2
+        assert post("/add", who="Ada", task="NOPE", text="x")[0] == 400
+    finally:
+        srv.shutdown()
+    db = knowledge.open_db(tmp_path)
+    acc = knowledge.notes(db, "accepted")
+    assert [(n["id"], n["who"]) for n in acc][0] == (p, "Ada")
+    assert acc[1]["item"] == "general" and acc[1]["source"] == "person" and acc[1]["who"] == "Ada"
+    assert "accepted note %d" % p in (tmp_path / "knowledge_actions.log").read_text()
+
+
+def test_only_the_local_network():
+    assert knowweb.private("172.31.1.2") and knowweb.private("127.0.0.1") and not knowweb.private("8.8.8.8")

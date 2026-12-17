@@ -256,37 +256,91 @@ def history(rows, kind, empty):
     return out + "</tbody></table>"
 
 
+TEACH_JS = """<script>
+(function () {
+  var who = document.getElementById("who");
+  who.value = localStorage.getItem("suai-who") || "";
+  who.addEventListener("input", function () { localStorage.setItem("suai-who", who.value.trim()); });
+  document.querySelectorAll("form.know").forEach(function (f) {
+    f.addEventListener("submit", function (e) {
+      if (!who.value.trim()) { e.preventDefault(); who.focus(); who.reportValidity(); return; }
+      f.querySelector("input[name=who]").value = who.value.trim();
+      var b = e.submitter; if (b && b.dataset.wait) { b.textContent = b.dataset.wait; }
+      setTimeout(function () { f.querySelectorAll("button").forEach(function (x) { x.disabled = true; }); }, 0);
+    });
+  });
+})();
+</script>"""
+TEACH_CSS = """
+form.know { display:inline; } form.know button, .teach button { font:inherit; font-size:13px; padding:3px 10px; margin:0 4px 4px 0; cursor:pointer;
+  border:1px solid var(--line); border-radius:4px; background:var(--panel); color:var(--ink); }
+form.know button.yes { border-color:var(--good); color:var(--good); } form.know button.no { border-color:var(--crit); color:var(--crit); }
+.teach label { display:block; font-size:13px; color:var(--muted); margin:8px 0 2px; }
+.teach input, .teach select, .teach textarea { font:inherit; width:100%; max-width:720px; box-sizing:border-box; padding:6px; background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:4px; }
+.teach form.know { display:block; } .teach textarea { min-height:80px; } tr:target { outline:2px solid var(--s1, #257de0); }
+"""
+
+
 def knowledge_page(out, data, now):
-    """What the supervisor has learned: notes accepted, proposals waiting, last synthesis, habits of the statuses."""
-    from suai import knowledge
+    """What the supervisor has learned: notes accepted, proposals waiting, last synthesis, habits of the statuses.
+    With SUAI_KNOW_URL set, each note has buttons and a form teaches SuAI (suai.knowweb on the supervisor computer)."""
+    from suai import knowledge, llm
     db = knowledge.open_db(data)
     acc, prop, ref = (knowledge.notes(db, k) for k in ("accepted", "proposed", "refused"))
     day = lambda t: stamp(t, "%d %b %Y") if t else ""
+    know = site.get("SUAI_KNOW_URL").rstrip("/")
 
-    def table(ns, last):
+    def buttons(n, *acts):
+        if not know:
+            return ""
+        b = "".join('<button class="%s" formaction="%s/%s">%s</button>' % (cls, esc(know), act, label) for act, label, cls in acts)
+        return '<form class="know" method="post" action="%s/%s"><input type="hidden" name="who"><input type="hidden" name="id" value="%d">%s</form>' % (
+            esc(know), acts[0][0], n["id"], b)
+
+    def table(ns, last, acts=()):
         if not ns:
             return "<p>None.</p>"
-        rows = "".join("<tr><td>%d</td><td>%s</td><td><code>%s</code></td><td>%s%s</td><td>%s</td></tr>" % (
-            n["id"], esc(n["task"].capitalize()), esc(n["item"]), esc(n["text"]),
-            '<br><span class="when">drawn from: %s</span>' % esc(n["basis"]) if n["basis"] else "", esc(last(n))) for n in ns)
-        return '<div class="scroll"><table class="list"><thead><tr><th>Note</th><th>Task</th><th>Item</th><th>What is known</th><th></th></tr></thead><tbody>%s</tbody></table></div>' % rows
-    who = lambda n: "%s, %s" % ("taught by a person" if n["source"] == "person" else "proposed by the Thor, accepted", day(n["decided"] or n["created"]))
-    body = '<section class="card"><h2>Known: %d notes accepted</h2>%s</section>' % (len(acc), table(acc, who))
-    body += ('<section class="card"><h2>Proposed by the Thor, waiting for a decision: %d</h2>%s<p>A proposal changes nothing in the reports until it is accepted. '
-             'To decide, on the supervisor computer: <code>python3 -m suai.knowledge accept N</code> or <code>refuse N</code>.</p></section>') % (
-        len(prop), table(prop, lambda n: "proposed on " + day(n["created"])))
+        rows = "".join('<tr id="note%d"><td>%d</td><td>%s</td><td><code>%s</code></td><td>%s%s</td><td>%s</td>%s</tr>' % (
+            n["id"], n["id"], esc(n["task"].capitalize()), esc(n["item"]), esc(n["text"]),
+            '<br><span class="when">drawn from: %s</span>' % esc(n["basis"]) if n["basis"] else "", esc(last(n)),
+            "<td>%s</td>" % buttons(n, *acts) if know and acts else "") for n in ns)
+        return '<div class="scroll"><table class="list"><thead><tr><th>Note</th><th>Task</th><th>Item</th><th>What is known</th><th></th>%s</tr></thead><tbody>%s</tbody></table></div>' % (
+            "<th>Decide</th>" if know and acts else "", rows)
+    by = lambda n: " by %s" % n["who"] if n.get("who") else ""
+    who = lambda n: "%s, %s" % (("taught by %s" % n["who"] if n.get("who") else "taught by a person") if n["source"] == "person"
+                                else "proposed by the Thor, accepted%s" % by(n), day(n["decided"] or n["created"]))
+    body = ""
+    if know:
+        tasks = "".join("<option>%s</option>" % esc(t) for t in llm.TASKS)
+        body += ('<section class="card teach"><h2>Teach SuAI</h2>'
+                 '<label for="who">Your name (required: every decision and every note says who made it)</label><input id="who" required autocomplete="name" placeholder="First and last name">'
+                 '<form class="know" method="post" action="%s/ask"><input type="hidden" name="who">'
+                 '<label>Task</label><select name="task">%s</select>'
+                 '<label>What you know (your own words, in English, French or Italian; name the channel or the equipment)</label>'
+                 '<textarea name="text" required placeholder="For example: VAC_TUBE900N_RackStatus is -2 since the rack was moved to the 900 N lab in December; it is expected."></textarea><br>'
+                 '<button data-wait="The model is reading (one to three minutes)...">Ask the model to word it</button>'
+                 '<button formaction="%s/add" data-wait="Saving...">Save as I wrote it</button></form>'
+                 '<p class="small">The model runs on the supervisor computer; it proposes notes from what you write, and nothing is kept until you save it. '
+                 'A note you write or save is accepted at once. Buttons work from the Virgo network only.</p></section>') % (esc(know), tasks, esc(know))
+    body += '<section class="card"><h2>Known: %d notes accepted</h2>%s</section>' % (len(acc), table(acc, who, ("refuse", "Withdraw", "no"),))
+    body += ('<section class="card"><h2>Proposed by the Thor, waiting for a decision: %d</h2>%s<p>A proposal changes nothing in the reports until it is accepted. %s</p></section>') % (
+        len(prop), table(prop, lambda n: "proposed on " + day(n["created"]), ("accept", "Accept", "yes"), ("refuse", "Refuse", "no")),
+        "Accept or refuse it with the buttons." if know else 'To decide, on the supervisor computer: <code>python3 -m suai.knowledge accept N</code> or <code>refuse N</code>.')
     syn = db.execute("SELECT day, kind, model, text FROM syntheses ORDER BY day DESC LIMIT 1").fetchone()
     if syn:
         body += '<section class="card"><h2>Last synthesis by the language model</h2><p class="when">%s report of %s, model %s, running on the supervisor computer</p><pre class="report wrap">%s</pre></section>' % (
             esc(syn[1].capitalize()), esc(syn[0]), esc(syn[2]), esc(syn[3]))
     if ref:
-        body += '<section class="card"><h2>Refused: %d</h2>%s</section>' % (len(ref), table(ref, lambda n: "refused on " + day(n["decided"])))
+        body += '<section class="card"><h2>Refused: %d</h2>%s</section>' % (len(ref), table(ref, lambda n: "refused on %s%s" % (day(n["decided"]), by(n)), ("accept", "Accept after all", "yes")))
     habits = knowledge.habits_text(db, limit=200)
     if habits:
         body += '<section class="card"><h2>Habits of the statuses</h2><pre class="report">%s</pre></section>' % esc(habits)
     lead = ("What the supervisor has learned week after week: facts taught by a person, facts proposed by the language model of the "
             "supervisor computer and accepted, and how often each status leaves its normal value. Page built on %s." % stamp(now))
-    (out / "knowledge.html").write_text(shell("SuAI: knowledge", lead, body, ""))
+    page = shell("SuAI: knowledge", lead, body, "")
+    if know:
+        page = page.replace("</style>", TEACH_CSS + "</style>", 1).replace("</body>", TEACH_JS + "</body>", 1)
+    (out / "knowledge.html").write_text(page)
     return len(acc), len(prop)
 
 
@@ -321,9 +375,14 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--now", type=float, default=None)
     p.add_argument("--no-pages", action="store_true", help="only the landing page and the reports (the task pages are left as they are)")
+    p.add_argument("--knowledge-only", action="store_true", help="only the knowledge page (after a decision taken on it)")
     a = p.parse_args()
     out, now = pathlib.Path(a.out), a.now or time.time()
     out.mkdir(parents=True, exist_ok=True)
+    if a.knowledge_only:
+        knowledge_page(out, a.data, now)
+        publish(out)
+        return
     if a.no_pages:
         made = {name: (out / "tasks" / name / "index.html").stat().st_mtime if (out / "tasks" / name / "index.html").exists() else None
                 for name, *_ in TASKS}

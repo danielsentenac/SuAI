@@ -44,6 +44,9 @@ WEEK = 7 * 86400
 def open_db(data):
     db = sqlite3.connect(str(pathlib.Path(data) / "knowledge.sqlite"), timeout=30)
     db.executescript(SCHEMA)
+    if "who" not in [r[1] for r in db.execute("PRAGMA table_info(notes)")]:
+        db.execute("ALTER TABLE notes ADD COLUMN who TEXT")    # name of the person who wrote, accepted or refused it
+        db.commit()
     return db
 
 
@@ -117,12 +120,12 @@ def habits_text(db, limit=60):
 # ---------------------------------------------------------------- notes
 
 def notes(db, state=None):
-    cols = ("id", "task", "item", "text", "basis", "state", "source", "created", "decided")
+    cols = ("id", "task", "item", "text", "basis", "state", "source", "created", "decided", "who")
     q = "SELECT %s FROM notes %s ORDER BY id" % (", ".join(cols), "WHERE state=?" if state else "")
     return [dict(zip(cols, r)) for r in db.execute(q, (state,) if state else ())]
 
 
-def add(db, task, item, text, source="person", basis="", state=None, now=None):
+def add(db, task, item, text, source="person", basis="", state=None, now=None, who=None):
     """Add a note. A person's note is accepted at once; one from the language model waits for a decision.
     The same text for the same item is not proposed twice, whatever was decided the first time."""
     now = now or time.time()
@@ -130,16 +133,16 @@ def add(db, task, item, text, source="person", basis="", state=None, now=None):
     if db.execute("SELECT 1 FROM notes WHERE item=? AND lower(text)=lower(?)", (item, text)).fetchone():
         return None
     state = state or ("accepted" if source == "person" else "proposed")
-    c = db.execute("INSERT INTO notes (task, item, text, basis, state, source, created, decided) VALUES (?,?,?,?,?,?,?,?)",
-                   (task, item, text, basis, state, source, now, now if state != "proposed" else None))
+    c = db.execute("INSERT INTO notes (task, item, text, basis, state, source, created, decided, who) VALUES (?,?,?,?,?,?,?,?,?)",
+                   (task, item, text, basis, state, source, now, now if state != "proposed" else None, who))
     db.commit()
     return c.lastrowid
 
 
-def decide(db, ids, state, now=None):
+def decide(db, ids, state, now=None, who=None):
     done = 0
     for i in ids:
-        done += db.execute("UPDATE notes SET state=?, decided=? WHERE id=?", (state, now or time.time(), i)).rowcount
+        done += db.execute("UPDATE notes SET state=?, decided=?, who=? WHERE id=?", (state, now or time.time(), who, i)).rowcount
     db.commit()
     return done
 

@@ -1,0 +1,242 @@
+"""Teaching the supervisor from the knowledge page: accept or refuse a proposal, add a note, ask the local model.
+
+A small web service on the supervisor computer. The knowledge page (built by tools/build_site.py and copied to the
+web server) sends its forms here; after each change the page is rebuilt and copied again, and the browser is sent
+back to it. It writes only to the knowledge database of SuAI; it reads no channel and acts on nothing in the plant.
+
+Who may use it: clients on the local network only (private addresses), each action signed with a name and kept in
+knowledge_actions.log. The model only words what the person says; nothing it writes is kept until the person saves it.
+
+Settings (site.conf): SUAI_KNOW_BIND = address:port to listen on; SUAI_KNOW_URL = how browsers reach it.
+Run:  python3 -m suai.knowweb --data /var/lib/suai
+"""
+import argparse
+import html
+import ipaddress
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import knowledge, llm, reportdb, site
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TASKS = llm.TASKS
+MODEL_LOCK = threading.Lock()                     # one question to the model at a time
+SITE_LOCK = threading.Lock()
+esc = html.escape
+
+TEACH = """You help a person in charge of the vacuum system and of the infrastructure of a gravitational-wave interferometer \
+teach facts about the plant to a supervisor program. The person writes in their own words, in English, French or Italian.
+
+Answer with:
+"reply": one to three sentences to the person, in the language they used: what you understood, and what is unclear or missing \
+(for example a channel name that is not in the lists you are given). If they ask a question instead of teaching a fact, answer it \
+from the material given, or say that the material does not tell.
+"notes": at most 3 notes of knowledge drawn only from what the person says. Each has "task" (one of the task names), "item" \
+(the exact channel name when the fact is about one channel, otherwise a short name of the equipment) and "text" (one sentence \
+in English, a statement of fact, not an instruction). No note when the person asked a question or when nothing is clear.
+
+Rules: never invent a channel name, a value, a cause or a date; take channel names only from what the person wrote or from the \
+lists given. Never tell anyone to operate a valve, a pump or any equipment. Plain sentences, no markdown."""
+
+TEACH_SCHEMA = {"type": "object", "required": ["reply", "notes"], "properties": {
+    "reply": {"type": "string"},
+    "notes": {"type": "array", "maxItems": 3, "items": {"type": "object", "required": ["task", "item", "text"], "properties": {
+        "task": {"type": "string", "enum": list(TASKS)}, "item": {"type": "string"}, "text": {"type": "string"}}}}}}
+
+
+def known_channels():
+    """Channel names SuAI reads: the buffer list and the status rules."""
+    names = set()
+    p = ROOT / "config" / "channels.txt"
+    if p.exists():
+        names |= {l.split()[0] for l in p.read_text().splitlines() if l.strip() and not l.startswith("#")}
+    p = ROOT / "config" / "status_rules.csv"
+    if p.exists():
+        for l in p.read_text().splitlines()[1:]:
+            f = l.split(",")
+            if len(f) > 2 and f[2].strip():
+                names.add(f[2].strip())
+    return names
+
+
+def words(text):
+    """Words of a message that may name equipment or a channel: 3 characters or more, with a capital or a digit."""
+    return {w.strip("_") for w in re.findall(r"[A-Za-z0-9_]{3,}", text) if re.search(r"[A-Z0-9]", w)} - {""}
+
+
+def material(db, data, task, text, channels):
+    """What the model is given besides the message: notes, channels and report lines that share a word with it."""
+    keys = [w.upper() for w in words(text)]
+    near = sorted(c for c in channels if any(k in c.upper() for k in keys))[:200]
+    lines = []
+    rows = reportdb.rows(reportdb.open_db(data), "weekly")
+    if rows and keys:
+        lines = [l.strip() for l in rows[0]["body"].splitlines() if any(k in l.upper() for k in keys)][:60]
+    fmt = lambda ns: "\n".join("- %s, %s: %s" % (n["task"], n["item"], n["text"]) for n in ns) or "none"
+    return "\n\n".join([
+        "TASK CHOSEN BY THE PERSON: %s" % task,
+        "MESSAGE OF THE PERSON\n" + text,
+        "NOTES ALREADY ACCEPTED\n" + fmt(knowledge.notes(db, "accepted")),
+        "CHANNEL NAMES THAT SHARE A WORD WITH THE MESSAGE\n" + ("\n".join(near) or "none"),
+        "LINES OF THE LAST WEEKLY REPORT THAT SHARE A WORD WITH THE MESSAGE\n" + ("\n".join(lines) or "none")])
+
+
+def teach(db, data, task, text, channels, ask=None):
+    """The model's reading of a message: (reply, notes); notes carry 'unknown' when their item looks like a channel
+    that SuAI does not read. None when the model cannot answer."""
+    ask = ask or (lambda m: llm.chat(TEACH, m, TEACH_SCHEMA, timeout=600, ctx=16384))
+    got = ask(material(db, data, task, text, channels))
+    if not got:
+        return None
+    notes = []
+    for n in got.get("notes", [])[:3]:
+        if isinstance(n, dict) and n.get("task") in TASKS and n.get("item") and n.get("text"):
+            item = str(n["item"]).strip()
+            notes.append({"task": n["task"], "item": item, "text": " ".join(str(n["text"]).split()),
+                          "unknown": item.isupper() and "_" in item and item not in channels})
+    return str(got.get("reply", "")).strip(), notes
+
+
+def private(addr):
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback
+
+
+def page_url():
+    return site.get("SUAI_SITE_URL").rstrip("/") + "/knowledge.html"
+
+
+def republish(data):
+    """Rebuild the knowledge page and copy the site to the web server (only changed files go)."""
+    with SITE_LOCK:
+        subprocess.run([sys.executable, str(ROOT / "tools" / "build_site.py"), "--data", str(data),
+                        "--out", str(pathlib.Path(data) / "site"), "--knowledge-only"], cwd=str(ROOT), capture_output=True)
+
+
+def form_page(title, body):
+    css = ("body{font:15px/1.5 'IBM Plex Sans','Segoe UI',sans-serif;background:#f4f6f8;color:#18222d;margin:0}"
+           "main{max-width:900px;margin:0 auto;padding:24px 20px;display:flex;flex-direction:column;gap:16px}"
+           ".card{background:#fff;border:1px solid #c5ced8;border-radius:6px;padding:16px}h1{font-size:24px;margin:0}"
+           "label{display:block;font-size:13px;color:#5b6a79;margin-top:8px}input,select,textarea{font:inherit;width:100%;box-sizing:border-box;padding:6px}"
+           "textarea{min-height:70px}button{font:inherit;padding:6px 14px;margin-top:10px;cursor:pointer}.warn{color:#8a5a00}"
+           "@media (prefers-color-scheme:dark){body{background:#121a23;color:#e6ecf2}.card{background:#19232e;border-color:#3a4856}}")
+    return ("<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<title>%s</title><style>%s</style></head><body><main><p><a href='%s'>Back to SuAI: knowledge</a></p><h1>%s</h1>%s</main></body></html>"
+            % (esc(title), css, esc(page_url()), esc(title), body))
+
+
+def note_form(who, n, basis):
+    opts = "".join("<option%s>%s</option>" % (" selected" if t == n["task"] else "", esc(t)) for t in TASKS)
+    warn = "<p class='warn'>SuAI reads no channel named %s: correct the item, or keep it if it is the name of equipment.</p>" % esc(n["item"]) if n.get("unknown") else ""
+    return ("<form class='card' method='post' action='add'>%s<input type='hidden' name='who' value='%s'><input type='hidden' name='basis' value='%s'>"
+            "<label>Task</label><select name='task'>%s</select><label>Item (channel name, or equipment)</label><input name='item' value='%s'>"
+            "<label>What is known (one sentence; correct it as needed)</label><textarea name='text'>%s</textarea>"
+            "<button>Save this note</button></form>") % (warn, esc(who, True), esc(basis, True), opts, esc(n["item"], True), esc(n["text"]))
+
+
+class Handler(BaseHTTPRequestHandler):
+    data = pathlib.Path("/var/lib/suai")
+    channels = set()
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def send(self, code, body, kind="text/html; charset=utf-8", where=None):
+        raw = body.encode()
+        self.send_response(code)
+        if where:
+            self.send_header("Location", where)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def record(self, who, what):
+        with open(self.data / "knowledge_actions.log", "a") as f:
+            f.write("%s  %s  %s  %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), self.client_address[0], who, what))
+
+    def do_GET(self):
+        if not private(self.client_address[0]):
+            return self.send(403, "Local network only.", "text/plain")
+        if self.path.split("?")[0] == "/health":
+            return self.send(200, json.dumps({"model": llm.available()}), "application/json")
+        self.send(303, "", where=page_url())
+
+    def do_POST(self):
+        if not private(self.client_address[0]):
+            return self.send(403, "Local network only.", "text/plain")
+        n = min(int(self.headers.get("Content-Length") or 0), 20000)
+        f = {k: v[0].strip() for k, v in urllib.parse.parse_qs(self.rfile.read(n).decode("utf-8", "replace")).items()}
+        who = " ".join(f.get("who", "").split())[:60]
+        if not who:
+            return self.send(400, form_page("A name is needed", "<p class='card'>Write your name in the box at the top of the knowledge page, "
+                                            "so that each decision says who took it.</p>"))
+        path = self.path.split("?")[0]
+        db = knowledge.open_db(self.data)
+        try:
+            if path in ("/accept", "/refuse"):
+                ids = [int(x) for x in re.findall(r"\d+", f.get("id", ""))]
+                state = "accepted" if path == "/accept" else "refused"
+                done = knowledge.decide(db, ids, state, who=who)
+                self.record(who, "%s note %s" % (state, ",".join(map(str, ids))))
+                republish(self.data)
+                return self.send(303, "", where=page_url() + "#note%s" % (ids[0] if ids and done else ""))
+            if path == "/add":
+                task, item, text = f.get("task", ""), f.get("item", "").strip() or "general", f.get("text", "")
+                if task not in TASKS or not text:
+                    return self.send(400, form_page("Note not saved", "<p class='card'>A task and a sentence are needed.</p>"))
+                i = knowledge.add(db, task, item, text[:600], source="person", basis=f.get("basis", "")[:600], who=who)
+                self.record(who, "added note %s: %s, %s: %s" % (i, task, item, text[:200]))
+                republish(self.data)
+                return self.send(303, "", where=page_url() + ("#note%d" % i if i else ""))
+            if path == "/ask":
+                task, text = f.get("task", ""), f.get("text", "")[:3000]
+                if task not in TASKS or not text:
+                    return self.send(400, form_page("Nothing to ask", "<p class='card'>Choose a task and write a message.</p>"))
+                if not MODEL_LOCK.acquire(blocking=False):
+                    return self.send(503, form_page("The model is busy", "<p class='card'>The local model is answering someone else "
+                                                    "or writing the weekly report. Go back and try again in a few minutes.</p>"))
+                try:
+                    self.record(who, "asked the model (%s): %s" % (task, text[:200]))
+                    got = teach(db, self.data, task, text, self.channels) if llm.available() else None
+                finally:
+                    MODEL_LOCK.release()
+                basis = "worded with the local model from: " + text[:400]
+                if got is None:
+                    body = ("<p class='card'>The local model does not answer now. You can still save your message as a note:</p>"
+                            + note_form(who, {"task": task, "item": "general", "text": text}, ""))
+                else:
+                    reply, notes = got
+                    body = "<div class='card'><b>Your message</b><p>%s</p><b>The model</b><p>%s</p></div>" % (esc(text), esc(reply) or "(no reply)")
+                    body += ("<p>Proposed notes: edit them if needed, then save the ones that are right. Nothing is kept until you save it.</p>"
+                             + "".join(note_form(who, n, basis) for n in notes)) if notes else "<p>No note proposed.</p>"
+                    body += "<p>Or save your message as you wrote it:</p>" + note_form(who, {"task": task, "item": "general", "text": text}, "")
+                return self.send(200, form_page("Teaching SuAI", body))
+            return self.send(404, "Unknown action.", "text/plain")
+        finally:
+            db.close()
+
+
+def main():
+    p = argparse.ArgumentParser(prog="suai.knowweb")
+    p.add_argument("--data", default="/var/lib/suai")
+    p.add_argument("--bind", default=site.get("SUAI_KNOW_BIND") or "127.0.0.1:8090")
+    a = p.parse_args()
+    host, port = a.bind.rsplit(":", 1)
+    Handler.data, Handler.channels = pathlib.Path(a.data), known_channels()
+    print("knowledge service on %s:%s" % (host, port), flush=True)
+    ThreadingHTTPServer((host, int(port)), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

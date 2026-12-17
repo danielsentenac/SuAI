@@ -38,3 +38,9 @@ SUAI_SITE_KEY=
 # Leave empty if the logs are not followed.
 SUAI_LOGS_PULL=
 SUAI_LOGS_KEY=
+
+# Knowledge page: the service on the supervisor computer that takes the decisions and the notes (suai.knowweb).
+# SUAI_KNOW_BIND: address:port it listens on (an address of the local network); SUAI_KNOW_URL: how browsers reach it.
+# Leave both empty to keep the page read-only.
+SUAI_KNOW_BIND=
+SUAI_KNOW_URL=
