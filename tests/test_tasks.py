@@ -459,13 +459,26 @@ def test_ups_stops_communicating(tmp_path):
     assert [u for _, u, _ in quiet] == ["N330_UPS"]                      # racks that are not UPS are left to the report
     subject, text = statuswatch.ups_silent_mail(quiet, 38, ups.describe(), lost)
     assert subject == "[SuAI] UPS not communicating: N330_UPS"
-    assert "(UPS31, N330)" in text and "P21 V21 G21" in text and "status -2" in text
+    assert "(UPS31, N330)" in text and "P21 V21 G21" in text and "INF_N330_UPS_COM_ST = -2" in text
     tr.mark_mailed([i for i, _, _ in quiet], t + 600)
     assert tr.ups_silent(t + 7200) == []                                 # once per episode
     assert statuswatch.Tracker(tmp_path / "s.sqlite").ups_silent(t + 7200) == []   # also after a restart
     tr.update(t + 8000, rules, ok)                                       # back, then lost again: a new episode
     tr.update(t + 9000, rules, lost)
     assert [u for _, u, _ in tr.ups_silent(t + 9600)] == ["N330_UPS"]
+    # 17 Dec 2026: CB_UPS1 flickers between -2 and NOTEXIST while CB_UPS2 stays silent: no new episode, and a mail
+    # for a newly silent unit lists every unit not communicating, with the start of its silence
+    tr.mark_mailed([i for i, _, _ in tr.ups_silent(t + 9600)], t + 9600)
+    tr.update(t + 10000, rules, dict(lost, INF_CB_UPS1_COM_ST="-2"))
+    tr.mark_mailed([i for i, _, _ in tr.ups_silent(t + 10600)], t + 10600)
+    tr.update(t + 20000, rules, dict(lost, INF_CB_UPS1_COM_ST="NOTEXIST"))
+    tr.update(t + 20060, rules, dict(lost, INF_CB_UPS1_COM_ST="-2"))
+    assert tr.ups_silent(t + 21000) == []
+    every = tr.ups_silent_all()
+    assert [(u, s) for _, u, s, _, _ in every] == [("N330_UPS", t + 9000), ("CB_UPS1", t + 10000)]
+    subject, text = statuswatch.ups_silent_mail([(9, "WE_UPS1", t + 30000)], 38, {}, {}, every)
+    assert subject == "[SuAI] UPS not communicating: WE_UPS1, N330_UPS, CB_UPS1"
+    assert "already announced" in text and "CB_UPS1" in text and "INF_CB_UPS1_COM_ST" in text
     subject, text = statuswatch.ups_silent_mail([(1, "N%d_UPS" % k, t) for k in range(20)], 38, {}, {})
     assert subject == "[SuAI] UPS server: 20 of 38 UPS not communicating" and "server itself" in text
 

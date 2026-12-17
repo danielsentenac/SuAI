@@ -16,6 +16,7 @@ Two kinds of event are recorded per rule: "anomaly" (the value breaks the rule) 
 import argparse
 import logging
 import pathlib
+import re
 import sqlite3
 import time
 
@@ -110,10 +111,41 @@ class Tracker:
         return self.db.execute("SELECT id, channel, start FROM events WHERE end IS NULL AND kind='anomaly' AND channel LIKE ?"
                                " AND id NOT IN (SELECT event_id FROM mailed)", (like,)).fetchall()
 
+    def _silence(self, event_id):
+        """Start of the silence an open communication event belongs to, and when it was announced (None if never).
+        A status that flickers between "not communicating" and no data (NOTEXIST) is one silence, not several:
+        the events of the channel that follow each other without a gap are chained back."""
+        ch, start = self.db.execute("SELECT channel, start FROM events WHERE id=?", (event_id,)).fetchone()
+        rows = self.db.execute("SELECT e.id, e.start, e.end, e.preexisting, m.t FROM events e LEFT JOIN mailed m ON m.event_id = e.id"
+                               " WHERE e.channel=? AND e.start<=? ORDER BY e.start DESC, e.id DESC", (ch, start)).fetchall()
+        first, pre, told = start, 0, None
+        for i, (eid, s, e, p, m) in enumerate(rows):
+            if i and (e is None or e < first - CHAIN_GAP):
+                break
+            first, pre = s, p
+            told = told if told is not None else m
+        return first, pre, told
+
     def ups_silent(self, now):
-        """UPS units without communication for long enough, not yet announced: [(event id, name, start)]."""
+        """UPS units without communication for long enough, not yet announced: [(event id, name, start)].
+        The start is that of the whole silence; a silence already announced is not announced again."""
         from . import ups
-        return ups.silent(self._unmailed("INF_%UPS%_COM_ST"), now)
+        rows = []
+        for i, ch, _ in self._unmailed("INF_%UPS%_COM_ST"):
+            first, _pre, told = self._silence(i)
+            if told is None:
+                rows.append((i, ch, first))
+        return ups.silent(rows, now)
+
+    def ups_silent_all(self):
+        """Every UPS unit not communicating now: [(event id, name, start of the silence, preexisting, announced at)]."""
+        out = []
+        for i, ch in self.db.execute("SELECT id, channel FROM events WHERE end IS NULL AND kind='anomaly'"
+                                     " AND channel LIKE 'INF_%UPS%_COM_ST' ORDER BY start, channel"):
+            m = re.match(r"INF_(\w*UPS\w*)_COM_ST$", ch)
+            if m:
+                out.append((i, m.group(1)) + self._silence(i))
+        return out
 
     def ups_on_battery(self, now):
         """UPS units running on battery for long enough, not yet announced: [(event id, name, start)].
@@ -210,33 +242,47 @@ def supply_mail(since, places, values):
     return "[SuAI] POWER: %s on batteries, no generator" % ", ".join(b for b, _ in places), "\n".join(lines) + "\n"
 
 
-def ups_silent_mail(units, total, desc, values):
-    """Mail sent when UPS units stop communicating with the UPS server. units: [(event id, name, start)]."""
+def ups_silent_mail(units, total, desc, values, others=()):
+    """Mail sent when UPS units stop communicating with the UPS server. units: [(event id, name, start)] newly silent;
+    others: [(event id, name, start, preexisting, announced at)] of the units already silent, listed too so that the
+    mail gives every unit not communicating now."""
     from . import ups
+    day = lambda t: time.strftime("%d %b %Y %H:%M", time.gmtime(t))
     names = [u for _, u, _ in units]
-    many = len(units) >= max(3, total // 2)
+    rest = [o for o in others if o[1] not in names]
+    silent = len(units) + len(rest)
+
+    def unit(u, since):
+        d = desc.get(u, {})
+        what = ", ".join(x for x in (d.get("label"), d.get("place")) if x)
+        out = ["  %-14s %-12s %s (INF_%s_COM_ST = %s)" % (u, "(%s)" % what if what else "", since, u, values.get("INF_%s_COM_ST" % u))]
+        if d.get("serves"):
+            out.append("  %-14s feeds: %s" % ("", d["serves"]))
+        if d.get("interlock"):
+            out.append("  %-14s automatic switch-off at 20 %% charge, now unable to act: %s" % ("", d["interlock"]))
+        return out
+
+    many = silent >= max(3, total // 2)
     lines = ["These UPS units have not communicated with the UPS server (UpsServer3) for more than %d minutes:" % (
                  ups.SILENT_AFTER // 60), ""]
     for _, u, start in units:
-        d = desc.get(u, {})
-        what = ", ".join(x for x in (d.get("label"), d.get("place")) if x)
-        lines.append("  %-14s %-12s seen silent by SuAI since %s UTC (status %s)" % (
-            u, "(%s)" % what if what else "", time.strftime("%d %b %Y %H:%M", time.gmtime(start)), values.get("INF_%s_COM_ST" % u)))
-        if d.get("serves"):
-            lines.append("  %-14s feeds: %s" % ("", d["serves"]))
-        if d.get("interlock"):
-            lines.append("  %-14s automatic switch-off at 20 %% charge, now unable to act: %s" % ("", d["interlock"]))
+        lines += unit(u, "silent since %s UTC" % day(start))
+    if rest:
+        lines += ["", "Also not communicating, already announced:"]
+        for _, u, start, pre, told in rest:
+            since = ("silent before SuAI started watching it (%s UTC)" if pre else "silent since %s UTC") % day(start)
+            lines += unit(u, since + ("; announced %s" % time.strftime("%d %b", time.gmtime(told)) if told else ""))
     lines += ["", "While a unit is silent its charge and state are unknown: if it goes on battery nobody knows how long is left,",
               "its alarms cannot fire and the switch-off the UPS server does at 20 % charge cannot act.",
               "On 11 November 2026 the three Central Building units and N330_UPS stopped communicating when their",
               "batteries ran out, and stayed silent for weeks without anyone noticing."]
     if many:
-        lines += ["", "%d of the %d units are silent at once: the UPS server itself or its network is probably down." % (len(units), total)]
+        lines += ["", "%d of the %d units are silent at once: the UPS server itself or its network is probably down." % (silent, total)]
     else:
         lines += ["", "Check the communication card and the network connection of the unit, and restart it."]
     lines += ["", "SuAI only reports: it has not acted on the plant."]
-    subject = ("[SuAI] UPS server: %d of %d UPS not communicating" % (len(units), total) if many
-               else "[SuAI] UPS not communicating: %s" % ", ".join(names))
+    subject = ("[SuAI] UPS server: %d of %d UPS not communicating" % (silent, total) if many
+               else "[SuAI] UPS not communicating: %s" % ", ".join(names + [o[1] for o in rest]))
     return subject, "\n".join(lines) + "\n"
 
 
@@ -358,7 +404,7 @@ def run(args):
                     if quiet:
                         try:
                             from . import mailer
-                            mailer.send(mailer.load(args.mail), *ups_silent_mail(quiet, ups_total, ups_desc, values))
+                            mailer.send(mailer.load(args.mail), *ups_silent_mail(quiet, ups_total, ups_desc, values, tracker.ups_silent_all()))
                             tracker.mark_mailed([i for i, _, _ in quiet], t0)
                         except Exception as exc:
                             ups_retry = t0 + 600
@@ -542,6 +588,7 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
 HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Room", "Fuel")
 HVAC_AFTER = {"Boiler": 900, "Chilled water": 900, "Air compressor": 600, "Room": 1200, "Fuel": 60}
 REMAIL_AFTER = 6 * 3600
+CHAIN_GAP = 120  # s: events of a channel closer than this belong to one episode (a status flickering to NOTEXIST)
 TASKS = (
     ("VACUUM", (("Valves", ("Valve",)),
                 ("Instrument statuses", ("TurboBox", "TurboBoxTemp", "TurboPower", "TurboTemp", "Ionic", "Golden",
