@@ -297,7 +297,7 @@ def knowledge_page(out, data, now):
         return '<form class="know" method="post" action="%s/%s"><input type="hidden" name="who"><input type="hidden" name="id" value="%d">%s</form>' % (
             esc(know), acts[0][0], n["id"], b)
 
-    def table(ns, last, acts=()):
+    def table(ns, last, *acts):
         if not ns:
             return "<p>None.</p>"
         rows = "".join('<tr id="note%d"><td>%d</td><td>%s</td><td><code>%s</code></td><td>%s%s</td><td>%s</td>%s</tr>' % (
@@ -322,7 +322,7 @@ def knowledge_page(out, data, now):
                  '<button formaction="%s/add" data-wait="Saving...">Save as I wrote it</button></form>'
                  '<p class="small">The model runs on the supervisor computer; it proposes notes from what you write, and nothing is kept until you save it. '
                  'A note you write or save is accepted at once. Buttons work from the Virgo network only.</p></section>') % (esc(know), tasks, esc(know))
-    body += '<section class="card"><h2>Known: %d notes accepted</h2>%s</section>' % (len(acc), table(acc, who, ("refuse", "Withdraw", "no"),))
+    body += '<section class="card"><h2>Known: %d notes accepted</h2>%s</section>' % (len(acc), table(acc, who, ("refuse", "Withdraw", "no")))
     body += ('<section class="card"><h2>Proposed by the Thor, waiting for a decision: %d</h2>%s<p>A proposal changes nothing in the reports until it is accepted. %s</p></section>') % (
         len(prop), table(prop, lambda n: "proposed on " + day(n["created"]), ("accept", "Accept", "yes"), ("refuse", "Refuse", "no")),
         "Accept or refuse it with the buttons." if know else 'To decide, on the supervisor computer: <code>python3 -m suai.knowledge accept N</code> or <code>refuse N</code>.')

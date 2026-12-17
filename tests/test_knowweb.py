@@ -62,4 +62,18 @@ def test_buttons_change_the_notes(tmp_path, monkeypatch):
 
 
 def test_only_the_local_network():
-    assert knowweb.private("172.31.1.2") and knowweb.private("127.0.0.1") and not knowweb.private("8.8.8.8")
+    assert knowweb.private("10.1.2.3") and knowweb.private("127.0.0.1") and not knowweb.private("8.8.8.8")
+
+
+def test_page_has_the_buttons(tmp_path, monkeypatch):
+    import sys
+    sys.path.insert(0, str(knowweb.ROOT / "tools"))
+    import build_site
+    monkeypatch.setenv("SUAI_KNOW_URL", "http://thor.example:8090")
+    db = knowledge.open_db(tmp_path)
+    knowledge.add(db, "VACUUM", "VAC_X", "proposed fact", source="thor")
+    knowledge.add(db, "VACUUM", "VAC_Y", "known fact", who="Ada")
+    assert build_site.knowledge_page(tmp_path, tmp_path, 1.8e9) == (1, 1)
+    page = (tmp_path / "knowledge.html").read_text()
+    assert 'formaction="http://thor.example:8090/accept"' in page and ">Withdraw<" in page and "taught by Ada" in page
+    assert 'action="http://thor.example:8090/ask"' in page and 'id="note1"' in page
