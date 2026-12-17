@@ -669,3 +669,10 @@ def test_weekly_brief(monkeypatch):
     assert subject == "[SuAI] Weekly report, 18 Dec 2026: 1 new issue"
     assert "https://example/suai/reports/weekly/2026-12-15/index.html" in body and "Nothing new: CLEAN ROOMS" in body
     assert len(body.splitlines()) < 20
+
+
+def test_o2_status_meaning():
+    from suai.o2watch import status_text
+    assert status_text(128) == "normal working"
+    assert status_text(1025) == "fault to be reset + fault (or module offline)"
+    assert status_text(640) == "test/maintenance + normal working"

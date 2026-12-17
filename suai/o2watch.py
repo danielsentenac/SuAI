@@ -39,6 +39,26 @@ MIN_MINUTES = 240
 SCHEMA = "CREATE TABLE IF NOT EXISTS daily(channel TEXT, day INTEGER, median REAL, PRIMARY KEY(channel, day));"
 
 
+# Status register of a sensor (central unit manual MT3085E rev. 4, "Sensors Status Map", bit mask at offset 2).
+# 128 (Normal Working) is the usual value. Bits 0, 10 and 14 are also set when the module of the sensor cannot be
+# queried (offline), not only when the sensor is in fault.
+STATUS_BITS = ((15, "alarm acknowledged but not reset"), (14, "fault acknowledged but not reset"),
+               (13, "different fault status, emergency to be reset"), (12, "too different values, emergency to be reset"),
+               (11, "alarm to be reset"), (10, "fault to be reset"), (9, "test/maintenance"), (8, "unset"),
+               (7, "normal working"), (6, "over scale"), (5, "over range"), (4, "alarm 3"), (3, "alarm 2"), (2, "alarm 1"),
+               (1, "under scale"), (0, "fault"))
+
+
+def status_text(v):
+    """Meaning of a status value, e.g. 1025 -> 'fault to be reset + fault (or module offline)'."""
+    v = int(v)
+    words = [w for bit, w in STATUS_BITS if v & (1 << bit)]
+    text = " + ".join(words) if words else "no bit set"
+    if v & (1 << 14 | 1 << 10 | 1) and not v & 128:              # the bits an offline module also sets
+        text += " (or module offline)"
+    return text
+
+
 def load_sensors(path="config/o2_sensors.csv"):
     if not pathlib.Path(path).exists():
         return []
@@ -160,8 +180,9 @@ def section(store, con, sensors, now, days):
             out.append("  readings: no data")
         if codes:
             usual = max(set(codes.values()), key=list(codes.values()).count)
-            odd = ["%s = %d" % (k, v) for k, v in codes.items() if v != usual]
-            out.append("  sensor statuses: %d read %d%s" % (len(codes) - len(odd), usual, "; DIFFERENT: " + ", ".join(odd) if odd else ", none different"))
+            odd = ["%s = %d: %s" % (k, v, status_text(v).upper()) for k, v in codes.items() if v != usual]
+            out.append("  sensor statuses: %d read %d (%s)%s" % (len(codes) - len(odd), usual, status_text(usual),
+                                                             "; DIFFERENT: " + ", ".join(odd) if odd else ", none different"))
         mine_aged = [aged[s["channel"]] for s in mine if s["channel"] in aged]
         if not mine_aged:
             out.append("  ageing: no history yet")

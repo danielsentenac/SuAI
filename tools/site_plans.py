@@ -666,7 +666,7 @@ def safety(args):
         if v < o2watch.LOW and v >= o2watch.PLAUSIBLE[0]:
             why.append((1, "reads %.1f %%, below %.1f %%" % (v, o2watch.LOW)))
         if st is not None and usual is not None and st != usual:
-            why.append((2, "status %d, the other sensors read %d" % (st, usual)))
+            why.append((2, "status %d: %s; the other sensors read %d (%s)" % (st, o2watch.status_text(st), usual, o2watch.status_text(usual))))
         if a and a["drift"] is not None and a["drift"] <= o2watch.DRIFT and a["loss"] >= o2watch.MIN_LOSS and o2watch.PLAUSIBLE[0] <= a["value"] <= o2watch.PLAUSIBLE[1]:
             when_ = time.strftime("%b %Y", time.gmtime(now + (a["value"] - o2watch.LOW) / -a["drift"] * 365.25 * 86400)) if a["value"] > o2watch.LOW else "now"
             why.append((3, "ageing: lost %.1f %% in %d days (%.1f %% per year), would read %.1f %% around %s" % (
@@ -676,7 +676,7 @@ def safety(args):
         for sev, w in why:
             items.append((sev, 0, "%s: %s." % (label, w), AGE if w.startswith("ageing") or "from the other sensors" in w else SENS))
         state = "ok" if not why else ("bad" if min(x[0] for x in why) <= 2 else "warn")
-        return state, "%.1f %%" % v, label + ": " + ("; ".join(w for _, w in why) if why else "normal, status %s" % ("%d" % st if st is not None else "unknown"))
+        return state, "%.1f %%" % v, label + ": " + ("; ".join(w for _, w in why) if why else "normal, status %s" % ("%d (%s)" % (st, o2watch.status_text(st)) if st is not None else "unknown"))
 
     def dot(x, y, state):
         c = COLOR[state]
