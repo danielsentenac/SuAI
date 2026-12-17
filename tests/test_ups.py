@@ -12,7 +12,8 @@ def test_ups_section_lists_only_what_changed(tmp_path):
     for k in range(7 * 1440):
         t = now - 7 * 86400 + 60 * k
         cut = 3000 <= k < 3020                                     # 20 min on battery for B
-        v = np.array([100, 150, 0, 1, 80 if cut else 100, 60 if k < 5000 else 40, 1 if cut else 0, 0 if cut else 1], float)
+        v = np.array([99 if k % 500 == 0 else 100, 150, 0, 1, 80 if cut else 100, 60 if k < 5000 else 40, 1 if cut else 0,
+                      0 if cut else 1], float)                    # A dips to 99 % now and then: the reading, not a discharge
         st.add_minute(t, names, v, v, v, np.ones(8))
     st.close()
     rows = ups.measure(Store(tmp_path), ["A_UPS", "B_UPS", "C_UPS"], now, 7)
@@ -20,6 +21,7 @@ def test_ups_section_lists_only_what_changed(tmp_path):
     assert b["on_battery"] == 20 and b["no_mains"] == 20 and b["charge_min"] == 80 and round(b["rbt"]) == 40
     weekly = ups.section(rows, 7, False)
     assert "B UPS" in weekly and "ON BATTERY 20 min" in weekly and "remaining time changed -33 %" in weekly
+    assert "charge went down to 80 %" in weekly and rows[0]["charge_min"] == 99
     assert "A UPS" not in weekly and "1 UPS without change" in weekly and "1 give no data" in weekly
     monthly = ups.section(rows, 30, True)
     assert "A UPS" in monthly and "C UPS         no data".replace("  ", " ")[:5] in monthly

@@ -13,6 +13,7 @@ import numpy as np
 
 from .store import Store
 
+CHARGE_DROP = 95.0  # % below which a lower charge is worth a line (99-98 % is the reading wandering, not a discharge)
 RBT_CHANGE = 0.15   # relative change of the remaining battery time worth a line in the weekly report
 SILENT_AFTER = 600  # s a UPS may stay without communication before a mail (past losses: 70 s, or more than a day)
 ON_BATTERY_AFTER = 180  # s on battery before a mail: in a normal outage the generators take over within 63 s
@@ -102,7 +103,7 @@ def section(rows, days, full):
                 flags.append("ON BATTERY %d min from %s UTC" % (r["on_battery"], time.strftime("%d %b %H:%M", time.gmtime(r["battery_from"]))))
             if r["no_mains"]:
                 flags.append("input mains absent %d min" % r["no_mains"])
-            if r["charge_min"] < 99.5:
+            if r["charge_min"] < CHARGE_DROP:
                 flags.append("charge went down to %.0f %% (INF_%s_UBCL)" % (r["charge_min"], r["ups"]))
             if abs(change) >= RBT_CHANGE:
                 flags.append("remaining time changed %+.0f %% (INF_%s_RBT)" % (100 * change, r["ups"]))

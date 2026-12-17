@@ -21,7 +21,7 @@ import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from suai import gaugetrend, leakwatch, o2watch, pressurewatch, site, siteevents, tanks  # noqa: E402
+from suai import gaugetrend, leakwatch, o2watch, pressurewatch, site, siteevents, tanks, ups  # noqa: E402
 from suai import hvac as hvac_task  # noqa: E402
 from suai import status, statuswatch  # noqa: E402
 from suai.store import Store  # noqa: E402
@@ -852,8 +852,8 @@ def power(args):
         if onb or nom:
             k = np.where((d.col(ch("BATTERY_WORK_ST"), "max") == 1) | (d.col(ch("INPUT_MAIN_ST"), "min") == 0))[0]
             items.append((1, d.t[k[-1]], "%s: %d min on battery, %d min without input mains in the period, last on %s UTC%s." % (
-                where, onb, nom, stamp(d.t[k[-1]]), "; charge went down to %.0f %%" % cmin if cmin is not None and cmin < 99.5 else ""), MAINS))
-        elif cmin is not None and cmin < 97:                      # a point or two is the reading, not a discharge
+                where, onb, nom, stamp(d.t[k[-1]]), "; charge went down to %.0f %%" % cmin if cmin is not None and cmin < ups.CHARGE_DROP else ""), MAINS))
+        elif cmin is not None and cmin < ups.CHARGE_DROP:         # a few points are the reading, not a discharge
             items.append((2, now, "%s: charge went down to %.0f %% in the period, without the UPS saying it was on battery." % (where, cmin), MAINS))
         if rbt0 and rbt1 and abs(rbt1 - rbt0) / rbt0 >= 0.15:
             items.append((2 if rbt1 < rbt0 else 3, now, "%s: remaining battery time went from %.0f to %.0f min in the period (%+.0f %%)." % (
