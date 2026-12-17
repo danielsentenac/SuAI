@@ -318,7 +318,7 @@ def knowledge_page(out, data, now):
                  '<label>Task</label><select name="task">%s</select>'
                  '<label>What you know (your own words, in English, French or Italian; name the channel or the equipment)</label>'
                  '<textarea name="text" required placeholder="For example: VAC_TUBE900N_RackStatus is -2 since the rack was moved to the 900 N lab in December; it is expected."></textarea><br>'
-                 '<button data-wait="The model is reading (one to three minutes)...">Ask the model to word it</button>'
+                 '<button data-wait="The model is reading: up to four minutes when it has to load...">Ask the model to word it</button>'
                  '<button formaction="%s/add" data-wait="Saving...">Save as I wrote it</button></form>'
                  '<p class="small">The model runs on the supervisor computer; it proposes notes from what you write, and nothing is kept until you save it. '
                  'A note you write or save is accepted at once. Buttons work from the Virgo network only.</p></section>') % (esc(know), tasks, esc(know))
