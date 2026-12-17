@@ -295,7 +295,6 @@ def trigger_mail(a, t, readings):
         lines.append("  %-32s %s   (condition: between %g and %g)" % (ch, readings.get(ch, "?"), low, high))
     if a["golden"]:
         lines.append("  gauges in working state: %s" % {"1": "yes", "0": "NO"}.get(str(readings.get(a["golden"])), "?"))
-    lines += ["", "SuAI only reports: it has not acted on the plant."]
     return "[SuAI] SAFETY ACTION TRIGGERED: %s" % a["label"], "\n".join(lines) + "\n"
 
 
@@ -309,7 +308,6 @@ def switch_mail(since, values):
              "lighting) is without power. On 11 November 2026 this lasted until the batteries were empty, 2 h 10 min later.", ""]
     for c in mains.switch_channels():
         lines.append("  %-34s %s" % (c, values.get(c)))
-    lines += ["", "SuAI only reports: it has not acted on the plant."]
     return "[SuAI] POWER: Technical Building changeover switch did not transfer", "\n".join(lines) + "\n"
 
 
@@ -327,7 +325,6 @@ def supply_mail(since, places, values):
             for p in mains.PHASES:
                 c = "ENV_%s_%s_VOLT_%s_max" % (b, k, p)
                 lines.append("  %-30s %s" % (c, values.get(c)))
-    lines += ["", "SuAI only reports: it has not acted on the plant."]
     return "[SuAI] POWER: %s on batteries, no generator" % ", ".join(b for b, _ in places), "\n".join(lines) + "\n"
 
 
@@ -480,8 +477,7 @@ def comm_mail(task, due, every, rules, values):
     if rest:
         lines += ["", "Also not communicating:"] + grouped(rest, True)
     lines += ["", "While a unit does not communicate, what it measures is unknown: its values are not updated and its alarms",
-              "cannot fire.", "", "Check the power and the network connection of the unit.",
-              "", "SuAI only reports: it has not acted on the plant."]
+              "cannot fire.", "", "Check the power and the network connection of the unit."]
     names = [name(e) for e in due]
     subject = "[SuAI] %s: not communicating: %s%s" % (COMM_SUBJECT[task], ", ".join(names[:6]) + (
         " and %d more" % (len(names) - 6) if len(names) > 6 else ""), " (%d in all)" % len(every) if rest else "")
@@ -527,7 +523,6 @@ def ups_silent_mail(units, total, desc, values, others=()):
         lines += ["", "%d of the %d units are silent at once: the UPS server itself or its network is probably down." % (silent, total)]
     else:
         lines += ["", "Check the communication card and the network connection of the unit, and restart it."]
-    lines += ["", "SuAI only reports: it has not acted on the plant."]
     subject = ("[SuAI] UPS server: %d of %d UPS not communicating" % (silent, total) if many
                else "[SuAI] UPS not communicating: %s" % ", ".join(names + [o[1] for o in rest]))
     return subject, "\n".join(lines) + "\n"
@@ -555,7 +550,7 @@ def hvac_mail(due, rules, values):
     subject = "[SuAI] HVAC: " + (short[0] if len(short) == 1 else "%d problems: %s" % (len(short), "; ".join(short[:3]) + (" ..." if len(short) > 3 else "")))
     text = ("Air conditioning plant: these readings have been outside their limits for longer than the delay of their kind "
             "(boilers and chilled water %d min, compressed air %d min, rooms %d min):\n\n%s\n\n"
-            "Limits are those of config/status_rules.csv (categories %s). SuAI only reads the plant; it acts on nothing.\n" % (
+            "Limits are those of config/status_rules.csv (categories %s).\n" % (
                 HVAC_AFTER["Boiler"] // 60, HVAC_AFTER["Air compressor"] // 60, HVAC_AFTER["Room"] // 60, "\n".join(lines), ", ".join(HVAC_CATEGORIES)))
     return subject, text
 
@@ -583,7 +578,6 @@ def ups_battery_mail(units, total, desc, values):
               "generator failed). The announced remaining time is optimistic: up to 45 % too long in 2026."]
     if len(units) >= max(3, total // 2):
         lines += ["", "%d of the %d units are on battery: the grid is lost on a large part of the site." % (len(units), total)]
-    lines += ["", "SuAI only reports: it has not acted on the plant."]
     shown = ", ".join(names[:6]) + (" and %d more" % (len(names) - 6) if len(names) > 6 else "")
     return "[SuAI] UPS on battery: %s" % shown, "\n".join(lines) + "\n"
 
