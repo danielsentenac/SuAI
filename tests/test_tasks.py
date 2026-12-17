@@ -647,3 +647,25 @@ def test_counter_racks():
     good, bad, missed, extra = c.counter_cycles(cycles, t, st, err)
     assert (good, bad, missed, extra) == (3, 1, 1, 40)
     assert c.follow_text((good, bad, missed, extra), 5) == ("3/5", "1 with an instrument error; not sampling in 1 rack cycle; in Sampling %d min outside the rack cycles" % extra)
+
+
+def test_weekly_brief(monkeypatch):
+    from suai import brief
+    bar = "=" * 78
+    report = ("SuAI weekly report\n\n" + bar + "\nTASK 1: VACUUM\n" + bar + "\n\n--- Communication statuses ---\n"
+              "  NEW AND STILL PRESENT (1)\n    Rack   CB UPS1   INF_CB_UPS1_COM_ST = -2   since Mon 14 Dec 08:08 (27.1 h)\n\n"
+              "  CAME AND WENT (0 channels)\n\n" + bar + "\nTASK 6: AIR CONDITIONING (HVAC)\n" + bar + "\n\n--- Alerts sent by mail ---\n"
+              "05 Dec 00:47 UTC  HVAC: TB boiler 46.2\n\n" + bar + "\nKNOWLEDGE\n")
+    assert brief.new_items(brief.logdraft.chapter(report, "VACUUM")) == ["Rack CB UPS1 INF_CB_UPS1_COM_ST = -2 since Mon 14 Dec 08:08 (27.1 h)"]
+    found, model = brief.issues(report, use_model=False)
+    assert model == "" and found["AIR CONDITIONING (HVAC)"] == ["05 Dec 00:47 UTC  HVAC: TB boiler 46.2"] and found["O2 SENSORS"] == []
+    monkeypatch.setattr(brief.llm, "available", lambda: "m")              # the model: a line naming a channel absent from the chapter is dropped
+    monkeypatch.setattr(brief.llm, "chat", lambda *a, **k: {"tasks": [{"task": "VACUUM", "issues": ["CB UPS1 silent since 14 Dec 08:08", "VAC_FAKE_CH open"]}]})
+    found, model = brief.issues(report)
+    assert found["VACUUM"] == ["CB UPS1 silent since 14 Dec 08:08"] and model == "m"
+    monkeypatch.setenv("SUAI_SITE_URL", "https://example/suai/")
+    r = {"kind": "weekly", "day": "2026-12-15", "t0": 1797000000.0, "t1": 1797600000.0, "drafts": True}
+    subject, body = brief.compose(r, found, model)
+    assert subject == "[SuAI] Weekly report, 18 Dec 2026: 1 new issue"
+    assert "https://example/suai/reports/weekly/2026-12-15/index.html" in body and "Nothing new: CLEAN ROOMS" in body
+    assert len(body.splitlines()) < 20

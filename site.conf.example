@@ -29,6 +29,8 @@ SUAI_SITE_DIR=
 # Optional: let the supervisor publish the site by itself after each build. SUAI_SITE_PUSH is the rsync
 # destination as seen from the supervisor (user@web-server:path), SUAI_SITE_KEY the ssh key it uses.
 # On the web server, restrict that key to writing the site folder (rrsync -wo <folder>).
+# Web address of the site as readers open it (the weekly mail links to it), e.g. https://web-server/suai
+SUAI_SITE_URL=
 SUAI_SITE_PUSH=
 SUAI_SITE_KEY=
 
