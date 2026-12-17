@@ -30,11 +30,14 @@ def not_installed(path="config/not_installed.txt"):
 
 def unit_of(channel):
     """The unit a channel belongs to: the rack of a vacuum channel (VAC_<rack>_...), the UPS of an INF_ UPS channel,
-    otherwise the channel itself (a plant reading)."""
+    the process of an electrical board (INF_ELE_<board>_... -> ELE_<board>), otherwise the channel itself (a plant reading)."""
     m = re.match(r"VAC_(LAB1500N_\d+|[A-Za-z0-9]+)_", channel)
     if m:
         return m.group(1)
     m = re.match(r"INF_(\w*?UPS\d*)_", channel)
+    if m:
+        return m.group(1)
+    m = re.match(r"INF_(ELE_[A-Z0-9]+)_", channel)            # the process of an electrical board (ELE_NAB, ...)
     if m:
         return m.group(1)
     return channel

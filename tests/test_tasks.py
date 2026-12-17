@@ -573,6 +573,7 @@ def test_unstable_units():
     assert vac["CRYOLINK"]["permanent"] and vac["CRYOLINK"]["colour"] == instability.GREY
     assert [u["unit"] for u in by["VACUUM"]] == ["TUBELAL600N", "TUBE900N", "CRYOLINK"]   # most drops first, permanent last
     assert by["POWER SUPPLIES (UPS)"][0]["unit"] == "N1500_UPS3" and by["POWER SUPPLIES (UPS)"][0]["longest"] == 1260
+    assert instability.unit_of("INF_ELE_NAB_QGBT_Ptot_rms") == "ELE_NAB" and instability.unit_of("INF_DER_TE") == "INF_DER_TE"
     assert by["NITROGEN TANKS"][0]["drops"] == 1 and by["AIR CONDITIONING (HVAC)"][0]["drops"] == 2
     rows.append(("INF_CB_UPS1_COM_ST", t0 + 86400, None, 1))                      # silent when its rule came in
     cats["INF_CB_UPS1_COM_ST"] = "Rack"
