@@ -74,22 +74,37 @@ def charge_low_at(t, cmin):
     return float(t[ok][np.argmin(cmin[ok])]) if ok.any() else None
 
 
+def levels(t, y):
+    """Remaining battery time at the start and at the end of the period: medians of the first and of the last 24 hours of
+    readings. Whole days, because the remaining time follows the load over the day (OFF UPS: about 80 min in the day,
+    140 min at night). (nan, nan) with less than two days of readings."""
+    ok = np.isfinite(y) & (y > 0)
+    if not ok.any() or t[ok][-1] - t[ok][0] < 2 * 86400:
+        return float("nan"), float("nan")
+    tt, yy = t[ok], y[ok]
+    return float(np.median(yy[tt < tt[0] + 86400])), float(np.median(yy[tt >= tt[-1] - 86400]))
+
+
 def change_at(t, y, before, after):
-    """When a level went from `before` to `after`: the last time the hourly median crossed halfway between them."""
-    ok = np.isfinite(y)
+    """When a level went from `before` to `after`: the last time its 24-hour rolling median (taken hour by hour) crossed
+    halfway between them."""
+    ok = np.isfinite(y) & (y > 0)
     if ok.sum() < 2 or not np.isfinite(before) or not np.isfinite(after) or before == after:
         return None
     tt, yy = t[ok], y[ok]
-    hour = np.floor(tt / 3600)
-    hours, idx = np.unique(hour, return_index=True)
-    med = np.array([np.median(yy[hour == h]) for h in hours])
+    ends = np.arange(np.ceil(tt[0] / 3600) * 3600 + 86400, tt[-1] + 1, 3600)
+    if not len(ends):
+        return None
+    med = np.array([np.median(yy[(tt > e - 86400) & (tt <= e)]) for e in ends])
     side = (med - (before + after) / 2) * np.sign(after - before) > 0
     cross = np.where(side[1:] & ~side[:-1])[0]
-    return float(tt[idx[cross[-1] + 1]]) if len(cross) else (float(tt[idx[0]]) if side[0] else None)
+    if not len(cross):
+        return None
+    return float(ends[cross[-1] + 1] - 43200)                # the middle of the day whose median crossed first
 
 
 def measure(store, devs, now, days):
-    """Per UPS: charge and remaining time at the start and end of the period (6-hour means), minutes on battery
+    """Per UPS: charge and remaining time at the start and end of the period (24-hour medians), minutes on battery
     and minutes without input mains."""
     suffixes = ("_UBCL", "_RBT", "_BATTERY_WORK_ST", "_INPUT_MAIN_ST")
     names = ["INF_%s%s" % (d, s) for d in devs for s in suffixes]
@@ -102,7 +117,7 @@ def measure(store, devs, now, days):
         ubcl, rbt = col(0, "mean"), col(1, "mean")
         seen = t[np.isfinite(rbt)]
         first, last = (t < (seen[0] + 6 * 3600 if len(seen) else 0)), (t >= now - 6 * 3600)
-        rbt0, rbt1 = _mean(rbt[first]), _mean(rbt[last])
+        rbt0, rbt1 = levels(t, rbt) if len(t) else (float("nan"), float("nan"))
         out.append({"ups": d, "charge": _mean(ubcl[last]), "charge_min": float(np.nanmin(col(0, "min"))) if np.isfinite(ubcl).any() else float("nan"),
                     "charge_min_at": charge_low_at(t, col(0, "min")) if len(t) else None,
                     "rbt0": rbt0, "rbt": rbt1, "rbt_change_at": change_at(t, rbt, rbt0, rbt1) if len(t) else None,
@@ -119,7 +134,7 @@ def section(rows, days, full):
         if r["minutes"] == 0:
             note = "no data"
         else:
-            change = (r["rbt"] - r["rbt0"]) / r["rbt0"] if r["rbt0"] > 0 else 0.0
+            change = (r["rbt"] - r["rbt0"]) / r["rbt0"] if r["rbt0"] > 0 else 0.0     # nan levels compare false below
             flags = []
             if r["on_battery"]:
                 flags.append("ON BATTERY %d min from %s UTC" % (r["on_battery"], time.strftime("%d %b %H:%M", time.gmtime(r["battery_from"]))))
@@ -133,7 +148,7 @@ def section(rows, days, full):
                     100 * change, at(r.get("rbt_change_at")), r["rbt0"], r["rbt"], r["ups"]))
             if not flags and not full:
                 continue
-            note = "charge %3.0f %%   remaining %4.0f min (was %4.0f)   %s" % (r["charge"], r["rbt"], r["rbt0"], "; ".join(flags))
+            note = "charge %3.0f %%   remaining %4.0f min (was %4.0f, daily medians)   %s" % (r["charge"], r["rbt"], r["rbt0"], "; ".join(flags))
         if r["minutes"] == 0 and not full:
             continue
         out.append("  %-14s %s" % (r["ups"].replace("_", " "), note.rstrip()))

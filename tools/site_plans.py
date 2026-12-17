@@ -848,8 +848,8 @@ def power(args):
         cmin_at = ups.charge_low_at(np.asarray(d.t, float), clow) if cmin is not None else None
         y = d.col(ch("RBT"))
         ok = np.isfinite(y) & (y > 0)
-        rbt0 = float(np.median(y[ok][:360])) if ok.sum() > 720 else None
-        rbt1 = float(np.median(y[ok][-360:])) if ok.sum() > 720 else None
+        rbt0, rbt1 = ups.levels(np.asarray(d.t, float), y)        # whole days: the remaining time follows the load
+        rbt0, rbt1 = (rbt0, rbt1) if np.isfinite(rbt0) and np.isfinite(rbt1) else (None, None)
         if onb or nom:
             k = np.where((d.col(ch("BATTERY_WORK_ST"), "max") == 1) | (d.col(ch("INPUT_MAIN_ST"), "min") == 0))[0]
             items.append((1, d.t[k[-1]], "%s: %d min on battery, %d min without input mains in the period, last on %s UTC%s." % (
@@ -859,7 +859,7 @@ def power(args):
                 where, cmin, stamp(cmin_at)), MAINS))
         if rbt0 and rbt1 and abs(rbt1 - rbt0) / rbt0 >= 0.15:
             when = ups.change_at(np.asarray(d.t, float), y, rbt0, rbt1)
-            items.append((2 if rbt1 < rbt0 else 3, when or now, "%s: remaining battery time went from %.0f to %.0f min (%+.0f %%)%s." % (
+            items.append((2 if rbt1 < rbt0 else 3, when or now, "%s: remaining battery time (daily median) went from %.0f to %.0f min (%+.0f %%)%s." % (
                 where, rbt0, rbt1, 100 * (rbt1 - rbt0) / rbt0, " on %s UTC" % stamp(when) if when else " in the period"), AUTONOMY))
         if charge is None or (com is not None and round(com) != 0):
             since = ""
