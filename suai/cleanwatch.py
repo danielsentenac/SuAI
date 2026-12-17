@@ -744,9 +744,9 @@ def section(events, rooms, days, full=False, hall=(), slots=(), levels=()):
         dirty = [e for e in doors if e["particles"]]
         losses = [e for e in ev if e["kind"] == "loss of overpressure"]
         alone = [e for e in ev if e["kind"] == "particles alone"]
-        out.append("  %-26s %3d door openings%s (%.0f min open in all), %d followed by a particle rise; "
+        out.append("  %-26s %3d door openings, %.0f min open in all%s, %d followed by a particle rise; "
                    "%d losses of overpressure%s; %d particle rises without a dip%s"
-                   % (r["room"].split(" (PC6")[0], len(doors), dates(doors), sum(e["seconds"] for e in doors) / 60, len(dirty),
+                   % (r["room"].split(" (PC6")[0], len(doors), sum(e["seconds"] for e in doors) / 60, dates(doors), len(dirty),
                       len(losses), dates(losses), len(alone), dates(alone)))
     if slots:
         out.append("  Interventions announced in the logbook, and what the sensors saw then:")
