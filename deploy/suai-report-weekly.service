@@ -9,7 +9,7 @@ User=@USER@
 Group=@USER@
 WorkingDirectory=@DIR@
 Environment=SUAI_LLM_MODEL=gemma4:31b-it-q8_0
-TimeoutStartSec=3600
+TimeoutStartSec=10800
 # the full report is stored, the site built from it, then the short mail goes out with the links to it
 ExecStart=/usr/bin/python3 -m suai.statuswatch report --data /var/lib/suai --save
 ExecStart=/usr/bin/python3 tools/build_site.py --data /var/lib/suai --out /var/lib/suai/site --no-pages
