@@ -101,9 +101,8 @@ def compose(r, found, model):
         out += ["", t] + (["  - " + x for x in v] if v else ["  nothing new"])
     out.append("")
     out += links(r)
-    out += ["", "Each task page ends with a logbook entry ready to publish." if (r.get("drafts")) else "",
-            "Issues chosen by the language model %s of the supervisor computer; the report is the reference." % model if model else
-            "Alerts and new anomalies as listed in the report (no language model was available)."]
+    if r.get("drafts"):
+        out += ["", "Each task page ends with a logbook entry ready to publish."]
     return subject, "\n".join(l for i, l in enumerate(out) if l or (i and out[i - 1])) + "\n"
 
 
