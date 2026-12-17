@@ -1263,3 +1263,8 @@ Room,MCB hall hot,INF_MCB_HALL_TE,above,25
 Room,MCB hall cold,INF_MCB_HALL_TE,below,19
 Room,TCS room hot,INF_TCSroom_TE,above,29
 Room,DET lab humidity low (EDB),ENV_EDB_HU,below,30
+Room,1500 W lab overpressure low,HVAC_PRWAB_DIFFAIR,below,20
+Room,1500 W fiber lab cold,ENV_WAB_FiberLab_TE,below,17
+Room,1500 W fiber lab hot,ENV_WAB_FiberLab_TE,above,26
+Room,1500 W fiber storage cold,ENV_WAB_FiberStorage_TE,below,19
+Room,1500 W fiber storage hot,ENV_WAB_FiberStorage_TE,above,26

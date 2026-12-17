@@ -1,5 +1,8 @@
 # Regulation loops of the Virgo air conditioning (HVAC), from the configurations of the two Eurotherm servers and of the
-# BACnet server of the injection and detection laboratories. The BACnet server of the 1500 W building is left out.
+# BACnet servers of the injection and detection laboratories (BACnetServer) and of the 1500 W West building (BACnetServer2),
+# whose air-handling unit keeps the clean rooms used for payload work, mirror swaps and the fiber lab. Of BACnetServer2 the
+# humidity regulator input and the dehumidifier registers are left out: they are shifted by one (Dec 2026); the return and
+# outside air temperatures read 225-262 and a constant 20 degC and are left out too. Room readings are the ENV sensors.
 # place: where the loop is drawn; value / setpoint / output / alarm: channels (empty when there is none);
 # tol: distance from the setpoint beyond which the loop is reported (same unit as the value).
 place;label;value;setpoint;output;alarm;unit;tol
@@ -51,3 +54,16 @@ DET;Supply pressure;HVAC_DET_PRES_OUT;;HVAC_DET_PRES_OUT_CORR;;Pa;
 DET;Return humidity;HVAC_DET_HU_IN;;HVAC_DET_HU_IN_CORR;;rH%;
 DET;Electronics room;INF_DER_TE;;;;degC;
 DET;Mode;HVAC_DET_MODE_SET;;;;;
+WAB;Room humidity (return);HVAC_RHWAB_OUTAIR;HVAC_WAB_UM_SP;HVAC_WAB_UM_OUTREG;;rH%;10
+WAB;Supply humidity;HVAC_RHWAB_INLAIR;;;;rH%;
+WAB;Supply air temp.;HVAC_TEWAB_INLAIR;;;;degC;
+WAB;Supply pressure;HVAC_PRWAB_INLAIR;;;;Pa;
+WAB;Lab overpressure;HVAC_PRWAB_DIFFAIR;;;;Pa;
+WAB;Post-heating valve;HVAC_TEWAB_VCPERC;;;;%;
+WAB;Cooling valve;HVAC_TEWAB_VFPERC;;;HVAC_TEWAB_CHILLSTAT;%;
+WAB;Class-100 room temp.;ENV_WAB_Class100_TE;;;;degC;
+WAB;Class-100 room hum.;ENV_WAB_Class100_HU;;;;rH%;
+WAB;Fiber lab temp.;ENV_WAB_FiberLab_TE;;;;degC;
+WAB;Fiber lab hum.;ENV_WAB_FiberLab_HU;;;;rH%;
+WAB;Fiber storage temp.;ENV_WAB_FiberStorage_TE;;;;degC;
+WAB;Fiber storage hum.;ENV_WAB_FiberStorage_HU;;;;rH%;

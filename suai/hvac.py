@@ -1,4 +1,4 @@
-"""Air conditioning (HVAC) of the Virgo buildings: regulation loops of the Eurotherm and BACnet servers.
+"""Air conditioning (HVAC) of the Virgo buildings: regulation loops of the Eurotherm and BACnet servers (BACnetServer2: 1500 W).
 
 A loop is a measured value held at a setpoint by a regulator (config/hvac.csv: place, label, value, setpoint,
 output, alarm, unit, tol). The report says, for the period: loops that stayed away from their setpoint for a
@@ -14,8 +14,9 @@ from .buffer import Store
 
 PLACE = {"NEB": "North End building", "WEB": "West End building", "CEB": "Central Building", "MCB": "Mode Cleaner building",
          "INJ": "Injection laboratory", "DET": "Detection laboratory", "FCEB": "Filter cavity end building",
-         "FCIB": "Filter cavity input building", "OPT": "Optics laboratory", "COB": "Control Building"}
-UNIT = {"degC": "°C", "rH%": "%RH", "Pa": "Pa", "m/s": "m/s", "": ""}
+         "FCIB": "Filter cavity input building", "OPT": "Optics laboratory", "COB": "Control Building",
+         "WAB": "1500 W building (clean rooms)"}
+UNIT = {"degC": "°C", "rH%": "%RH", "Pa": "Pa", "m/s": "m/s", "%": "%", "": ""}
 LIMIT, SHARE = 99.0, 0.05       # output (%) counted as at its limit; share of the period outside tolerance worth a line
 AT_LIMIT = 0.5                  # share of the period at the limit from which a regulator is reported
 

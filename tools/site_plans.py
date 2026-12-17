@@ -1050,6 +1050,39 @@ def loop_chip(x, y, u, r):
     return "<g>%s<title>%s</title></g>" % (out, esc(r["tip"]))
 
 
+def plant_card(args, now, days):
+    """The air-conditioning plant read by the infrastructure monitoring (rules of config/status_rules.csv in the HVAC
+    categories): one table per kind, now / lowest / highest of the period, the limit that sends a mail, and a mark."""
+    from suai import statuswatch
+    from suai.status import load_rules, breaks
+    rules = [r for r in load_rules(str(ROOT / "config" / "status_rules.csv")) if r["category"] in statuswatch.HVAC_CATEGORIES]
+    if not rules:
+        return ""
+    d = Data(Store(args.data), [r["channel"] for r in rules], now, days)
+    out = ""
+    for cat in statuswatch.HVAC_CATEGORIES:
+        mine = [r for r in rules if r["category"] == cat]
+        if not mine:
+            continue
+        trs = ""
+        for r in mine:
+            v, y = d.last(r["channel"]), d.col(r["channel"])
+            ok = np.isfinite(y) & (y != 0)
+            lo = float(np.nanmin(d.col(r["channel"], "min")[ok])) if ok.any() else None
+            hi = float(np.nanmax(d.col(r["channel"], "max")[ok])) if ok.any() else None
+            b = breaks(r["rule"], None if v is None else str(v), r["limit"])
+            state = "none" if b is None else "bad" if b else "ok"
+            mark = '<svg width="16" height="16" viewBox="0 0 16 16">%s</svg>' % loop_chip(1, 8, {"label": ""}, {"state": state, "text": "", "tip": ""})
+            n = lambda x: "–" if x is None else "%.1f" % x
+            trs += "<tr><td>%s</td><td>%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s %s</td></tr>" % (
+                mark, esc(r["label"]), r["channel"], n(v), n(lo), n(hi), "below" if r["rule"] == "below" else "above", r["limit"])
+        out += '<h3>%s</h3><div class="scroll"><table class="list"><thead><tr><th></th><th>Reading</th><th>Channel</th><th class=n>Now</th><th class=n>Lowest</th>' \
+               '<th class=n>Highest</th><th class=n>Mail when</th></tr></thead><tbody>%s</tbody></table></div>' % (esc(cat), trs)
+    return '<section class="card" id="plant"><h2>Plant: boilers, chilled water, compressed air, rooms</h2>%s<p class="small">Read from the infrastructure monitoring ' \
+           '(INF_ and ENV_ channels). A mail is sent when a reading stays beyond its limit for 15 min (boilers, chilled water), 10 min (compressed air) or 20 min (rooms); ' \
+           'limits checked against the faults of the 2026 logbook. An exact 0 is a gap of the monitoring. The supervisor only reads.</p></section>' % out
+
+
 def hvac(args):
     now, days = args.now, args.days
     t0 = now - days * 86400
@@ -1135,7 +1168,8 @@ def hvac(args):
     g += box(AX - 240, AY - 40, 340, "CEB", 2, sub="Eurotherm") + box(734, 780, 350, "MCB", 2, sub="Eurotherm")
     g += box(14, 780, 350, "INJ", 2, sub="BACnet") + box(374, 780, 350, "DET", 2, sub="BACnet")
     g += box(734, 892, 190, "OPT", sub="Eurotherm") + box(934, 892, 250, "COB", sub="Eurotherm")
-    g = g.replace(">Filter cavity end building<", ">Filter cavity end<").replace(">Filter cavity input building<", ">Filter cavity input<").replace(">Mode Cleaner building<", ">Mode Cleaner<")
+    g += '<line x1="380" y1="%d" x2="380" y2="%d" stroke="var(--line)" stroke-width="1.4"/>' % (AY - 66, AY) + box(220, AY - 330, 300, "WAB", 2, sub="BACnet 2")
+    g = g.replace(">1500 W building (clean rooms)<", ">1500 W clean rooms<").replace(">Filter cavity end building<", ">Filter cavity end<").replace(">Filter cavity input building<", ">Filter cavity input<").replace(">Mode Cleaner building<", ">Mode Cleaner<")
     figure = '<figure><h2>Air conditioning on the site</h2>%s<figcaption>Schematic, not to scale. One mark per regulation loop: measured value / setpoint, then the output of its regulator in per cent. ' \
              'A line without setpoint is a value that is only read. The injection and detection laboratories are in the Central Building. State on %s UTC.</figcaption></figure>' % (
                  svg(W, H, "Air conditioning loops on the Virgo site", g), stamp(now))
@@ -1148,6 +1182,7 @@ def hvac(args):
     body = major_card(args.data, t0, now) + figure + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul>' \
         '<p class="small" style="margin-top:10px">Distances reported: 0.5 °C on temperatures (0.2 °C on the TCS chillers, 1 °C on saturation temperatures), 5 Pa on room pressures, ' \
         '25 Pa on the supply pressure, 10 %%RH, 0.3 m/s. These are choices of the supervisor, to be adjusted in <code>config/hvac.csv</code>.</p></section>' % legend
+    body += plant_card(args, now, days)
     body += anomalies_card(items, "%s to %s" % (day(t0), day(now)), (T_TOPIC, P_TOPIC, H_TOPIC, L_TOPIC, N_TOPIC))
     num = lambda v, u="degC": "–" if v is None else fmt(v, u)
     trs = ""
@@ -1159,8 +1194,9 @@ def hvac(args):
     body += '<section class="card"><h2>All loops</h2><div class="scroll"><table class="list"><thead><tr><th>Place</th><th>Loop</th><th>Channel</th><th class=n>Now</th><th class=n>Setpoint</th>' \
             '<th class=n>Output, %</th><th class=n>Mean</th><th class=n>Lowest</th><th class=n>Highest</th><th class=n>Outside, % of time</th><th>Unit</th></tr></thead><tbody>' + trs + '</tbody></table></div></section>'
     first = d.t[0] if len(d.t) else now
-    lead = "Regulation loops of the Virgo air conditioning read by the two Eurotherm servers and by the BACnet server of the injection and detection laboratories: %d loops. " \
-           "State on %s UTC and the %d days before%s. The BACnet server of the 1500 W building is left out." % (
+    lead = "Regulation loops of the Virgo air conditioning read by the two Eurotherm servers and by the BACnet servers of the injection and detection laboratories and of the " \
+           "1500 W building (clean rooms for payload work, mirror swaps and the fiber lab): %d loops, then the plant: boilers, chilled water, compressed air and rooms, " \
+           "with the limits that send a mail. State on %s UTC and the %d days before%s." % (
                len(loops), stamp(now), days, " (data since %s)" % stamp(first) if first > t0 + 86400 else "")
     return page("Air conditioning: regulation loops on the site", lead, body)
 
