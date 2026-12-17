@@ -90,6 +90,19 @@ def links(r):
             "Full text:                        %s/reports/%s/%s.html" % (base, r["kind"], r["day"])]
 
 
+def proposals_line(r):
+    """One line when knowledge proposed by the local model waits for a decision; [] when nothing waits."""
+    new, waiting = r.get("proposals", (0, 0))
+    if not waiting:
+        return []
+    base = site.get("SUAI_SITE_URL").rstrip("/")
+    what = ("%d new knowledge proposal%s from the Thor wait%s for your decision" % (new, "" if new == 1 else "s", "s" if new == 1 else "")
+            if new else "No new knowledge proposal this week")
+    if waiting > new:
+        what += "%s%d in all still waiting" % (" (" if new else "; ", waiting) + (")" if new else "")
+    return ["", what + ", accept or refuse them on the knowledge page:" + ("  %s/knowledge.html" % base if base else " (SUAI_SITE_URL is not set)")]
+
+
 def compose(r, found, model):
     when = lambda t: time.strftime("%d %b %Y %H:%M", time.gmtime(t))
     n = sum(len(v) for v in found.values())
@@ -103,6 +116,7 @@ def compose(r, found, model):
     out += links(r)
     if r.get("drafts"):
         out += ["", "Each task page ends with a logbook entry ready to publish."]
+    out += proposals_line(r)
     return subject, "\n".join(l for i, l in enumerate(out) if l or (i and out[i - 1])) + "\n"
 
 
@@ -119,6 +133,9 @@ def main():
         raise SystemExit("no weekly report stored")
     r = rows[0]
     r["drafts"] = bool(logdraft.stored(a.data, "weekly", r["day"]))
+    from . import knowledge
+    waiting = knowledge.notes(knowledge.open_db(a.data), "proposed")
+    r["proposals"] = (sum(n["created"] >= r["t0"] for n in waiting), len(waiting))
     found, model = issues(r["body"], not a.no_model)
     subject, body = compose(r, found, model)
     if not a.mail:

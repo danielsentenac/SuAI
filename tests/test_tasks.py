@@ -775,6 +775,19 @@ def test_counter_racks():
     assert c.follow_text((good, bad, missed, extra), 5) == ("3/5", "1 with an instrument error; not sampling in 1 rack cycle; in Sampling %d min outside the rack cycles" % extra)
 
 
+def test_brief_proposals_line(monkeypatch):
+    from suai import brief
+    monkeypatch.setattr(brief.site, "get", lambda k: "http://site.example/suai" if k == "SUAI_SITE_URL" else "")
+    r = {"t0": 0.0, "t1": 7 * 86400.0, "kind": "weekly", "day": "1970-01-08"}
+    assert brief.proposals_line(dict(r, proposals=(0, 0))) == []
+    one = brief.proposals_line(dict(r, proposals=(1, 1)))[1]
+    assert one.startswith("1 new knowledge proposal from the Thor waits for your decision, accept") and one.endswith("http://site.example/suai/knowledge.html")
+    assert "3 new knowledge proposals from the Thor wait for your decision (5 in all still waiting)" in brief.proposals_line(dict(r, proposals=(3, 5)))[1]
+    assert brief.proposals_line(dict(r, proposals=(0, 2)))[1].startswith("No new knowledge proposal this week; 2 in all still waiting, accept")
+    _, body = brief.compose(dict(r, proposals=(2, 2)), {"VACUUM": []}, "")
+    assert "2 new knowledge proposals" in body
+
+
 def test_weekly_brief(monkeypatch):
     from suai import brief
     bar = "=" * 78
