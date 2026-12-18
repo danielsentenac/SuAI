@@ -138,9 +138,14 @@ def form_page(title, body, back=None):
            "label{display:block;font-size:13px;color:#5b6a79;margin-top:8px}input,select,textarea{font:inherit;width:100%;box-sizing:border-box;padding:6px}"
            "textarea{min-height:70px}button{font:inherit;padding:6px 14px;margin-top:10px;cursor:pointer}.warn{color:#8a5a00}"
            "@media (prefers-color-scheme:dark){body{background:#121a23;color:#e6ecf2}.card{background:#19232e;border-color:#3a4856}}")
+    css += ("main{position:relative}a.home{position:absolute;top:24px;right:20px;display:flex;align-items:center;gap:6px;"
+            "color:#5b6a79;text-decoration:none;font-size:13.5px}a.home:hover{color:inherit}")
+    landing = (page_url().rsplit("/", 1)[0] + "/index.html") if "/" in page_url() else "index.html"
+    home = ("<a class='home' href='%s' title='SuAI: Tasks and History'><svg viewBox='0 0 24 24' width='22' height='22' aria-hidden='true'>"
+            "<path fill='currentColor' d='M12 3 2 12h3v8h5v-5h4v5h5v-8h3z'/></svg><span>SuAI</span></a>" % esc(landing))
     return ("<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-            "<title>%s</title><style>%s</style></head><body><main><p><a href='%s'>Back to SuAI: %s</a></p><h1>%s</h1>%s</main></body></html>"
-            % (esc(title), css, esc(back or page_url()), "settings" if back else "knowledge", esc(title), body))
+            "<title>%s</title><style>%s</style></head><body><main>%s<p><a href='%s'>Back to SuAI: %s</a></p><h1>%s</h1>%s</main></body></html>"
+            % (esc(title), css, home, esc(back or page_url()), "settings" if back else "knowledge", esc(title), body))
 
 
 def note_form(who, n, basis):

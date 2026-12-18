@@ -236,6 +236,17 @@ for d in mobile:
                      else (2, d["first"], "%s in use, %s (%d min connected), but no logbook entry of the period says where it was placed." % (d["name"], span, d["minutes"])))
 if mentions and not any(d["used"] for d in mobile):
     found.append((3, t0, "The logbook speaks of a particle counter while no mobile counter was connected: %s\u2026" % " | ".join(mentions[:3])))
+# fixed counters in instrument error now (flow, laser...): they do not count properly
+_end = time.time() if not args.end else t1
+for d in cleanwatch.counter_states(Store(args.status_data or args.data),
+                                   cleanwatch.load_counters(pathlib.Path(__file__).resolve().parent.parent / "config/particle_counters.csv"), t0, _end):
+    if d["state"] in ("OK", "no data", "not connected"):
+        continue
+    first = d["since"] <= max(t0, cleanwatch.STATUS_FROM) + 120
+    found.append((2, d["since"], "%s, %s (VAC_PCOUNTER%s_INSTRST): %s, %s %s UTC; it does not count properly.%s" % (
+        d["location"], d["name"], d["name"].replace(" ", "_"), d["state"], "already when SuAI started watching it," if first else "since",
+        time.strftime("%d %b %H:%M", time.gmtime(d["since"])).lstrip("0"),
+        " A flow error usually means the pumping path to the instrument is broken." if "Flow" in d["state"] else "")))
 found.sort(key=lambda x: (x[0], x[1]))
 label = {1: ("crit", "High"), 2: ("warn", "Medium"), 3: ("note", "Low")}
 def topic(text):

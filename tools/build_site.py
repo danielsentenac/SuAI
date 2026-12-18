@@ -58,10 +58,27 @@ def stamp(t, fmt="%d %b %Y %H:%M UTC"):
     return time.strftime(fmt, time.gmtime(t))
 
 
-def shell(title, lead, body, up):
-    """A page in the style of the task pages, with a link back to the landing page."""
+HOME_SVG = ('<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" '
+            'd="M12 3 2 12h3v8h5v-5h4v5h5v-8h3z"/></svg>')
+ICON_CSS = """
+a.gear { position:absolute; top:18px; right:24px; display:flex; align-items:center; gap:6px; color:var(--muted); text-decoration:none; font-size:13.5px; }
+a.gear:hover { color:inherit; } main { position:relative; }
+"""
+
+
+def with_home(page, up=""):
+    """A house at the top right of a page, to the landing page (up: path from the page to the site folder)."""
+    link = '<a class="gear" href="%sindex.html" title="SuAI: Tasks and History" aria-label="Landing page">%s<span>SuAI</span></a>' % (up, HOME_SVG)
+    if 'class="gear"' in page:
+        return page
+    return page.replace("</style>", ICON_CSS + "</style>", 1).replace("<main>", "<main>\n" + link, 1)
+
+
+def shell(title, lead, body, up, home=True):
+    """A page in the style of the task pages, with a link back to the landing page (and a house at the top right)."""
     nav = '<nav class="top"><a href="%sindex.html">SuAI: Tasks and History</a></nav>' % up if up else ""
-    return site_plans.page(title, lead, body).replace("</style>", EXTRA_CSS + "</style>", 1).replace("<main>", "<main>\n" + nav, 1)
+    page = site_plans.page(title, lead, body).replace("</style>", EXTRA_CSS + "</style>", 1).replace("<main>", "<main>\n" + nav, 1)
+    return with_home(page, up) if home else page
 
 
 def task_pages(out, data, now, days=7, back="SuAI: Tasks and History", skip=()):
@@ -110,7 +127,7 @@ def task_pages(out, data, now, days=7, back="SuAI: Tasks and History", skip=()):
         nav = '<nav class="top" style="font-size:13.5px"><a href="../../index.html">%s</a></nav>' % esc(back)
         text = with_alerts(text, alerts_card(data, name, now - days * 86400, now))
         text = with_drafts(text, unstable_card(data, name, now - days * 86400, now))
-        dest.write_text(text.replace("<main>", "<main>\n" + nav, 1))
+        dest.write_text(with_home(text.replace("<main>", "<main>\n" + nav, 1), "../../"))
         made[name] = when
     return made
 
@@ -208,6 +225,12 @@ def visual_report(out, data, r):
     folder = out / "reports" / r["kind"] / r["day"]
     days = (r["t1"] - r["t0"]) / 86400
     title = "%s report, %s" % (r["kind"].capitalize(), period(r))
+    if (folder / "index.html").exists():                        # drawn once: only the house is added, if missing
+        for page in [folder / "index.html"] + sorted(folder.glob("tasks/*/index.html")):
+            up = "../../../" if page.parent == folder else "../../../../../"
+            text = page.read_text()
+            if 'class="gear"' not in text:
+                page.write_text(with_home(text, up))
     if not (folder / "index.html").exists():                    # drawn once: the history does not change afterwards
         made = task_pages(folder, data, r["t1"], days, back=title, skip=("architecture",))
         drafts = logdraft.stored(data, r["kind"], r["day"])
@@ -378,8 +401,8 @@ def settings_page(out, data, now):
             '<tr><td><b>HIGH</b></td><td>only the alerts that need someone now: a building on batteries, a UPS on battery, a safety action, '
             'a nitrogen tank, oxygen, an air leak, SuAI blind (channel servlet frozen). Fewest mails.</td></tr>'
             '<tr><td><b>MEDIUM</b></td><td>also what should be looked at within the day: air conditioning, pressures, clean rooms, '
-            'tower venting started or stopped, several UPS or a vacuum rack not communicating.</td></tr>'
-            '<tr><td><b>LOW</b></td><td>every alert, also the informative ones: one instrument or UPS not communicating, particle counters, '
+            'a particle counter in error (it does not count properly), tower venting started or stopped, several UPS or a vacuum rack not communicating.</td></tr>'
+            '<tr><td><b>LOW</b></td><td>every alert, also the informative ones: one instrument or UPS not communicating, the other particle counter messages, '
             'humidity and temperature of the venting air, the channel servlet back.</td></tr></tbody></table>'
             '<p class="small">An alert is mailed once a week at most (Monday to Sunday): the same alert again in the week, even with other '
             'figures, is not mailed, and the weekly report still lists it. The reports (weekly, monthly and the short weekly mail) go to '
@@ -485,12 +508,6 @@ GEAR = ('<a class="gear" href="settings.html" title="Settings: who receives the 
         '-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1'
         'a7.4 7.4 0 0 0 1.7 1L11 21h4l.3-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" '
         'transform="translate(-1 0)"/></svg><span>Settings</span></a>')
-GEAR_CSS = """
-a.gear { position:absolute; top:18px; right:24px; display:flex; align-items:center; gap:6px; color:var(--muted); text-decoration:none; font-size:13.5px; }
-a.gear:hover { color:inherit; } main { position:relative; }
-"""
-
-
 def landing(out, made, rows, now, known=None, registered=None):
     docs = cards(made, only="docs")
     if registered is not None:
@@ -505,9 +522,9 @@ def landing(out, made, rows, now, known=None, registered=None):
         history(rows, "monthly", "No monthly report stored yet. One is sent on the 1st of each month at 07:00."))
     lead = ("Read-only supervisor of the Virgo vacuum, clean rooms, safety sensors, power supplies and air conditioning. "
             "It watches and warns; it never sends a command. Page built on %s." % stamp(now))
-    page = shell("SuAI: Tasks and History", lead, body, "")
+    page = shell("SuAI: Tasks and History", lead, body, "", home=False)
     if registered is not None:                                  # a gear at the top right, to the settings page
-        page = page.replace("</style>", GEAR_CSS + "</style>", 1).replace("<main>", "<main>\n" + GEAR, 1)
+        page = page.replace("</style>", ICON_CSS + "</style>", 1).replace("<main>", "<main>\n" + GEAR, 1)
     (out / "index.html").write_text(page)
 
 
