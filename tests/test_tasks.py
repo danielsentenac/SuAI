@@ -993,7 +993,7 @@ def test_email_rules_list_every_threshold_with_its_source(tmp_path, monkeypatch)
     monkeypatch.setenv("SUAI_DATA", str(tmp_path))
     th = mailrules.thresholds(str(tmp_path))
     hv = {r["channel"]: r for r in th["AIR CONDITIONING (HVAC)"]}
-    assert "INF_MCB_CHILLER_OUT_TE" in hv and hv["INF_MCB_CHILLER_OUT_TE"]["delay"] == "15 min"
+    assert "INF_MCB_CHILLER_OUT_TE" in hv and hv["INF_MCB_CHILLER_OUT_TE"]["effect"] == "mail after 15 min"
     assert set(mailrules.TASK_ORDER) >= set(th)
     db = tuning.open_db(str(tmp_path))
     base = tuning.catalogue()[("status_rules.csv", "INF_MCB_CHILLER_OUT_TE", "limit")]["value"]
@@ -1002,4 +1002,6 @@ def test_email_rules_list_every_threshold_with_its_source(tmp_path, monkeypatch)
     db.close()
     r = {x["channel"]: x for x in mailrules.thresholds(str(tmp_path))["AIR CONDITIONING (HVAC)"]}["INF_MCB_CHILLER_OUT_TE"]
     assert r["now"] == tuning.fmt(base + 1) and r["source"].startswith("set by A. Person")
-    assert mailrules.state_groups()["VACUUM"] and mailrules.fixed_conditions()["O2 SENSORS"]
+    assert mailrules.state_groups()["VACUUM"] and mailrules.mails()["O2 SENSORS"]
+    assert r["effect"] == "mail after 15 min"
+    assert {x["effect"] for x in mailrules.thresholds(str(tmp_path))["VACUUM"]} == {mailrules.PAGE}

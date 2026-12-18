@@ -428,9 +428,10 @@ TASK_TITLES = {"VACUUM": ("vacuum", "Vacuum"), "CLEAN ROOMS": ("cleanrooms", "Cl
                "AIR CONDITIONING (HVAC)": ("hvac", "Air conditioning (HVAC)")}
 RULES_CSS = """
 .rules td.v{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
+.rules td{vertical-align:top} .rules td:nth-child(3){white-space:nowrap} .rules td:last-child{min-width:230px}
 .rules td.h{font-size:12.5px;color:var(--muted);min-width:160px}
 .rules form.set{display:flex;gap:4px;align-items:center;margin:0}
-.rules form.set input[name=value]{width:70px;padding:3px} .rules form.set input[name=reason]{width:150px;padding:3px}
+.rules form.set input[name=value]{width:56px;padding:3px} .rules form.set input[name=reason]{width:110px;padding:3px}
 .rules form.set button{padding:3px 8px;margin:0}
 .rules .prop{background:rgba(200,140,0,.12);border-radius:4px;padding:4px 6px;display:block}
 nav.tasks-nav{display:flex;flex-wrap:wrap;gap:8px} nav.tasks-nav a{padding:4px 10px;border:1px solid var(--line);border-radius:14px;text-decoration:none}
@@ -442,7 +443,7 @@ def email_rules_page(out, data, now):
     waiting), which a person can change; the status rules by group; the conditions written in the code."""
     from suai import mailrules, tuning
     know = site.get("SUAI_KNOW_URL").rstrip("/")
-    th, groups, fixed = mailrules.thresholds(data), mailrules.state_groups(), mailrules.fixed_conditions()
+    th, groups, mails = mailrules.thresholds(data), mailrules.state_groups(), mailrules.mails()
     sizes = mailrules.cleanroom_sizes(data)
     hidden = lambda: '<input type="hidden" name="who"><input type="hidden" name="back" value="email_rules.html">'
 
@@ -481,14 +482,24 @@ def email_rules_page(out, data, now):
         for r in rows:
             hist = "<br>".join("%s: %s%s" % (esc(w), "<b>%s</b> " % esc(v) if v else "", esc(x)) for w, v, x in r["history"]) or "&ndash;"
             undo = decide(r["active"], ("tune-revert", "Back to %s" % r["base"], "no")) if r["active"] else ""
-            trs += ('<tr id="t-%s"><td>%s<br><span class="small">%s</span></td><td><code>%s</code></td><td>%s<br><span class="small">after %s</span></td>'
-                    '<td class="v">%s</td><td class="small">%s%s</td><td class="h">%s</td><td>%s</td><td>%s</td></tr>') % (
-                esc(r["channel"]), esc(r["label"]), esc(r["category"]), esc(r["channel"]), mailrules.condition(r["rule"], r["now"]), esc(r["delay"]),
-                esc(r["now"]), esc(r["source"]), undo, hist, proposal(r["proposal"]), setter("status_rules.csv", r["channel"], "limit", r["now"]))
-        sec = '<h3>Thresholds: %d</h3>' % len(rows) if rows else ""
+            eff = '<b>%s</b>' % esc(r["effect"]) if r["effect"] != mailrules.PAGE else '<span class="small">no mail</span>'
+            trs += ('<tr id="t-%s"><td>%s<br><span class="small">%s</span></td><td><code>%s</code></td><td>%s</td>'
+                    '<td class="v">%s %s</td><td class="small">%s%s</td><td class="h">%s</td><td>%s</td><td>%s</td></tr>') % (
+                esc(r["channel"]), esc(r["label"]), esc(r["category"]), esc(r["channel"]), eff,
+                mailrules.condition(r["rule"], "").strip(), esc(r["now"]), esc(r["source"]), undo, hist, proposal(r["proposal"]), setter("status_rules.csv", r["channel"], "limit", r["now"]))
+        ms = mails.get(t, [])
+        sec = ('<h3>Mails: %d kinds</h3><div class="scroll"><table class="list"><thead><tr><th>Mail (subject starts with)</th><th>Sent when</th>'
+               '<th>Threshold</th><th>After</th><th>Level</th><th>Checked by</th><th>Set in</th></tr></thead><tbody>%s</tbody></table></div>') % (
+            len(ms), "".join('<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s</td><td>%s<br><span class="small">%s</span></td><td class="small">%s</td><td><code>%s</code></td></tr>' % (
+                esc(x["subject"]), esc(x["when"]), esc(x["value"]), esc(x["after"]), esc(x["level"]), esc(x["once"]), esc(x["watch"]), esc(x["where"])) for x in ms))
+        if t == "O2 SENSORS":
+            sec += ('<p class="small"><b>No mail on the oxygen readings themselves:</b> a reading below %g %%, a drift or a sensor near its end of life are on the '
+                    'task page and in the weekly report only. The O2 safety system of the site raises its own alarms.</p>') % __import__("suai.o2watch", fromlist=["x"]).LOW
+        nm = sum(r["effect"] != mailrules.PAGE for r in rows)
         if rows:
-            sec += ('<div class="scroll"><table class="list rules"><thead><tr><th>Reading</th><th>Channel</th><th>Mail when</th><th>Threshold now</th>'
+            sec += ('<h3>Thresholds: %d, %s</h3><div class="scroll"><table class="list rules"><thead><tr><th>Reading</th><th>Channel</th><th>Effect</th><th>Threshold now</th>'
                     '<th>Set by</th><th>Earlier thresholds</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (
+                len(rows), "all send a mail" if nm == len(rows) else "none sends a mail: they mark the task page and the weekly report" if not nm else "%d send a mail" % nm,
                 "Change" if know else "", trs)
         if t == "CLEAN ROOMS" and sizes:
             trs = "".join('<tr id="t-%s"><td><code>%s</code></td><td>%s</td><td class="v">%s Pa</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
@@ -499,20 +510,22 @@ def email_rules_page(out, data, now):
                     '<th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (len(sizes), "Change" if know else "", trs)
         g = groups.get(t, [])
         if g:
-            sec += '<h3>Status rules: %d</h3><div class="scroll"><table class="list"><thead><tr><th>Kind</th><th>Mail when</th><th class=n>Rules</th><th>After</th></tr></thead><tbody>%s</tbody></table></div>' % (
-                sum(n for _c, _w, n, _d in g), "".join("<tr><td>%s</td><td>%s</td><td class=n>%d</td><td>%s</td></tr>" % (esc(c), esc(w), n, esc(d)) for c, w, n, d in g))
-        f = fixed.get(t, [])
-        if f:
-            sec += '<h3>Written in the code</h3><div class="scroll"><table class="list"><thead><tr><th>Mail when</th><th>Value</th><th>Set in</th></tr></thead><tbody>%s</tbody></table></div>' % (
-                "".join("<tr><td>%s</td><td>%s</td><td><code>%s</code></td></tr>" % (esc(a), esc(b), esc(c)) for a, b, c in f))
+            sec += ('<h3>Status rules: %d</h3><div class="scroll"><table class="list"><thead><tr><th>Kind</th><th>When</th><th class=n>Rules</th><th>For example</th><th>Effect</th>'
+                    '<th>Without data</th></tr></thead><tbody>%s</tbody></table></div>') % (
+                sum(x[2] for x in g), "".join("<tr><td>%s</td><td>%s</td><td class=n>%d</td><td class=small>%s</td><td>%s</td><td>%s</td></tr>" % (
+                    esc(c), esc(w), n, esc(ex), ("<b>%s</b>" % esc(b) if b.startswith("mail") else '<span class="small">%s</span>' % esc(b)) if b else "&ndash;",
+                    "<b>%s</b>" % esc(d) if d.startswith("mail") else '<span class="small">%s</span>' % esc(d)) for c, w, n, b, d, ex in g))
         body += '<section class="card" id="%s"><h2>%s</h2>%s<p class="small">Mails of this task go to the people registered for its alert level on the <a href="settings.html">settings page</a>; ' \
                 'the anomalies are on the <a href="tasks/%s/index.html">task page</a>.</p></section>' % (anchor, esc(title), sec or "<p>No mail condition.</p>", TASK_TITLES[t][0])
-    body += '<section class="card" id="all"><h2>Every task</h2><div class="scroll"><table class="list"><tbody>%s</tbody></table></div></section>' % "".join(
-        "<tr><td>%s</td><td>%s</td><td><code>%s</code></td></tr>" % (esc(a), esc(b), esc(c)) for a, b, c in fixed["ALL"])
+    body += ('<section class="card" id="all"><h2>Every task</h2><div class="scroll"><table class="list"><thead><tr><th>Mail</th><th>Sent when</th><th>After</th>'
+             '<th>Level</th></tr></thead><tbody>%s</tbody></table></div><p class="small">The level of a mail comes from its subject (<code>config/alert_levels.csv</code>): '
+             'a person registered at HIGH receives only the HIGH mails, at MEDIUM the HIGH and MEDIUM ones, at LOW all of them. A mail marked "once a week" is not sent '
+             'again with the same subject in the same week (Monday to Sunday). Every mail, sent or not, is listed in the alerts card of its task page.</p></section>') % "".join(
+        "<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s<br><span class=small>%s</span></td></tr>" % (esc(x["subject"]), esc(x["when"]), esc(x["after"]), esc(x["level"]), esc(x["once"])) for x in mails["ALL"])
     n = sum(len(v) for v in th.values())
     waiting = sum(1 for v in th.values() for r in v if r["proposal"]) + sum(1 for x in sizes if x[5])
-    lead = ("What sends a mail, task by task: %d thresholds (with their earlier values and SuAI's suggestions), the status rules, and the "
-            "conditions written in the code. SuAI looks every day at the thresholds that broke on several days of the last two weeks and "
+    lead = ("What sends a mail, task by task: the mails and what triggers them, then the %d thresholds (with their earlier values and SuAI's "
+            "suggestions) and the status rules, each saying whether it sends a mail or only marks the task page and the weekly report. SuAI looks every day at the thresholds that broke on several days of the last two weeks and "
             "suggests a value from the readings (a season, a plant that changed); a person accepts it, or sets a value. Page built on %s.") % (n, stamp(now))
     page = shell("SuAI: Email rules", lead, body, "")
     page = page.replace("</style>", RULES_CSS + "</style>", 1)

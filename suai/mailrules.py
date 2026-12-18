@@ -9,6 +9,7 @@ threshold that fired on several days while the plant runs as usual, e.g. a seaso
 import collections
 import csv
 import pathlib
+import re
 import sqlite3
 import time
 
@@ -41,8 +42,9 @@ def delay(category):
 
 
 def thresholds(data=None, rules_path=None):
-    """{task: [row]} of the numeric thresholds. A row: category, label, channel, rule, now, file, dms, source, history
-    [(date text, value, what)], proposal (dict of suai.tuning or None), active (the change in force or None), delay."""
+    """{task: [row]} of the numeric thresholds, those that send a mail first. A row: category, label, channel, rule, now,
+    file, dms, source, history [(date text, value, what)], proposal (dict of suai.tuning or None), active (the change in
+    force or None), effect ("mail after N min" or PAGE)."""
     from . import dms, instability, tuning
     path = pathlib.Path(rules_path or ROOT / "config" / "status_rules.csv")
     with open(path, newline="") as f:
@@ -89,24 +91,58 @@ def thresholds(data=None, rules_path=None):
                                    _day(active["decided"] or active["created"]), (": " + active["basis"]) if active["basis"] else "")
             now = tuning.fmt(active["new"])
         else:
-            source = ("DMS (%s)" % dms.summary(r["channel"])) if follows else "configuration file" + (
-                " (the DMS agrees)" if ref is not None and not follows else "")
+            source = ("DMS (%s)" % dms.summary(r["channel"])) if follows else "configuration file, same as the DMS" if ref is not None else "configuration file"
             now = base
         out[task].append(dict(category=r["category"], label=r["label"], channel=r["channel"], rule=r["rule"], now=now, file=r["limit"],
                               base=base, dms=dms.summary(r["channel"]), source=source, history=history, proposal=prop, active=active,
-                              delay=delay(r["category"])))
+                              effect=mailed(r["channel"], r["category"], r["rule"])[0]))
+    for v in out.values():
+        v.sort(key=lambda r: r["effect"] == PAGE)
     return out
 
 
 STATE_WORDS = {"in": "its value is one of %s", "ne0": "its value is not 0", "ne1": "its value is not 1", "negative": "its value is negative",
-               "data": "it has no data"}
+               "data": "only its data are watched"}
+PAGE = "task page and weekly report, no mail"
+
+
+def mailed(channel, category, rule):
+    """What a status rule leads to: (effect of a break, effect of a loss of data)."""
+    from . import statuswatch, ups
+    if category in statuswatch.HVAC_CATEGORIES and rule in NUMERIC:
+        brk = "mail after %s" % delay(category)
+    elif re.match(r"INF_\w*UPS\w*_COM_ST$", channel):
+        brk = "mail after %d min (UPS not communicating)" % (ups.SILENT_AFTER // 60)
+    elif re.match(r"INF_\w*UPS\w*_BATTERY_WORK_ST$", channel):
+        brk = "mail after %d min (UPS on battery)" % (ups.ON_BATTERY_AFTER // 60)
+    elif channel == __import__("suai.mains", fromlist=["x"]).SWITCH and rule.split("|")[0].endswith("2"):
+        brk = "mail after 2 min (changeover switch)"
+    elif channel in safe_channels():
+        brk = "mail at once when TRIGGERED (2)"
+    elif statuswatch.comm_task(channel, category, "anomaly"):
+        brk = "mail after %d min" % (statuswatch.COMM_SILENT_AFTER // 60)
+    else:
+        brk = PAGE
+    nod = "mail after %d min" % (statuswatch.NODATA_AFTER // 60) if statuswatch.comm_task(channel, category, "nodata") else PAGE
+    return brk, nod
+
+
+def safe_channels():
+    """Channels of the safety actions that mail when TRIGGERED (config/safe_actions.csv)."""
+    p = ROOT / "config" / "safe_actions.csv"
+    if not p.exists():
+        return set()
+    with open(p, newline="") as f:
+        return {r.get("channel", "") for r in csv.DictReader((l for l in f if not l.startswith("#")), delimiter=";")} | {
+            r.get("channel", "") for r in csv.DictReader((l for l in open(p) if not l.startswith("#")))} - {"", None}
 
 
 def state_groups(rules_path=None):
-    """{task: [(category, what sends a mail, number of rules, delay)]} for the rules without a number to tune."""
+    """{task: [(category, condition, number of rules, effect of a break, effect of a loss of data, a label)]} for the rules
+    without a number to tune."""
     from . import instability, statuswatch
     rules = statuswatch.load_rules(str(rules_path or ROOT / "config" / "status_rules.csv"))
-    groups = collections.Counter()
+    groups, example = collections.Counter(), {}
     for r in rules:
         if r["rule"] in NUMERIC:
             continue
@@ -117,36 +153,74 @@ def state_groups(rules_path=None):
         what = STATE_WORDS.get(kind, r["rule"])
         if kind == "in":
             what = what % r["rule"][3:].replace("|", ", ")
-        groups[(task, r["category"], what)] += 1
+        brk, nod = mailed(r["channel"], r["category"], r["rule"])
+        key = (task, r["category"], what, "" if kind == "data" else brk, nod)
+        groups[key] += 1
+        example.setdefault(key, r["label"])
     out = collections.defaultdict(list)
-    for (task, cat, what), n in sorted(groups.items()):
-        out[task].append((cat, what + "; or no data for %d min" % (statuswatch.NODATA_AFTER // 60), n, delay(cat)))
+    for key, n in sorted(groups.items()):
+        task, cat, what, brk, nod = key
+        out[task].append((cat, what, n, brk, nod, example[key]))
     return out
 
 
-def fixed_conditions():
-    """{task: [(condition, value, where it is set)]}: the conditions written in the code of each watch."""
-    from . import buffer, o2watch, statuswatch, tanks, ups
+def mails():
+    """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
+    value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
+    (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
+    from . import buffer, cleanwatch, people, pressurewatch, statuswatch, tanks, ups, ventwatch
+    comm = statuswatch.COMM_SILENT_AFTER // 60
+    nod = statuswatch.NODATA_AFTER // 60
+    live = "status watch, every 10 s"
+
+    def m(subject, when, value, after, watch, where):
+        level, once = people.level_of("[SuAI] " + subject)
+        return dict(subject=subject, when=when, value=value, after=after, watch=watch, level=level,
+                    once="once a week" if once else "each new item", where=where)
+
+    def com(task, what):
+        s = statuswatch.COMM_SUBJECT[task]
+        return [m("%s: not communicating: ..." % s, what, "rack status -1 or -2, instrument com 1", "%d min" % comm, live, "config/status_rules.csv"),
+                m("%s: no data: ..." % s, "a channel of the task without data", "no new value", "%d min" % nod, live, "suai/statuswatch.py")]
+    hv = statuswatch.HVAC_AFTER
     return {
-        "VACUUM": [("Pressure of a UHV gauge above its usual level (pressure watch), not explained by a valve or the logbook",
-                    "followed below %g mbar; a valve moved up to %d h before explains it" % (__import__("suai.pressurewatch", fromlist=["x"]).UHV,
-                                                                                         __import__("suai.pressurewatch", fromlist=["x"]).VALVE_BEFORE // 3600), "suai/pressurewatch.py"),
-                   ("A rack or an instrument does not communicate", "%d min" % (statuswatch.COMM_SILENT_AFTER // 60), "suai/statuswatch.py")],
-        "CLEAN ROOMS": [("A door opening or a loss of overpressure followed by particles", "dip and peak sizes per sensor, trained (editable below)",
-                         "config/cleanroom_thresholds.csv"),
-                        ("A particle counter in error (Flow error, ...)", "any error state", "config/alert_levels.csv")],
-        "O2 SENSORS": [("Oxygen below", "%g %%" % o2watch.LOW, "suai/o2watch.py"),
-                       ("Alarm, GSS alarm, GSS fail or siren on", "any value but 0", "suai/o2watch.py")],
-        "NITROGEN TANKS": [("Level below a fraction of the highest level seen", "%.0f %%" % (100 * tanks.LOW), "suai/tanks.py")],
-        "POWER SUPPLIES (UPS)": [("A UPS on battery", "%d min" % (ups.ON_BATTERY_AFTER // 60), "suai/ups.py"),
-                                 ("A UPS does not communicate with the UPS server", "%d min" % (ups.SILENT_AFTER // 60), "suai/ups.py"),
-                                 ("A building without its normal supply while its UPS output is present", "2 min", "suai/statuswatch.py"),
-                                 ("The Technical Building changeover switch on generator, or not transferring", "at once", "suai/statuswatch.py")],
-        "AIR CONDITIONING (HVAC)": [("A chiller that cycles by design is judged on its mean over one learned cycle", "beyond its usual top or bottom by 1 °C: the reading itself",
-                                     "suai/cycles.py"),
-                                    ("A channel mailed is not mailed again within", "%d h" % (statuswatch.REMAIL_AFTER // 3600), "suai/statuswatch.py")],
-        "ALL": [("The channel servlet gives no new data", "%d min" % (buffer.STALE // 60), "suai/buffer.py"),
-                ("A channel without data counts as a change after", "%d min" % (statuswatch.NODATA_AFTER // 60), "suai/statuswatch.py")],
+        "VACUUM": [m("SAFETY ACTION TRIGGERED: ...", "a safety action of the vacuum (Global Safety, LN2 tank safety) becomes TRIGGERED",
+                     "state 2", "at once", live, "config/safe_actions.csv"),
+                   m("Pressure watch: N new items", "a UHV gauge above its usual level, not explained by a valve moved or the logbook",
+                     "gauges usually below %g mbar; a valve moved up to %d h before explains it" % (pressurewatch.UHV, pressurewatch.VALVE_BEFORE // 3600),
+                     "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
+                   m("Air-leak watch: ...", "a rise of the air masses (28, 32, 18) of a residual-gas analyser", "learned from %d days" % 150,
+                     "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
+                   m("Tower venting: venting change", "the venting airflow of a tower starts or stops", "%g L/s" % ventwatch.VENT_ON,
+                     "%d min" % ventwatch.MIN_VENT, "venting watch, every 10 min", "suai/ventwatch.py"),
+                   m("Tower venting: ...", "humidity or temperature of the venting air moves more than usual",
+                     "%g times the usual move, at least %g %%RH or %g °C" % (ventwatch.MARGIN, ventwatch.FLOOR["hum"], ventwatch.FLOOR["temp"]),
+                     "1 h window", "venting watch, every 10 min", "suai/ventwatch.py")] + com("VACUUM", "a vacuum rack or instrument does not communicate")[:1],
+        "CLEAN ROOMS": [m("Clean room ...: NO OVERPRESSURE against the Main Hall", "the daily level of a clean room above the Main Hall falls below",
+                          "%g Pa" % cleanwatch.MIN_LEVEL, "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py"),
+                        m("Central Building Main Hall BELOW outside pressure", "the Main Hall below outside for more than half of the last day",
+                          "50 % of the day", "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py"),
+                        m("Particle counter ...: FLOW ERROR", "a particle counter in an error state (flow, laser...)", "any error state",
+                          "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py")] + com("CLEAN ROOMS", ""),
+        "O2 SENSORS": com("O2 SENSORS", "an O2 rack does not communicate"),
+        "NITROGEN TANKS": [m("Nitrogen tank ...: LEVEL LOW", "the level of a tank below a fraction of the highest level seen",
+                             "%.0f %%" % (100 * tanks.LOW), "next daily run", "tank watch, every day at 03:30", "suai/tanks.py")] + com("NITROGEN TANKS", "")[1:],
+        "POWER SUPPLIES (UPS)": [m("UPS on battery: ...", "a UPS runs on its battery", "battery work status on", "%d min" % (ups.ON_BATTERY_AFTER // 60), live, "suai/ups.py"),
+                                 m("POWER: ... on batteries, no generator", "a building without its normal supply while its UPS output is present",
+                                   "mains below its usual level", "2 min", live, "suai/statuswatch.py"),
+                                 m("POWER: Technical Building changeover switch did not transfer", "the Technical Building changeover switch did not transfer to the generator",
+                                   "switch state 2", "2 min", live, "suai/statuswatch.py"),
+                                 m("UPS not communicating: ...", "a UPS does not answer the UPS server", "communication status", "%d min" % (ups.SILENT_AFTER // 60), live, "suai/ups.py"),
+                                 m("UPS server: N of M UPS not communicating", "several UPS do not answer at once", "communication status",
+                                   "%d min" % (ups.SILENT_AFTER // 60), live, "suai/ups.py")] + com("POWER SUPPLIES (UPS)", "")[1:],
+        "AIR CONDITIONING (HVAC)": [m("HVAC: ...", "a reading beyond its threshold (table below); a chiller that cycles by design is judged on its mean "
+                                      "over one learned cycle, or on the reading itself 1 °C beyond its usual top or bottom",
+                                      "per reading, below", "boilers and chilled water %d min, compressed air %d min, rooms %d min, fuel %d min" % (
+                                          hv["Boiler"] // 60, hv["Air compressor"] // 60, hv["Room"] // 60, hv["Fuel"] // 60),
+                                      live + "; a reading mailed is not mailed again within %d h" % (statuswatch.REMAIL_AFTER // 3600), "config/status_rules.csv")] + com("AIR CONDITIONING (HVAC)", "")[1:],
+        "ALL": [m("Channel servlet frozen: no new data for N min", "SuAI receives no new data at all", "no new value", "%d min" % (buffer.STALE // 60),
+                  "buffer, continuously", "suai/buffer.py"),
+                m("Channel servlet back", "data come again", "", "at once", "buffer, continuously", "suai/buffer.py")],
     }
 
 
