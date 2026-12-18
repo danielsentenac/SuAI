@@ -12,6 +12,7 @@ Environment=SUAI_LLM_MODEL=gemma4:31b-it-q8_0
 TimeoutStartSec=3h
 ExecStart=/usr/bin/python3 -m suai.siteevents daily --data /var/lib/suai
 ExecStart=-/usr/bin/python3 -m suai.dms update --data /var/lib/suai
+ExecStart=-/usr/bin/python3 -m suai.cryovalves daily --data /var/lib/suai
 ExecStart=-/usr/bin/python3 -m suai.logbuffer daily --data /var/lib/suai
 ExecStart=-/usr/bin/python3 -m suai.logread daily --data /var/lib/suai
 ExecStart=-/usr/bin/python3 -m suai.proclog daily --data /var/lib/suai

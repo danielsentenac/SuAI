@@ -958,11 +958,12 @@ def report(args):
     tracker = Tracker(pathlib.Path(args.data) / "status.sqlite")
     now = tracker.last_poll or time.time()
     days = args.days or (30 if args.monthly else 7)
-    from . import cleanwatch, hvac, leakwatch, mains, o2watch, pressurewatch, safeactions, tanks, ups
+    from . import cleanwatch, cryovalves, hvac, leakwatch, mains, o2watch, pressurewatch, safeactions, tanks, ups
     sections = {
         "VACUUM": [("Leaks", leakwatch.report_section(args.data, now, days)),
                    ("Pressures around the separation valves", pressurewatch.report_section(args.data, now, days, args.monthly)),
-                   ("Automatic safety actions (Global Safety, LN2 Tank Safety)", safeactions.report_section(args.data, now, days, args.monthly))],
+                   ("Automatic safety actions (Global Safety, LN2 Tank Safety)", safeactions.report_section(args.data, now, days, args.monthly)),
+                   ("Cryotraps: phase-separator valves", cryovalves.report_section(args.data, now, days))],
         "CLEAN ROOMS": [("Central Building: doors, overpressure, hall pressure", cleanwatch.report_section(args.data, now, days, args.monthly)),
                         ("Particle counters, by rack", cleanwatch.buildings_section(args.data, now, days))],
         "O2 SENSORS": [("Sensors", o2watch.report_section(args.data, now, days))],
