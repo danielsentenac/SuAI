@@ -54,6 +54,18 @@ def pressure(i):
             str(sum(x["kind"] == "dip" for x in found)), str(sum(x["kind"] == "peak" for x in found)))
 
 
+def pressure_now(i):
+    """The last reading of the period (the build time for the current page), if not older than 10 minutes."""
+    k = names.index("VAC_DELTAP%d_PRESSURE" % i)
+    if not len(tm):
+        return "\u2014"
+    ok = np.flatnonzero(np.isfinite(m["mean"][:, k]))
+    if not len(ok) or tm[ok[-1]] < t1 - 600:
+        return "\u2014"
+    v = round(float(m["mean"][ok[-1], k] * 1000))
+    return "0 Pa" if v == 0 else ("%+d Pa" % v).replace("-", "\u2212")
+
+
 def count(i, size):
     """Mean count over the period, only while the counter had flow."""
     y, flow = col("VAC_PCOUNTERCB_PC%d_%s" % (i, size))[week], col("VAC_PCOUNTERCB_PC%d_FLOW" % i)[week]
@@ -167,12 +179,12 @@ o.append('<g font-size="12" fill="currentColor">'
          '<rect x="%d" y="208" width="20" height="16" fill="var(--clean)" fill-opacity=".55" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/><text x="%d" y="221">clean room, level below</text></g>'
          % (lx, lx + 20, lx + 20, lx, lx + 20, lx - 10, lx + 20, lx - 6, lx - 6, lx - 6, lx + 11, lx + 20, lx - 10, lx + 20))
 rows = (("P1", "outside"), ("P2", "DET Lab"), ("P3", "SAS"), ("P4", "Payload"), ("P5", "Laser Lab"))
-o.append('<g font-size="12" fill="currentColor"><text x="%d" y="262" font-weight="600">%s</text><text x="%d" y="280" font-size="11" opacity=".75">against Main Hall</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">mean</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">dips</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">peaks</text>' % (lx - 10, period, lx - 10, lx + 140, lx + 178, lx + 218))
+o.append('<g font-size="12" fill="currentColor"><text x="%d" y="262" font-weight="600">%s</text><text x="%d" y="280" font-size="11" opacity=".75">against Main Hall</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">mean</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">%s</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">dips</text><text x="%d" y="280" font-size="11" opacity=".75" text-anchor="end">peaks</text>' % (lx - 10, period, lx - 10, lx + 125, lx + 182, "now" if args.end_time else "at end", lx + 220, lx + 262))
 for k, (n, r) in enumerate(rows):
     mean_pa, n_dips, n_peaks = pressure(k + 1)
     yy = 300 + 19 * k
-    o.append('<text x="%d" y="%d" fill="var(--dp)" font-family="var(--mono)">%s</text><text x="%d" y="%d">%s</text><text x="%d" y="%d" text-anchor="end">%s</text><text x="%d" y="%d" text-anchor="end">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>' % (
-        lx - 10, yy, n, lx + 18, yy, r, lx + 140, yy, mean_pa, lx + 178, yy, n_dips, lx + 218, yy, n_peaks))
+    o.append('<text x="%d" y="%d" fill="var(--dp)" font-family="var(--mono)">%s</text><text x="%d" y="%d">%s</text><text x="%d" y="%d" text-anchor="end">%s</text><text x="%d" y="%d" text-anchor="end">%s</text><text x="%d" y="%d" text-anchor="end">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>' % (
+        lx - 10, yy, n, lx + 18, yy, r, lx + 125, yy, mean_pa, lx + 182, yy, pressure_now(k + 1), lx + 220, yy, n_dips, lx + 262, yy, n_peaks))
 rooms = ("Laser Lab", "Base Room", "DET SAS", "Main Hall", "DET Lab", "SAS", "Payload", "Mirror Lab")
 y0 = 420
 o.append('<text x="%d" y="%d" font-size="11" opacity=".75">mean particle counts, per size channel</text><text x="%d" y="%d" font-size="11" opacity=".75" text-anchor="end">0.3 \u00b5m</text><text x="%d" y="%d" font-size="11" opacity=".75" text-anchor="end">0.5 \u00b5m</text>'
@@ -198,7 +210,7 @@ for k, d in enumerate(mobile):
              % (lx - 10, y, d["name"], lx + 30, y, "" if d["used"] else ' opacity=".75"', "used" if d["used"] else "not used" if d["seen"] else "no data",
                 lx + 160, y, fmt(d["um03"]), lx + 215, y, fmt(d["um05"])))
 o.append('</g>')
-svg = ('<svg viewBox="0 0 1140 800" role="img" aria-label="Plan of the Central Building at tower level. The Main Hall holds the seven towers and is the pressure reference. '
+svg = ('<svg viewBox="0 0 1175 800" role="img" aria-label="Plan of the Central Building at tower level. The Main Hall holds the seven towers and is the pressure reference. '
        'Under the path of the towers, one level below, lies the Base Room clean room. South-east of the towers is the clean-room block: Central Zone with the stairs down, Personnel SAS, Assembly SAS, Payload Assembly Lab and Mirror Lab. The Laser Lab is south-west, '
        'the Detection Lab north-east. Five differential-pressure sensors and eight particle counters are marked.">\n      ' + "\n      ".join(o) + "\n    </svg>")
 p = pathlib.Path(args.out)
