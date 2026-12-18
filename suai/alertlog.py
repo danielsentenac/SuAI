@@ -54,7 +54,8 @@ def task_of(subject):
 
 def _line(t, subject, status):
     return "%s UTC  %s%s" % (time.strftime("%d %b %H:%M", time.gmtime(t)), subject.replace("[SuAI] ", "", 1),
-                             "" if status == "sent" else "  [NOT DELIVERED: %s]" % status)
+                             "" if status.startswith("sent") else "  [%s]" % status if status.startswith(("not resent", "kept"))
+                             else "  [NOT DELIVERED: %s]" % status)
 
 
 def for_tasks(data, t0, t1, tasks):

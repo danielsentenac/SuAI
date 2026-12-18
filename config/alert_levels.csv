@@ -1,0 +1,27 @@
+# Level of each alert mail, from its subject (without "[SuAI] "; * = any text, letter case ignored). The first line
+# that matches gives the level; an alert that matches none is MEDIUM. A person registered at HIGH receives only the
+# HIGH alerts, at MEDIUM the HIGH and MEDIUM ones, at LOW all of them.
+# once_a_week: yes = an alert mailed in a week (Monday to Sunday) is not mailed again that week, figures left out;
+# no = for the watches that mail each new item once by themselves (each of their mails is about new items).
+pattern;level;once_a_week;comment
+SAFETY ACTION TRIGGERED*;HIGH;yes;Global Safety or LN2 Tank Safety acted
+POWER:*on batteries*;HIGH;yes;a building on batteries, no generator
+POWER:*changeover switch*;HIGH;yes;Technical Building switch did not transfer
+UPS on battery*;HIGH;yes;
+Nitrogen tank*;HIGH;yes;level or pressure of an LN2 tank
+O2*;HIGH;yes;oxygen sensors
+Air-leak watch*;HIGH;no;each leak mailed once by the leak watch
+Channel servlet frozen*;HIGH;yes;SuAI blind: no new data
+Pressure watch*;MEDIUM;no;each episode mailed once by the pressure watch
+Tower venting:*venting change*;MEDIUM;no;venting started or stopped: tower may be in air
+Tower venting*;LOW;no;humidity or temperature of the venting air moved
+HVAC*;MEDIUM;yes;
+Air conditioning*;MEDIUM;yes;
+Clean room*;MEDIUM;yes;
+Central Building Main Hall*;MEDIUM;yes;
+UPS server:*;MEDIUM;yes;several UPS not communicating
+Vacuum rack not communicating*;MEDIUM;yes;
+Particle counter*;LOW;yes;
+UPS not communicating*;LOW;yes;one UPS
+*not communicating*;LOW;yes;instruments or channels not communicating
+Channel servlet back*;LOW;yes;

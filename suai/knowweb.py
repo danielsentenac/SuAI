@@ -116,6 +116,10 @@ def page_url():
     return site.get("SUAI_SITE_URL").rstrip("/") + "/knowledge.html"
 
 
+def settings_url():
+    return site.get("SUAI_SITE_URL").rstrip("/") + "/settings.html"
+
+
 def republish(data):
     """Rebuild the knowledge page and copy the site to the web server (only changed files go)."""
     with SITE_LOCK:
@@ -123,7 +127,7 @@ def republish(data):
                         "--out", str(pathlib.Path(data) / "site"), "--knowledge-only"], cwd=str(ROOT), capture_output=True)
 
 
-def form_page(title, body):
+def form_page(title, body, back=None):
     css = ("body{font:15px/1.5 'IBM Plex Sans','Segoe UI',sans-serif;background:#f4f6f8;color:#18222d;margin:0}"
            "main{max-width:900px;margin:0 auto;padding:24px 20px;display:flex;flex-direction:column;gap:16px}"
            ".card{background:#fff;border:1px solid #c5ced8;border-radius:6px;padding:16px}h1{font-size:24px;margin:0}"
@@ -131,8 +135,8 @@ def form_page(title, body):
            "textarea{min-height:70px}button{font:inherit;padding:6px 14px;margin-top:10px;cursor:pointer}.warn{color:#8a5a00}"
            "@media (prefers-color-scheme:dark){body{background:#121a23;color:#e6ecf2}.card{background:#19232e;border-color:#3a4856}}")
     return ("<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-            "<title>%s</title><style>%s</style></head><body><main><p><a href='%s'>Back to SuAI: knowledge</a></p><h1>%s</h1>%s</main></body></html>"
-            % (esc(title), css, esc(page_url()), esc(title), body))
+            "<title>%s</title><style>%s</style></head><body><main><p><a href='%s'>Back to SuAI: %s</a></p><h1>%s</h1>%s</main></body></html>"
+            % (esc(title), css, esc(back or page_url()), "settings" if back else "knowledge", esc(title), body))
 
 
 def note_form(who, n, basis):
@@ -146,6 +150,7 @@ def note_form(who, n, basis):
 
 class Handler(BaseHTTPRequestHandler):
     data = pathlib.Path("/var/lib/suai")
+    mail = None
     channels = set()
 
     def log_message(self, fmt, *args):
@@ -165,6 +170,47 @@ class Handler(BaseHTTPRequestHandler):
         with open(self.data / "knowledge_actions.log", "a") as f:
             f.write("%s  %s  %s  %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), self.client_address[0], who, what))
 
+    def settings(self, path, f):
+        """Register a person (name, address, level) or remove an address; a mail confirms it to the address."""
+        from . import mailer, people
+        email = f.get("email", "").strip().lower()
+        cfg = mailer.load(self.mail) if self.mail else None
+        domains = {a.strip().lower().rsplit("@", 1)[-1] for a in (cfg.get("to", "") if cfg else "").split(",") if "@" in a}
+        domains |= {d.strip().lower() for d in (site.get("SUAI_MAIL_DOMAINS") or "").split(",") if d.strip()}
+        if domains and email.rsplit("@", 1)[-1] not in domains:
+            return self.send(400, form_page("Address not accepted", "<p class='card'>SuAI mails only to addresses of %s.</p>"
+                                            % esc(", ".join(sorted(domains))), settings_url()))
+        if path == "/unregister":
+            done = people.remove(self.data, email)
+            self.record("-", "removed %s from the mails" % people.mask(email))
+            if done and cfg:
+                self.confirm(cfg, email, "[SuAI] You no longer receive SuAI's mails",
+                             "This address was removed from SuAI's mails, from the settings page (%s).\n" % self.client_address[0])
+            republish(self.data)
+            return self.send(303, "", where=settings_url())
+        name, level = " ".join(f.get("name", "").split())[:60], f.get("level", "").upper()
+        try:
+            what = people.register(self.data, name, email, level)
+        except ValueError as exc:
+            return self.send(400, form_page("Not registered", "<p class='card'>%s.</p>" % esc(str(exc).capitalize()), settings_url()))
+        self.record(name, "%s %s at level %s" % (what, people.mask(email), level))
+        if cfg:
+            self.confirm(cfg, email, "[SuAI] Mails at level %s" % level,
+                         "Hello %s,\n\nyou receive SuAI's mails at level %s: %s.\nThe reports (weekly, monthly, short weekly mail) "
+                         "come whatever the level. An alert is mailed once a week at most.\nTo change the level or stop the mails: "
+                         "the settings page, %s\n" % (name, level, {"HIGH": "only the alerts that need someone now",
+                                                                     "MEDIUM": "also what should be looked at within the day",
+                                                                     "LOW": "every alert, also the informative ones"}[level], settings_url()))
+        republish(self.data)
+        return self.send(303, "", where=settings_url() + "#me=" + urllib.parse.quote(name))
+
+    def confirm(self, cfg, email, subject, body):
+        from . import mailer
+        try:
+            mailer.send(cfg, subject, body, alert=False, to=email)
+        except Exception as exc:
+            self.record("-", "confirmation to %s failed: %s" % (email.split("@")[-1], exc))
+
     def do_GET(self):
         if not private(self.client_address[0]):
             return self.send(403, "Local network only.", "text/plain")
@@ -177,6 +223,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, "Local network only.", "text/plain")
         n = min(int(self.headers.get("Content-Length") or 0), 20000)
         f = {k: v[0].strip() for k, v in urllib.parse.parse_qs(self.rfile.read(n).decode("utf-8", "replace")).items()}
+        if self.path.split("?")[0] in ("/register", "/unregister"):
+            return self.settings(self.path.split("?")[0], f)
         who = " ".join(f.get("who", "").split())[:60]
         if not who:
             return self.send(400, form_page("A name is needed", "<p class='card'>Write your name in the box at the top of the knowledge page, "
@@ -244,7 +292,9 @@ def main():
     p = argparse.ArgumentParser(prog="suai.knowweb")
     p.add_argument("--data", default="/var/lib/suai")
     p.add_argument("--bind", default=site.get("SUAI_KNOW_BIND") or "127.0.0.1:8090")
+    p.add_argument("--mail", help="mail configuration: confirmations of registration, accepted domains")
     a = p.parse_args()
+    Handler.mail = a.mail
     host, port = a.bind.rsplit(":", 1)
     Handler.data, Handler.channels = pathlib.Path(a.data), known_channels()
     print("knowledge service on %s:%s" % (host, port), flush=True)

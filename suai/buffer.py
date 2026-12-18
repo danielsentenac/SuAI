@@ -73,14 +73,20 @@ class MinuteAccumulator:
 
 def run(args):
     names = load_channels(args.channels)
+    extra = []
+    if args.rules:                                   # the status watch's channels: read here, given to it, not stored
+        from .statuswatch import servlet_channels
+        known = set(names)
+        extra = [c for c in servlet_channels(args.rules, args.actions) if c not in known]
+    polled = names + extra
     store = Store(args.data)
     acc = MinuteAccumulator(len(names))
     stop = {"flag": False}
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.__setitem__("flag", True))
 
-    log.info("polling %d channels from %s every %.1f s, data in %s, raw kept %d days",
-             len(names), args.url, args.period, args.data, args.raw_days)
+    log.info("polling %d channels from %s every %.1f s (%d more for the status watch, not stored), data in %s, raw kept %d days",
+             len(names), args.url, args.period, len(extra), args.data, args.raw_days)
     last_gps, last_text, last_commit, last_prune, last_report = None, {}, time.time(), 0.0, time.time()
     stored = skipped = errors = 0
     backoff = args.period
@@ -112,7 +118,7 @@ def run(args):
         now = time.time()
         next_t = max(next_t + args.period, math.ceil(now / args.period) * args.period)
         try:
-            raw, gps = jchv.fetch(names, args.url, timeout=args.timeout)
+            raw, gps = jchv.fetch(polled, args.url, timeout=args.timeout)
         except Exception as exc:  # network or servlet trouble: keep running, retry with backoff
             errors += 1
             dog.problem(time.time(), "read failed: %s" % exc)
@@ -121,6 +127,11 @@ def run(args):
             backoff = min(backoff * 2, 60.0)
             continue
         backoff = args.period
+        try:
+            jchv.write_latest(now, gps, polled, raw)
+        except OSError as exc:
+            log.warning("latest reading not shared: %s", exc)
+        raw = raw[:len(names)]
 
         if not reported_missing:
             missing = [n for n, v in zip(names, raw) if v is not None and "NOTEXIST" in v]
@@ -248,6 +259,8 @@ def main():
     r.add_argument("--timeout", type=float, default=8.0)
     r.add_argument("--raw-days", type=int, default=90, help="days of full-rate data to keep")
     r.add_argument("--commit-every", type=float, default=10.0)
+    r.add_argument("--rules", help="status rules: their channels are read too and shared with the status watch (not stored)")
+    r.add_argument("--actions", default="config/safe_actions.csv")
     r.add_argument("--mail", help="mail configuration: a mail when the servlet gives no new data for 5 min, and when it is back")
     r.set_defaults(func=run)
     s = sub.add_parser("status")

@@ -122,7 +122,8 @@ def alerts_card(data, name, t0, now):
     first, rows = alertlog.for_tasks(data, t0, now, ALERT_TASKS[name])
     body = "".join('<tr><td class="d">%s UTC</td><td>%s%s</td></tr>' % (
         stamp(t, "%d %b %H:%M"), site.linked(esc(subject.replace("[SuAI] ", "", 1))),
-        "" if status == "sent" else ' <b>NOT DELIVERED</b> (%s)' % esc(status)) for t, subject, status in rows)
+        "" if status.startswith("sent") else ' <span class="small">(%s)</span>' % esc(status) if status.startswith(("not resent", "kept"))
+        else ' <b>NOT DELIVERED</b> (%s)' % esc(status)) for t, subject, status in rows)
     note = ('<p class="small">Alerts are kept since %s; earlier ones are not listed.</p>' % stamp(first)) if first > t0 else ""
     return '<section class="card" id="alerts"><h2>Alerts sent by mail, %s to %s</h2>%s%s</section>\n' % (
         stamp(t0, "%d %b"), stamp(now, "%d %b %Y"),
@@ -341,6 +342,78 @@ def limits_section(data, know, day):
             'at most %.0f %%, a tolerance or a trained size by at most a factor %g.</p>%s</section>') % (100 * tuning.MAX_STATUS, tuning.MAX_FACTOR, body)
 
 
+def people_list(data):
+    """<datalist> of the names registered on the settings page."""
+    from suai import people
+    return '<datalist id="people">%s</datalist>' % "".join('<option value="%s">' % esc(p["name"], True) for p in people.everyone(data))
+
+
+SETTINGS_JS = """<script>
+(function () {
+  var h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("me")) { localStorage.setItem("suai-who", h.get("me")); }
+  var me = document.getElementById("me"), name = document.querySelector("form.reg input[name=name]");
+  var now = localStorage.getItem("suai-who") || "";
+  if (me) {
+    me.value = now;
+    me.addEventListener("change", function () { localStorage.setItem("suai-who", me.value); show(); });
+  }
+  if (name && !name.value) { name.value = now; }
+  function show() {
+    var w = document.getElementById("whoami"), v = localStorage.getItem("suai-who") || "";
+    if (w) { w.textContent = v ? "This browser signs as: " + v + " (the name filled in on the knowledge page)." : "This browser has no name yet."; }
+  }
+  show();
+})();
+</script>"""
+
+
+def settings_page(out, data, now):
+    """Who receives the mails and at which level; registration through suai.knowweb (SUAI_KNOW_URL)."""
+    from suai import people
+    know = site.get("SUAI_KNOW_URL").rstrip("/")
+    ps = people.everyone(data)
+    levels = "".join("<option%s>%s</option>" % (" selected" if l == "MEDIUM" else "", l) for l in people.LEVELS)
+    body = ('<section class="card"><h2>Alert levels</h2><table class="list"><tbody>'
+            '<tr><td><b>HIGH</b></td><td>only the alerts that need someone now: a building on batteries, a UPS on battery, a safety action, '
+            'a nitrogen tank, oxygen, an air leak, SuAI blind (channel servlet frozen). Fewest mails.</td></tr>'
+            '<tr><td><b>MEDIUM</b></td><td>also what should be looked at within the day: air conditioning, pressures, clean rooms, '
+            'tower venting started or stopped, several UPS or a vacuum rack not communicating.</td></tr>'
+            '<tr><td><b>LOW</b></td><td>every alert, also the informative ones: one instrument or UPS not communicating, particle counters, '
+            'humidity and temperature of the venting air, the channel servlet back.</td></tr></tbody></table>'
+            '<p class="small">An alert is mailed once a week at most (Monday to Sunday): the same alert again in the week, even with other '
+            'figures, is not mailed, and the weekly report still lists it. The reports (weekly, monthly and the short weekly mail) go to '
+            'everyone registered, whatever the level. The level of each alert is set in <code>config/alert_levels.csv</code>.</p></section>')
+    rows = "".join("<tr><td>%s</td><td>%s</td><td><b>%s</b></td><td class=\"d\">%s</td></tr>" % (
+        esc(p["name"]), esc(people.mask(p["email"])), p["level"], stamp(p["changed"], "%d %b %Y")) for p in ps)
+    body += ('<section class="card"><h2>Registered: %d</h2>%s</section>' % (len(ps), (
+        '<table class="list"><thead><tr><th>Name</th><th>Address</th><th>Level</th><th>Since</th></tr></thead><tbody>%s</tbody></table>' % rows)
+        if ps else "<p>Nobody yet: the alerts go to the address of the mail configuration of the supervisor computer.</p>"))
+    if know:
+        body += ('<section class="card teach"><h2>Register, or change your level</h2>'
+                 '<form class="reg" method="post" action="%s/register">'
+                 '<label>Name</label><input name="name" required autocomplete="name" placeholder="First and last name">'
+                 '<label>Mail address</label><input name="email" type="email" required autocomplete="email">'
+                 '<label>Alert level</label><select name="level">%s</select><br>'
+                 '<button>Register</button></form>'
+                 '<p class="small">Registering again with the same address changes the name or the level. A mail confirms it to the address. '
+                 'Your name is then filled in by itself on the knowledge page of this browser.</p></section>'
+                 '<section class="card teach"><h2>Stop the mails</h2><form method="post" action="%s/unregister">'
+                 '<label>Mail address</label><input name="email" type="email" required><br><button class="no">Remove this address</button></form></section>'
+                 % (esc(know), levels, esc(know)))
+        if ps:
+            body += ('<section class="card teach"><h2>Name of this browser</h2><label for="me">Sign the knowledge page as</label>'
+                     '<select id="me"><option value=""></option>%s</select><p id="whoami" class="small"></p></section>'
+                     % "".join('<option value="%s">%s</option>' % (esc(p["name"], True), esc(p["name"])) for p in ps))
+    else:
+        body += '<p>Registration works when the knowledge service runs (SUAI_KNOW_URL).</p>'
+    lead = "Who receives SuAI's mails, and how many: each person chooses an alert level. Page built on %s." % stamp(now)
+    page = shell("SuAI: settings", lead, body, "")
+    page = page.replace("</style>", TEACH_CSS + "</style>", 1).replace("</body>", SETTINGS_JS + "</body>", 1)
+    (out / "settings.html").write_text(page)
+    return len(ps)
+
+
 def knowledge_page(out, data, now):
     """What the supervisor has learned: notes accepted, proposals waiting, last synthesis, habits of the statuses.
     With SUAI_KNOW_URL set, each note has buttons and a form teaches SuAI (suai.knowweb on the supervisor computer)."""
@@ -373,7 +446,8 @@ def knowledge_page(out, data, now):
     if know:
         tasks = "".join("<option>%s</option>" % esc(t) for t in llm.TASKS)
         body += ('<section class="card teach"><h2>Teach SuAI</h2>'
-                 '<label for="who">Your name (required: every decision and every note says who made it)</label><input id="who" required autocomplete="name" placeholder="First and last name">'
+                 '<label for="who">Your name (required: every decision and every note says who made it; filled in by itself once you are registered on the <a href="settings.html">settings page</a>)</label>'
+                 '<input id="who" required autocomplete="name" placeholder="First and last name" list="people">%s'
                  '<form class="know" method="post" action="%s/ask"><input type="hidden" name="who">'
                  '<label>Task</label><select name="task">%s</select>'
                  '<label>What you know (your own words, in English, French or Italian; name the channel or the equipment)</label>'
@@ -381,7 +455,8 @@ def knowledge_page(out, data, now):
                  '<button data-wait="The model is reading: up to four minutes when it has to load...">Ask the model to word it</button>'
                  '<button formaction="%s/add" data-wait="Saving...">Save as I wrote it</button></form>'
                  '<p class="small">The model runs on the supervisor computer; it proposes notes from what you write, and nothing is kept until you save it. '
-                 'A note you write or save is accepted at once. Buttons work from the Virgo network only.</p></section>') % (esc(know), tasks, esc(know))
+                 'A note you write or save is accepted at once. Buttons work from the Virgo network only.</p></section>') % (
+                     people_list(data), esc(know), tasks, esc(know))
     body += '<section class="card"><h2>Known: %d notes accepted</h2>%s</section>' % (len(acc), table(acc, who, ("refuse", "Withdraw", "no")))
     body += ('<section class="card"><h2>Proposed by the Thor, waiting for a decision: %d</h2>%s<p>A proposal changes nothing in the reports until it is accepted. %s</p></section>') % (
         len(prop), table(prop, lambda n: "proposed on " + day(n["created"]), ("accept", "Accept", "yes"), ("refuse", "Refuse", "no")),
@@ -405,8 +480,10 @@ def knowledge_page(out, data, now):
     return len(acc), len(prop)
 
 
-def landing(out, made, rows, now, known=None):
+def landing(out, made, rows, now, known=None, registered=None):
     docs = cards(made, only="docs")
+    if registered is not None:
+        docs += '<a href="settings.html"><b>Settings</b><span>Who receives the mails, at which alert level (HIGH, MEDIUM, LOW): %d registered</span></a>' % registered
     if known is not None:
         docs += '<a href="knowledge.html"><b>Knowledge</b><span>What the supervisor has learned: %d notes accepted, %d proposed and waiting</span><span class="when">updated on %s</span></a>' % (
             known[0], known[1], stamp(now))
@@ -442,6 +519,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     if a.knowledge_only:
         knowledge_page(out, a.data, now)
+        settings_page(out, a.data, now)
         publish(out)
         return
     if a.no_pages:
@@ -450,7 +528,7 @@ def main():
     else:
         made = task_pages(out, a.data, now)
     rows = report_pages(out, reportdb.open_db(a.data), a.data)
-    landing(out, made, rows, now, knowledge_page(out, a.data, now))
+    landing(out, made, rows, now, knowledge_page(out, a.data, now), settings_page(out, a.data, now))
     print("site written to %s: %d task pages, %d reports" % (out, sum(v is not None for v in made.values()), len(rows)))
     publish(out)
     if FAILED:

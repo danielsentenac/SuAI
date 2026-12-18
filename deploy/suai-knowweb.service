@@ -9,7 +9,7 @@ Group=@USER@
 WorkingDirectory=@DIR@
 Environment=PYTHONUNBUFFERED=1
 Environment=SUAI_LLM_MODEL=gemma4:31b-it-q8_0
-ExecStart=/usr/bin/python3 -m suai.knowweb --data /var/lib/suai
+ExecStart=/usr/bin/python3 -m suai.knowweb --data /var/lib/suai --mail @MAIL_CONF@
 Restart=always
 RestartSec=10
 

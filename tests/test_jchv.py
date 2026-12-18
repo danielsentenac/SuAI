@@ -49,3 +49,15 @@ def test_one_connection_and_one_session(monkeypatch):
     srv.shutdown()
     assert len({port for port, _ in seen}) == 1                       # one connection
     assert [c for _, c in seen] == [None, "JSESSIONID=ABC", "JSESSIONID=ABC"]
+
+
+def test_other_processes_read_the_buffers_reading(tmp_path):
+    import time
+    import pytest
+    from suai import jchv
+    p = str(tmp_path / "latest.json")
+    jchv.write_latest(time.time(), 1481620224, ["A", "B"], ["1.5", "NOTEXIST"], path=p)
+    assert jchv.latest(["B", "A", "C"], path=p) == (["NOTEXIST", "1.5", None], 1481620224)
+    jchv.write_latest(time.time() - 60, 1481620224, ["A"], ["1"], path=p)
+    with pytest.raises(OSError):
+        jchv.latest(["A"], path=p)

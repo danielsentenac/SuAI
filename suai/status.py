@@ -161,7 +161,10 @@ def main():
     a = p.parse_args()
     rules = load_rules(a.rules)
     names = sorted({r["channel"] for r in rules})
-    vals, gps = jchv.fetch(names)
+    try:
+        vals, gps = jchv.latest(names)               # the buffer's reading, when it runs: no servlet session of its own
+    except OSError:
+        vals, gps = jchv.fetch(names)
     bad, nodata = evaluate(rules, dict(zip(names, vals)))
     print("gps %s: %d rules, %d anomalies, %d without data" % (gps, len(rules), len(bad), len(nodata)))
     for r, v in bad:

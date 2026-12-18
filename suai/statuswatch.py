@@ -577,6 +577,26 @@ def ups_silent_mail(units, total, desc, values, others=()):
     return subject, "\n".join(lines) + "\n"
 
 
+def watched_channels(rules, gdefs=None):
+    """The channels the status watch reads at every pass."""
+    from . import golden, mains
+    gdefs = golden.load() if gdefs is None else gdefs
+    return sorted(({r["channel"] for r in rules} | {c for conds in gdefs.values() for c, _ in conds}
+                   | set(mains.switch_channels()) | set(mains.channels())) - {mains.SWITCH})  # the switch state is computed here
+
+
+def servlet_channels(rules_path, actions_path):
+    """Every channel the status watch may need, for the buffer to read them with its own (the only servlet client):
+    the statuses, the golden-state members, the mains, the safety actions and the UPS figures put in mails."""
+    from . import safeactions, ups
+    rules = load_rules(rules_path)
+    out = set(watched_channels(rules))
+    if pathlib.Path(actions_path).exists():
+        out |= set(safeactions.channels(safeactions.load(actions_path)))
+    out |= set(ups_battery_extra([(None, u, None) for u in ups.describe()]))
+    return sorted(out)
+
+
 def ups_battery_extra(units):
     return ["INF_%s%s" % (u, k) for _, u, _ in units for k in ("_UBCL", "_RBT", "_INPUT_MAIN_ST")]
 
@@ -637,8 +657,7 @@ def run(args):
     from . import golden
     gdefs, glabels = golden.load(), golden.names()             # members are read with the statuses, in the same reading
     from . import mains
-    names = sorted(({r["channel"] for r in rules} | {c for conds in gdefs.values() for c, _ in conds}
-                    | set(mains.switch_channels()) | set(mains.channels())) - {mains.SWITCH})  # the switch state is computed here
+    names = watched_channels(rules, gdefs)
     switch_since, switch_mailed = None, False
     supply_since, supply_mailed = None, False
     from . import ups
@@ -668,7 +687,7 @@ def run(args):
                 tuned, rules = v, load_rules(args.rules)
                 log.info("limits changed (knowledge page or DMS copy): rules reloaded")
         try:
-            vals, _gps = jchv.fetch(names, timeout=20)
+            vals, _gps = jchv.latest(names)                    # the buffer's reading: one servlet session for SuAI
             if skip:
                 skip -= 1
             else:
@@ -725,7 +744,7 @@ def run(args):
                     if longer:
                         try:
                             extra = ups_battery_extra(longer)
-                            got, _ = jchv.fetch(extra, timeout=20)
+                            got, _ = jchv.latest(extra)
                             from . import mailer
                             mailer.send(mailer.load(args.mail), *ups_battery_mail(longer, ups_total, ups_desc, dict(zip(extra, got))))
                             tracker.mark_mailed([i for i, _, _ in longer], t0)
@@ -766,7 +785,7 @@ def run(args):
                     if args.mail:
                         try:
                             extra = [c[1] for c in a["conds"]] + ([a["golden"]] if a["golden"] else [])
-                            got, _ = jchv.fetch(extra, timeout=20)
+                            got, _ = jchv.latest(extra)
                             from . import mailer
                             mailer.send(mailer.load(args.mail), *trigger_mail(a, t0, dict(zip(extra, got))))
                         except Exception as exc:

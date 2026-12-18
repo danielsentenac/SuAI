@@ -6,8 +6,11 @@ time of the data. Only this read endpoint is used; the command servlet (jcmd) is
 never contacted.
 """
 import http.client
+import json
+import os
 import struct
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -178,7 +181,35 @@ def _post(url, body, timeout):
         except Exception:
             con.close()
             conns.pop(key, None)
+            jar.clear()               # a request that hung: start a new session, never queue behind it in the old one
             raise
+
+
+LATEST = os.environ.get("SUAI_LATEST", "/dev/shm/suai-latest.json")
+MAX_AGE = 30.0
+
+
+def write_latest(t, gps, names, raw, path=LATEST):
+    """The buffer's last reading, for the other SuAI processes: only the buffer talks to the servlet (one session)."""
+    tmp = "%s.%d" % (path, os.getpid())
+    with open(tmp, "w") as f:
+        json.dump({"t": t, "gps": gps, "values": dict(zip(names, raw))}, f, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def latest(names, max_age=MAX_AGE, path=LATEST, **_):
+    """Like fetch, from the buffer's last reading: (values, gps), None for a name the buffer does not read.
+    Raises OSError when the buffer has not read for `max_age` seconds (stopped, or the servlet does not answer)."""
+    try:
+        with open(path) as f:
+            snap = json.load(f)
+    except (OSError, ValueError) as exc:
+        raise OSError("no reading from the buffer (%s)" % exc)
+    age = time.time() - snap["t"]
+    if age > max_age:
+        raise OSError("the buffer's last reading is %.0f s old" % age)
+    v = snap["values"]
+    return [v.get(n) for n in names], snap["gps"]
 
 
 def fetch(names, url=DEFAULT_URL, timeout=8.0):

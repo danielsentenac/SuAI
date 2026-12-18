@@ -60,7 +60,7 @@ def detail(channel, config="config/golden.csv"):
         _CACHE["values"] = {}
         try:
             for i in range(0, len(members), 80):
-                got, _ = jchv.fetch(members[i:i + 80], timeout=20)
+                got, _ = jchv.latest(members[i:i + 80])
                 _CACHE["values"].update(zip(members[i:i + 80], got))
         except Exception:
             _CACHE["values"] = None
