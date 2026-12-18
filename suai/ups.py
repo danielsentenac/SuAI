@@ -160,8 +160,69 @@ def section(rows, days, full):
     return "\n".join(out) + "\n"
 
 
+def cuts(store, devs, t0, t1):
+    """Every cut seen by the alarm counters of UpsServer3 (<UPS>_ALRM_TIME: seconds since _NORMAL_FUNC_ST left its
+    normal value, 0 otherwise), however short; the DMS only alarms after 150 s. [(start, seconds, ups)], from the
+    minute maxima, each start and length read again on the 1 s samples around it."""
+    names = ["INF_%s_ALRM_TIME" % d for d in devs]
+    m = store.read_minutes(names, t0, t1)
+    t = np.asarray(m["t"], float)
+    out = []
+    for i, d in enumerate(devs):
+        hi = m["max"][:, i] if len(t) else np.array([])
+        on = np.where(np.nan_to_num(hi) > 0)[0]
+        groups = np.split(on, np.where(np.diff(on) > 1)[0] + 1) if len(on) else []
+        for g in groups:
+            peak = float(np.nanmax(hi[g]))
+            start = float(t[g[0]]) + 60 - min(peak, 60)            # rough start, from the minutes
+            rt, _, rv = store.read_raw([names[i]], float(t[g[0]]) - 5, float(t[g[-1]]) + 65)
+            ok = np.isfinite(rv[:, 0]) & (rv[:, 0] > 0) if len(rt) else np.array([], bool)
+            if ok.any():
+                k = np.argmax(ok)
+                start = float(rt[k] - rv[k, 0])                   # the counter says how long ago it began
+                peak = float(np.nanmax(rv[ok, 0]))
+            out.append((start, peak, d))
+    return sorted(out)
+
+
+def cut_events(found, join=120):
+    """Cuts of several UPS that began within `join` seconds of each other are one event: [(start, [(ups, s), ...])]."""
+    out = []
+    for start, sec, d in found:
+        if out and start - out[-1][0] <= join:
+            out[-1][1].append((d, sec))
+        else:
+            out.append((start, [(d, sec)]))
+    return out
+
+
+def _dur(s):
+    return "%d s" % round(s) if s < 120 else "%.0f min" % (s / 60) if s < 7200 else "%.1f h" % (s / 3600)
+
+
+def cuts_section(found, days, full, most=12):
+    """The cuts of the period, grouped by event, for the stability of the electrical plant."""
+    ev = cut_events(found)
+    out = ["  Cuts seen by the UPS alarm counters (<UPS>_ALRM_TIME, every cut however short; the DMS mails after 150 s):"]
+    if not ev:
+        return out + ["    none in the last %d days" % days]
+    short = sum(1 for _, ups in ev if max(s for _, s in ups) < 150)
+    out.append("    %d event%s, %d of them shorter than 150 s (not seen by the DMS)" % (len(ev), "" if len(ev) == 1 else "s", short))
+    shown = ev if full else ev[-most:]
+    if len(shown) < len(ev):
+        out.append("    the last %d:" % len(shown))
+    for start, ups in shown:
+        names = ", ".join("%s %s" % (d.replace("_", " "), _dur(s)) for d, s in sorted(ups, key=lambda x: -x[1]))
+        out.append("    %s UTC  %d UPS: %s" % (time.strftime("%d %b %H:%M:%S", time.gmtime(start)), len(ups), names))
+    return out
+
+
 def report_section(data, channels_file, now, days, full):
     if not pathlib.Path(channels_file).exists():
         return ""
     devs = devices(channels_file)
-    return section(measure(Store(data), devs, now, days), int(days), full) if devs else ""
+    if not devs:
+        return ""
+    st = Store(data)
+    text = section(measure(st, devs, now, days), int(days), full)
+    return text + "\n".join(cuts_section(cuts(st, devs, now - days * 86400, now), int(days), full)) + "\n"

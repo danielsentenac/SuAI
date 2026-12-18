@@ -37,3 +37,25 @@ def test_no_data_lines_of_a_silent_device_are_hidden():
     text = build_report([ev("INF_CB_UPS1_COM_ST", "anomaly"), ev("INF_CB_UPS1_UBCL", "nodata"),
                          ev("INF_CB_UPS2_UBCL", "nodata")], now=86400.0, days=7)
     assert "INF_CB_UPS1_COM_ST" in text and "INF_CB_UPS1_UBCL" not in text and "INF_CB_UPS2_UBCL" in text
+
+
+def test_every_cut_is_listed(tmp_path):
+    """The alarm counters (seconds since the UPS left normal function) give every cut, even of a few seconds."""
+    st = Store(tmp_path)
+    names = ["INF_A_UPS_ALRM_TIME", "INF_B_UPS_ALRM_TIME"]
+    now = 1.8e9
+    t0 = now - 3600
+    a = lambda t: t - (t0 + 600) if t0 + 600 <= t < t0 + 605 else 0.0           # A: a 5 s cut at +600 s
+    b = lambda t: t - (t0 + 630) if t0 + 630 <= t < t0 + 630 + 400 else 0.0     # B: 400 s, 30 s later: same event
+    for k in range(3600):
+        t = t0 + k
+        st.add_sample(t, None, names, [a(t), b(t)])
+    for k in range(60):
+        tm = t0 + 60 * k
+        v = [np.array([f(tm + j) for j in range(60)]) for f in (a, b)]
+        st.add_minute(tm, names, np.array([x.min() for x in v]), np.array([x.mean() for x in v]), np.array([x.max() for x in v]), np.full(2, 60))
+    st.commit()
+    found = ups.cuts(st, ["A_UPS", "B_UPS"], t0, now)
+    assert [(round(s - t0), round(d), u) for s, d, u in found] == [(600, 4, "A_UPS"), (630, 399, "B_UPS")]
+    text = "\n".join(ups.cuts_section(found, 7, False))
+    assert "1 event, 0 of them shorter than 150 s" in text and "2 UPS: B UPS 7 min, A UPS 4 s" in text
