@@ -399,8 +399,8 @@ def counter_row(st, i, r):
     err, since = pc_state(st, i)
     if err:                                                     # the counter does not count properly: a warning
         state = pill("crit", err)
-        notes.insert(0, "<b>%s %s %s UTC</b>%s" % (err, "at least since" if since <= max(t0, cleanwatch.STATUS_FROM) + 120 else "since",
-                                                    stamp(since), ": the pumping path to the instrument is probably broken"
+        notes.insert(0, "<b>%s %s %s UTC</b>%s" % (err, "already when SuAI started watching it," if since <= max(t0, cleanwatch.STATUS_FROM) + 120
+                                                    else "since", stamp(since), ": the pumping path to the instrument is probably broken"
                                                        if "Flow" in err else ""))
     if bad:
         notes.append("%d cycle%s with an instrument error" % (bad, "s" if bad > 1 else ""))
