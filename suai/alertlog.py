@@ -43,7 +43,7 @@ def between(data, t0, t1):
 TASK_OF = (("SAFETY ACTION", "VACUUM"), ("Vacuum rack", "VACUUM"), ("Vacuum:", "VACUUM"), ("Air-leak watch", "VACUUM"), ("Pressure watch", "VACUUM"),
            ("Particle counter", "CLEAN ROOMS"), ("Clean room", "CLEAN ROOMS"), ("Central Building Main Hall", "CLEAN ROOMS"),
            ("O2", "O2 SENSORS"), ("Nitrogen tank", "NITROGEN TANKS"),
-           ("POWER", "POWER SUPPLIES (UPS)"), ("UPS", "POWER SUPPLIES (UPS)"),
+           ("POWER", "POWER SUPPLIES (UPS)"), ("Power measurements", "POWER SUPPLIES (UPS)"), ("UPS", "POWER SUPPLIES (UPS)"),
            ("HVAC", "AIR CONDITIONING (HVAC)"), ("Air conditioning", "AIR CONDITIONING (HVAC)"))
 
 

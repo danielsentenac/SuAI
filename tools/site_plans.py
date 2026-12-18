@@ -822,6 +822,28 @@ def chip(x, y, u, r):
     return "<g>%s<title>%s</title></g>" % (out, esc(r["tip"]))
 
 
+def silence_since(data, channel):
+    """', silent since X UTC' or ', already silent when SuAI started watching it, X UTC' from the status watch, or ''."""
+    p = pathlib.Path(data) / "status.sqlite"
+    if not p.exists():
+        return ""
+    con = sqlite3.connect("file:%s?mode=ro" % p, uri=True)
+    try:
+        rows = con.execute("SELECT start, end, preexisting FROM events WHERE channel=? ORDER BY start DESC", (channel,)).fetchall()
+    except sqlite3.OperationalError:
+        return ""
+    finally:
+        con.close()
+    if not rows or rows[0][1] is not None:
+        return ""
+    first, pre = rows[0][0], rows[0][2]
+    for s_, e_, p_ in rows[1:]:                                 # events that follow each other: one silence
+        if e_ is None or e_ < first - 1800:
+            break
+        first, pre = s_, p_
+    return (", already silent when SuAI started watching it, %s UTC" if pre else ", silent since %s UTC") % stamp(first)
+
+
 def power(args):
     now, days = args.now, args.days
     t0 = now - days * 86400
@@ -867,8 +889,9 @@ def power(args):
             good = np.where(np.isfinite(c) & (c == 0))[0]
             if len(good):
                 since = ", last answer on %s UTC" % stamp(d.t[good[-1]])
-            elif np.isfinite(c).any():
-                since = ", since the supervisor follows it (%s)" % day(d.t[np.isfinite(c)][0])
+            else:                                               # the silence as the status watch knows it
+                since = silence_since(args.data, ch("COM_ST")) or (
+                    ", already silent when SuAI started watching it, %s UTC" % stamp(d.t[np.isfinite(c)][0]) if np.isfinite(c).any() else "")
             items.append((2, now, "%s: the UPS does not answer the server (%s = %s)%s." % (where, ch("COM_ST"), "%d" % com if com is not None else "no data", since), COMM_UPS))
             state, charge, rbt = "none", None, None
         else:

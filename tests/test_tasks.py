@@ -564,8 +564,12 @@ def test_units_stop_communicating(tmp_path):
     due = tr.comm_silent(t + 1900)
     assert sorted(due) == ["AIR CONDITIONING (HVAC)", "NITROGEN TANKS"]
     subject, text = statuswatch.comm_mail("NITROGEN TANKS", *due["NITROGEN TANKS"], rules, lost)
-    assert subject == "[SuAI] Nitrogen tanks: not communicating: VAC_NE1_LN2_LEVEL"
+    assert subject == "[SuAI] Nitrogen tanks: no data: NE1 liquid-nitrogen tank level"   # a channel, not a silent unit
     assert "without data since 17 Dec 2026 13:38 UTC" in text and alertlog.task_of(subject) == "NITROGEN TANKS"
+    nab = (99, "INF_ELE_NAB_QGBT_Ptot_rms", "Board", "NAB board (North arm) without power", "nodata", t, 0, None, "POWER SUPPLIES (UPS)")
+    subject, text = statuswatch.comm_mail("POWER SUPPLIES (UPS)", [nab], [nab], rules, lost)
+    assert subject == "[SuAI] Power measurements: no data: NAB board (North arm), process ELE_NAB"   # 17 Dec 2026
+    assert alertlog.task_of(subject) == "POWER SUPPLIES (UPS)" and "process publishing them" in text
     subject, _ = statuswatch.comm_mail("AIR CONDITIONING (HVAC)", *due["AIR CONDITIONING (HVAC)"], rules, lost)
     assert alertlog.task_of(subject) == "AIR CONDITIONING (HVAC)"
     for task, (d, _e) in due.items():
@@ -619,7 +623,7 @@ def test_unstable_units():
     ups = {u["unit"]: u for u in instability.summarize(rows, cats, t0, t1, (), first_poll=t0 + 3600)["POWER SUPPLIES (UPS)"]}
     assert ups["CB_UPS1"]["permanent"] and ups["CB_UPS1"]["known_from"] == t0 + 86400 and not ups["N1500_UPS3"]["permanent"]
     assert "missing all the period</td>" in instability.card(list(ups.values()), t0, t1)
-    assert "since SuAI watches it, 12 Dec" in instability.card(list(ups.values()), t0, t1)
+    assert "already missing when SuAI started watching it, 12 Dec" in instability.card(list(ups.values()), t0, t1)
     html = instability.card(by["VACUUM"], t0, t1, ["TUBE300N"])
     assert "10 drops or more" in html and "missing the whole period" in html and "Not installed, left out: TUBE300N" in html
     assert "21 min (" in instability.card(by["POWER SUPPLIES (UPS)"], t0, t1)
@@ -854,3 +858,24 @@ def test_layout_of_the_vacuum_system():
     assert "REMOTESCROLL -[VAC_REMOTESCROLL_VMCST]- TUBEMC" in text and "TUBEMC - TOWERMC" in text
     assert "TUBE1500W, beside TUBELAL1200W, not connected" in text
     assert "TUBELAL1200W - TUBELAL1800W" in text and "TUBE1500W" not in text.split("West arm")[1].split("\n")[0]
+
+
+def test_a_drop_of_every_unit_at_once_is_not_the_units():
+    """18 Dec 2026 08:44: the channel servlet stalled 11 min and every unit 'dropped'; that is SuAI's source, not the units."""
+    from suai import instability
+    cats = {"INF_A_UPS_COM_ST": "UPS", "INF_B_UPS_COM_ST": "UPS", "INF_C_UPS_COM_ST": "UPS", "INF_D_UPS_COM_ST": "UPS",
+            "INF_E_UPS_COM_ST": "UPS"}
+    t0, t1 = 1797000000, 1797000000 + 7 * 86400
+    stall = [(ch, t0 + 1000, t0 + 1660, 0) for ch in cats]                          # all at once
+    own = [("INF_A_UPS_COM_ST", t0 + 5000, t0 + 5100, 0), ("INF_A_UPS_COM_ST", t0 + 9000, t0 + 9100, 0)]
+    common = instability.common_outages(stall + own, cats, t0, t1)
+    assert common == [(t0 + 1000, t0 + 1660)]
+    by = instability.summarize(stall + own, cats, t0, t1, common=common)
+    units = {u["unit"]: u["drops"] for rows in by.values() for u in rows}
+    assert units == {"A_UPS": 2}                                                     # only its own two drops
+    long_ = [("INF_B_UPS_COM_ST", t0 + 500, t0 + 3000, 0)]                          # a silence spanning the outage
+    by = instability.summarize(stall + long_, cats, t0, t1, common=common)
+    b = [u for rows in by.values() for u in rows if u["unit"] == "B_UPS"][0]
+    assert b["drops"] == 1 and b["missing"] == 2500 - 660                            # one drop, the outage not counted
+    html_ = instability.card([u for rows in by.values() for u in rows], t0, t1, common=common)
+    assert "Not counted against the units" in html_ and "for 11 min" in html_

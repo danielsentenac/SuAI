@@ -156,10 +156,11 @@ def unstable_card(data, name, t0, now):
     cats = {r["channel"]: r["category"] for r in statuswatch.load_rules(str(ROOT / "config" / "status_rules.csv"))}
     skip = instability.not_installed(str(ROOT / "config" / "not_installed.txt"))
     rows, first_poll = instability.gaps(data, t0, now)
-    by_task = instability.summarize(rows, cats, t0, now, skip, first_poll)
+    common = instability.common_outages(rows, cats, t0, now, skip)
+    by_task = instability.summarize(rows, cats, t0, now, skip, first_poll, common)
     units = [u for t in ALERT_TASKS[name] for u in by_task.get(t, [])]
     shown = sorted(p[len("VAC_"):].rstrip("_") for p in skip if p.startswith("VAC_")) if name == "vacuum" else ()
-    return instability.card(units, t0, now, shown, "Unstable units: data that came and went")
+    return instability.card(units, t0, now, shown, "Unstable units: data that came and went", common)
 
 
 def draft_card(d):

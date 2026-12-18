@@ -376,7 +376,7 @@ def supply_mail(since, places, values):
 
 COMM_SUFFIXES = ("RackStatus", "COMST", "COMERR_ST")
 COMM_SUBJECT = {"VACUUM": "Vacuum", "CLEAN ROOMS": "Clean rooms", "O2 SENSORS": "O2 sensors",
-                "NITROGEN TANKS": "Nitrogen tanks", "AIR CONDITIONING (HVAC)": "HVAC", "POWER SUPPLIES (UPS)": "POWER"}
+                "NITROGEN TANKS": "Nitrogen tanks", "AIR CONDITIONING (HVAC)": "HVAC", "POWER SUPPLIES (UPS)": "Power measurements"}
 POWER_CATEGORIES = ("Mains", "Board", "Grid", "Switch")
 
 
@@ -468,11 +468,19 @@ def comm_mail(task, due, every, rules, values):
     day = lambda t: time.strftime("%d %b %Y %H:%M", time.gmtime(t))
     noun = {"Rack": "rack", "Instrument com": "instrument"}
 
+    from . import instability
+
+    def what(e):
+        """A channel that is not on a rack: what it measures and the process that publishes it."""
+        label = e[3].split(" without")[0].strip() or e[1]
+        unit = instability.unit_of(e[1])
+        return "%s, process %s" % (label, unit) if unit and unit not in label else label
+
     def name(e):
         ch = e[1]
         rk = rack_of(ch)
         if not rk:
-            return ch
+            return what(e)
         return "rack %s" % rk if ch.endswith("RackStatus") else "%s %s" % (rk, instrument_of(ch))
 
     def state(e, told):
@@ -495,8 +503,11 @@ def comm_mail(task, due, every, rules, values):
 
     ids = {e[0] for e in due}
     rest = [e for e in every if e[0] not in ids]
-    lines = ["%s: these units do not communicate (no answer for more than %d minutes, or no data for more than %d):" % (
-                 task, COMM_SILENT_AFTER // 60, NODATA_AFTER // 60), ""]
+    only_data = all(e[4] == "nodata" and not rack_of(e[1]) for e in due)     # channels without data, no unit silent
+    lines = (["%s: no data from these channels for more than %d minutes; the process that publishes them may have stopped:" % (
+                 task, NODATA_AFTER // 60), ""] if only_data else
+             ["%s: these units do not communicate (no answer for more than %d minutes, or no data for more than %d):" % (
+                 task, COMM_SILENT_AFTER // 60, NODATA_AFTER // 60), ""])
 
     def grouped(rows, told):
         """Units by application (vacuum), then by rack (one thread of the vacuum server), then by instrument."""
@@ -519,16 +530,20 @@ def comm_mail(task, due, every, rules, values):
                         out += ["%s  %s: %s" % (ind, instrument_of(e[1]), state(e, e[7] if told else None))] + lost(e[1], ind + "  ")
         for e in rows:
             if not rack_of(e[1]):
-                out.append("  %s: %s" % (e[1], state(e, e[7] if told else None)))
+                out.append("  %s: %s" % (what(e), state(e, e[7] if told else None)))
         return out
 
     lines += grouped(due, False)
     if rest:
         lines += ["", "Also not communicating:"] + grouped(rest, True)
-    lines += ["", "While a unit does not communicate, what it measures is unknown: its values are not updated and its alarms",
-              "cannot fire.", "", "Check the power and the network connection of the unit."]
+    if only_data:
+        lines += ["", "While these channels have no data, what they measure is unknown and the alerts on them cannot fire.", "",
+                  "Check that the process publishing them runs."]
+    else:
+        lines += ["", "While a unit does not communicate, what it measures is unknown: its values are not updated and its alarms",
+                  "cannot fire.", "", "Check the power and the network connection of the unit."]
     names = [name(e) for e in due]
-    subject = "[SuAI] %s: not communicating: %s%s" % (COMM_SUBJECT[task], ", ".join(names[:6]) + (
+    subject = "[SuAI] %s: %s: %s%s" % (COMM_SUBJECT[task], "no data" if only_data else "not communicating", ", ".join(names[:6]) + (
         " and %d more" % (len(names) - 6) if len(names) > 6 else ""), " (%d in all)" % len(every) if rest else "")
     return subject, "\n".join(lines) + "\n"
 

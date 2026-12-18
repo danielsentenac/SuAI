@@ -12,6 +12,7 @@ import time
 
 JOIN = 60            # s: spells of a unit closer than this are one drop
 PERMANENT = 0.99     # missing for this fraction of the period: permanent, not intermittent
+COMMON = 0.8         # this share of all units without data at once: SuAI's own source (channel servlet), not the units
 
 # frequency classes of the drops in the period, light to dark (one-hue ordinal ramp), and grey for permanent
 CLASSES = ((1, 1, "1 drop", "#84b9f3"), (2, 3, "2-3 drops", "#338ced"), (4, 9, "4-9 drops", "#1b64be"),
@@ -75,7 +76,52 @@ def gaps(data, t0, t1):
         con.close()
 
 
-def summarize(rows, categories, t0, t1, skip=(), first_poll=None):
+def _merge(sp):
+    merged = []
+    for s, e in sorted(sp):
+        if merged and s <= merged[-1][1] + JOIN:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    return merged
+
+
+def common_outages(rows, categories, t0, t1, skip=()):
+    """[(start, end)] when at least COMMON of all the units watched had no data at once: the data source of SuAI (the
+    channel servlet, the buffer) stopped, not the units. Taken out of the drops of the units."""
+    units = {unit_of(ch) for ch in categories if not ch.startswith(skip) and task_of(ch, categories[ch])}
+    if not units:
+        return []
+    per = {}
+    for ch, start, end, _pre in rows:
+        if ch.startswith(skip) or ch not in categories or not task_of(ch, categories[ch]):
+            continue
+        per.setdefault(unit_of(ch), []).append((max(start, t0), min(end if end is not None else t1, t1)))
+    marks = []
+    for sp in per.values():
+        for s, e in _merge([x for x in sp if x[1] > x[0]]):
+            marks += [(s, 1), (e, -1)]
+    out, n, since = [], 0, None
+    for t, d in sorted(marks, key=lambda m: (m[0], m[1])):
+        n += d
+        if n >= COMMON * len(units) and since is None:
+            since = t
+        elif n < COMMON * len(units) and since is not None:
+            if t > since:
+                out.append((since, t))
+            since = None
+    return [tuple(x) for x in _merge(out)]
+
+
+def _minus(s, e, cuts):
+    """The parts of [s, e) outside the intervals cuts."""
+    parts = [(s, e)]
+    for a, b in cuts:
+        parts = [p for x, y in parts for p in ((x, min(y, a)), (max(x, b), y)) if p[1] > p[0]]
+    return parts
+
+
+def summarize(rows, categories, t0, t1, skip=(), first_poll=None, common=()):
     """{task: [unit rows]} from the spells. A unit row: unit, channels, drops, missing (s), longest (s), longest_start,
     ongoing (still missing at t1), permanent, known_from, colour. A unit is measured from when SuAI started watching it:
     the start of the watch, or the start of a spell already there when its rule came in (before, nothing is known).
@@ -104,14 +150,18 @@ def summarize(rows, categories, t0, t1, skip=(), first_poll=None):
                 merged[-1][1] = max(merged[-1][1], e)
             else:
                 merged.append([s, e])
-        missing = sum(e - s for s, e in merged)
-        longest = max(merged, key=lambda m: m[1] - m[0])
+        own = lambda m: sum(b - a for a, b in _minus(m[0], m[1], common))   # a common outage is not the unit's:
+        merged = [m for m in merged if own(m) > 0]                         # a spell inside one is no drop, and its
+        if not merged:                                                     # time is not counted as missing
+            continue
+        missing = sum(own(m) for m in merged)
+        longest = max(merged, key=own)
         permanent = missing >= PERMANENT * (t1 - k0)
         n = len(merged)
         colour = GREY if permanent else next(c for lo, hi, _l, c in CLASSES if n >= lo and (hi is None or n <= hi))
         out.setdefault(task, []).append({
             "unit": unit, "channels": sorted({ch for _s, _e, ch in sp}), "drops": n, "missing": missing,
-            "longest": longest[1] - longest[0], "longest_start": longest[0], "ongoing": merged[-1][1] >= t1 - 1,
+            "longest": own(longest), "longest_start": longest[0], "ongoing": merged[-1][1] >= t1 - 1,
             "permanent": permanent, "known_from": k0, "from_start": (task, unit) in known and longest[0] <= k0 + 1,
             "colour": colour})
     for task in out:
@@ -141,7 +191,7 @@ CSS = ("<style>.unstable .sw{display:inline-block;width:12px;height:12px;border-
        ".unstable td.lg{white-space:normal}.unstable td.dr{white-space:normal;max-width:150px}</style>")
 
 
-def card(units, t0, t1, skipped=(), title="Unstable units"):
+def card(units, t0, t1, skipped=(), title="Unstable units", common=()):
     """HTML card of a task: one row per unit with data gaps in the period, coloured by the number of drops."""
     esc = html.escape
     day = lambda t: time.strftime("%d %b %H:%M", time.gmtime(t))
@@ -150,18 +200,21 @@ def card(units, t0, t1, skipped=(), title="Unstable units"):
     note = ('<p class="small">Spells without data recorded by the status watch, however short; the channels of a unit that '
             'drop together count as one drop. Not installed, left out: %s.</p>' % ", ".join(skipped)) if skipped else \
            '<p class="small">Spells without data recorded by the status watch, however short; the channels of a unit that drop together count as one drop.</p>'
+    if common:
+        note += ('<p class="small">Not counted against the units: SuAI itself received no data from almost every unit at once '
+                 '(its channel servlet or buffer stopped): %s.</p>' % "; ".join("%s UTC for %s" % (day(a), duration(b - a)) for a, b in common))
     if not units:
         return head + "<p>No data gaps in the period.</p>" + note + "</section>\n"
     rows = []
     for u in units:
         ch = u["channels"]
-        watched = "since SuAI watches it, %s UTC" % day(u["known_from"])
+        watched = "already missing when SuAI started watching it, %s UTC" % day(u["known_from"])
         if u["permanent"]:
             what, longest = "missing all the period", watched if u["known_from"] > t0 + 60 else "&ndash;"
         else:
             what = "%d drop%s" % (u["drops"], "" if u["drops"] == 1 else "s")
             longest = "%s (%s UTC)%s" % (duration(u["longest"]), day(u["longest_start"]), ", still missing" if u["ongoing"] else
-                                         ", missing when the watch began" if u["from_start"] else "")
+                                         ", already missing when SuAI started watching it" if u["from_start"] else "")
         avail = 100 * (1 - u["missing"] / (t1 - u["known_from"]))
         rows.append('<tr><td><span class="sw" style="background:%s"></span><b title="%d channels: %s">%s</b></td><td class="dr">%s</td>'
                     '<td class="n">%s</td><td class="n">%s</td><td class="lg">%s</td></tr>' % (
