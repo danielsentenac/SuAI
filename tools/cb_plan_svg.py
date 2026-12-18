@@ -4,6 +4,7 @@ import argparse
 import calendar
 import pathlib
 import sys
+import re
 import time
 
 import numpy as np
@@ -498,5 +499,10 @@ if 'id="weather"' in s:
 s = s[:a] + tables + weather_card + s[b:]
 a, b = s.index("Pressures a"), s.index("</figcaption>")
 s = s[:a] + "Pressures and particle counts are means over %s; a counter is only counted while it has flow. Particle counts are per size channel, not cumulative: the 0.3 \u00b5m figure does not include the larger particles. A dip is a downward excursion of the pressure from its level of the hour before, as a door opening makes; a peak is an upward one. Only those larger than the size trained for each sensor are counted." % period + s[b:]
+# title of the card on the landing page, and the state time and period first in the lead, as on the other task pages
+s = re.sub(r"<title>[^<]*</title>", "<title>Clean rooms</title>", s, count=1)
+s = re.sub(r"<h1>[^<]*</h1>", "<h1>Clean rooms</h1>", s, count=1)
+s = re.sub(r'<p class="lead">(?:State on [^.]*\. )?', '<p class="lead">State on %s UTC; anomalies of the period %s. ' % (
+    time.strftime("%d %b %H:%M", time.gmtime(time.time() if t1 > time.time() - 86400 else t1)).lstrip("0"), period), s, count=1)
 p.write_text(s)
 print("plan written for", period)
