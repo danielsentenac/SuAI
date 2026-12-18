@@ -18,3 +18,34 @@ def test_decode_servlet_reply():
 def test_roundtrip():
     names = ["A", "B_C", "é"]
     assert jchv.decode_values(jchv.encode_names(names)) == names
+
+
+def test_one_connection_and_one_session(monkeypatch):
+    """Reads reuse one connection and send back Tomcat's session cookie (else each read opens a new session)."""
+    import http.server, threading
+    from suai import jchv
+    seen = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            seen.append((self.client_address[1], self.headers.get("Cookie")))
+            body = b"x"
+            self.send_response(200)
+            if not self.headers.get("Cookie"):
+                self.send_header("Set-Cookie", "JSESSIONID=ABC; Path=/jchv; HttpOnly")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = "http://127.0.0.1:%d/jchv/jchv" % srv.server_address[1]
+    for _ in range(3):
+        assert jchv._post(url, b"names", 5) == b"x"
+    srv.shutdown()
+    assert len({port for port, _ in seen}) == 1                       # one connection
+    assert [c for _, c in seen] == [None, "JSESSIONID=ABC", "JSESSIONID=ABC"]

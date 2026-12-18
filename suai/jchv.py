@@ -137,11 +137,12 @@ _CONNS = threading.local()
 
 def _post(url, body, timeout):
     """POST on a connection kept open between reads (HTTP keep-alive, one per thread and server), so that a poll every
-    second does not leave a closed connection behind on the servlet's host each time. Reconnects once if the server
-    closed it meanwhile."""
+    second does not leave a closed connection behind on the servlet's host each time, and in one Tomcat session (its
+    cookie is kept and sent back). Reconnects once if the server closed it meanwhile."""
     u = urllib.parse.urlsplit(url)
     key = (u.scheme, u.netloc)
     conns = _CONNS.__dict__.setdefault("c", {})
+    jar = _CONNS.__dict__.setdefault("cookies", {}).setdefault(key, {})
     path = u.path + ("?" + u.query if u.query else "")
     for attempt in (0, 1):
         con = conns.get(key)
@@ -152,9 +153,16 @@ def _post(url, body, timeout):
         if con.sock is not None:
             con.sock.settimeout(timeout)
         try:
-            con.request("POST", path, body=body, headers={"Content-Type": "application/octet-stream"})
+            headers = {"Content-Type": "application/octet-stream"}
+            if jar:                       # send Tomcat's session cookie back, as the Vacuum Supervisor does: without it
+                headers["Cookie"] = "; ".join("%s=%s" % kv for kv in jar.items())   # each read opens a new session
+            con.request("POST", path, body=body, headers=headers)
             resp = con.getresponse()
             data = resp.read()
+            for c in resp.headers.get_all("Set-Cookie") or []:
+                name, _, value = c.split(";", 1)[0].strip().partition("=")
+                if name:
+                    jar[name] = value
             if resp.status != 200:
                 raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, None)
             if resp.will_close:
