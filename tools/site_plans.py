@@ -548,14 +548,14 @@ def vacuum(args):
         if s["high"] is not None and v not in ("TUBEN", "TUBEW"):
             items.append((2, 0, "%s is %s (%.2g mbar)." % (place_name(v), pressurewatch.operation(s["high"]), s["high"]), PRES))
         elif s["seen"] and not s["valid"] and not s["wrong"]:
-            items.append((2, 0, "%s: none of its %d gauges gives a valid reading." % (place_name(v), s["n"]), PRES))
+            items.append((2, now, "%s: none of its %d gauges gives a valid reading." % (place_name(v), s["n"]), PRES))
         if re.match(r"T\d", v) or not v.startswith("TUBE"):
             for p, g in s["wrong"]:
-                items.append((2, 0, "%s: gauge %s (%s) says it is valid and reads %.1e mbar%s. A cold cathode cannot read there: gauge in error." % (
+                items.append((2, now, "%s: gauge %s (%s) says it is valid and reads %.1e mbar%s. A cold cathode cannot read there: gauge in error." % (
                     place_name(v), g["label"].split()[-1], gauge_kind(g) or "gauge", p,
                     ", while the reference %s reads %.1e mbar" % (s["best"][1]["label"].split()[-1], s["best"][0]) if s["best"] else ""), PRES))
             if s["hot_off"] and not s["best"] and re.match(r"T\d", v):
-                items.append((3, 0, "%s: hot cathode Ga4 has its emission off and no cold cathode measures: no pressure reading at this station." % place_name(v), PRES))
+                items.append((3, now, "%s: hot cathode Ga4 has its emission off and no cold cathode measures: no pressure reading at this station." % place_name(v), PRES))
     for chs, a, b, name, closed in seps:
         n = changes(chs)
         if n:
@@ -577,8 +577,12 @@ def vacuum(args):
         if new:
             items.append((2, min(e["start"] for e in new), "%s: %d status%s left normal in the period and still is: %s (first on %s UTC)." % (
                 place_name(p), len(new), "" if len(new) == 1 else "es", show(new), stamp(min(e["start"] for e in new))), topic))
-        if old:
-            items.append((3, 1, "%s: %d status%s not normal since before the period: %s." % (place_name(p), len(old), "" if len(old) == 1 else "es", show(old)), topic))
+        if old:                                                 # from the earliest start SuAI knows
+            s0 = min(e["start"] for e in old)
+            pre = any(e["preexisting"] and e["start"] <= s0 + 60 for e in old)
+            since = (", already so when SuAI started watching it, %s UTC" if pre else " since before the period, since %s UTC") % stamp(s0)
+            items.append((3, s0, "%s: %d status%s not normal%s: %s." % (
+                place_name(p), len(old), "" if len(old) == 1 else "es", since, show(old)), topic))
         if gone:                                                # one line per status: how often it went wrong, for how long
             per = {}
             for e in gone:
