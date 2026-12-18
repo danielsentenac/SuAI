@@ -9,6 +9,7 @@ import logging
 import math
 import pathlib
 import signal
+import threading
 import time
 
 import numpy as np
@@ -86,6 +87,23 @@ def run(args):
     reported_missing = False
     next_t = math.ceil(time.time() / args.period) * args.period
 
+    if args.mail:
+        from . import mailer
+        conf = mailer.load(args.mail)
+
+        def send(subject, body):
+            def go():
+                try:
+                    refused = mailer.send(conf, subject, body)
+                    log.warning("mail '%s' %s", subject, "sent" if not refused else "refused: %r" % (refused,))
+                except Exception as exc:
+                    log.warning("mail '%s' failed: %s", subject, exc)
+            threading.Thread(target=go, daemon=True).start()
+    else:
+        def send(subject, body):
+            log.warning("%s (no --mail: not sent)", subject)
+    dog = Watchdog(args.url, send)
+
     while not stop["flag"]:
         delay = next_t - time.time()
         if delay > 0:
@@ -97,6 +115,7 @@ def run(args):
             raw, gps = jchv.fetch(names, args.url, timeout=args.timeout)
         except Exception as exc:  # network or servlet trouble: keep running, retry with backoff
             errors += 1
+            dog.problem(time.time(), "read failed: %s" % exc)
             log.warning("read failed (%s); retrying in %.0f s", exc, backoff)
             next_t = time.time() + backoff
             backoff = min(backoff * 2, 60.0)
@@ -111,8 +130,10 @@ def run(args):
 
         if gps is not None and gps == last_gps:
             skipped += 1  # servlet data not refreshed since the last poll
+            dog.problem(now, "it answers, but always with the same data")
         else:
             last_gps = gps
+            dog.ok(now, gps)
             values = np.array([jchv.to_float(v) for v in raw])
             store.add_sample(now, gps, names, values)
             for n, v, f in zip(names, raw, values):
@@ -144,6 +165,46 @@ def run(args):
         store.add_minute(done[0], names, *done[1:])
     store.close()
     log.info("stopped")
+
+
+STALE = 300.0     # seconds without new data from the servlet before a mail
+
+
+def gps_utc(gps):
+    return time.strftime("%d %b %H:%M:%S UTC", time.gmtime(gps + 315964800 - 18)) if gps else "unknown"
+
+
+class Watchdog:
+    """Mails once when the servlet has given no new data for STALE seconds (frozen or not answering), once when it
+    comes back. `send(subject, body)` does the mailing (in a thread, so the polling is never held up)."""
+
+    def __init__(self, url, send, stale=STALE, now=None):
+        self.url, self.send, self.stale = url, send, stale
+        self.fresh = now if now is not None else time.time()
+        self.gps = None
+        self.down = None                     # time the alert was sent
+        self.why = ""
+
+    def ok(self, now, gps):
+        if self.down is not None:
+            gap = now - self.fresh
+            self.send("[SuAI] Channel servlet back", "The channel servlet %s gives new data again (data of %s).\n"
+                      "No new data for %.0f min, from %s; SuAI's buffer has a gap over that time.\n" % (
+                          self.url, gps_utc(gps), gap / 60, time.strftime("%d %b %H:%M:%S UTC", time.gmtime(self.fresh))))
+            self.down = None
+        self.fresh, self.gps = now, gps
+
+    def problem(self, now, why):
+        self.why = why
+        if self.down is None and now - self.fresh >= self.stale:
+            self.down = now
+            self.send("[SuAI] Channel servlet frozen: no new data for %.0f min" % ((now - self.fresh) / 60),
+                      "The channel servlet %s has given no new data since %s (%s).\n"
+                      "Last data it served: %s.\n\n"
+                      "Until it moves again SuAI is blind: the status watch judges frozen values and nothing is recorded.\n"
+                      "Possible cause: the Tomcat subscriber of the servlet (zcm names: the SUB_BYTES of its zTomcat entry "
+                      "no longer grow); restarting Tomcat on that host brings it back. Another mail follows when data moves.\n"
+                      % (self.url, time.strftime("%d %b %H:%M:%S UTC", time.gmtime(self.fresh)), why, gps_utc(self.gps)))
 
 
 def status(args):
@@ -187,6 +248,7 @@ def main():
     r.add_argument("--timeout", type=float, default=8.0)
     r.add_argument("--raw-days", type=int, default=90, help="days of full-rate data to keep")
     r.add_argument("--commit-every", type=float, default=10.0)
+    r.add_argument("--mail", help="mail configuration: a mail when the servlet gives no new data for 5 min, and when it is back")
     r.set_defaults(func=run)
     s = sub.add_parser("status")
     s.add_argument("--data", required=True)

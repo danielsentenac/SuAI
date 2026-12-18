@@ -9,7 +9,7 @@ Group=@USER@
 WorkingDirectory=@DIR@
 StateDirectory=suai
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 -m suai.buffer run --channels @DIR@/config/channels.txt --data /var/lib/suai --raw-days 90
+ExecStart=/usr/bin/python3 -m suai.buffer run --channels @DIR@/config/channels.txt --data /var/lib/suai --raw-days 90 --mail @MAIL_CONF@
 Restart=always
 RestartSec=5
 
