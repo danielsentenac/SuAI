@@ -879,3 +879,27 @@ def test_a_drop_of_every_unit_at_once_is_not_the_units():
     assert b["drops"] == 1 and b["missing"] == 2500 - 660                            # one drop, the outage not counted
     html_ = instability.card([u for rows in by.values() for u in rows], t0, t1, common=common)
     assert "Not counted against the units" in html_ and "for 11 min" in html_
+
+
+def test_alerts_card_says_what_is_the_state_now(tmp_path):
+    """Each mailed alert gets its present state: the events it announced, open or over."""
+    import pathlib, sqlite3, sys
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
+    import build_site
+    from suai import statuswatch
+    t = 1797000000
+    db = sqlite3.connect(str(tmp_path / "status.sqlite"))
+    db.executescript(statuswatch.SCHEMA)
+    ev = [(1, "INF_ELE_NAB_QGBT_Ptot_rms", "Board", "NAB board", "nodata", t - 3600, t + 7200, 0),
+          (2, "INF_CB_UPS1_COM_ST", "Rack", "CB UPS1", "anomaly", t - 86400, None, 1),
+          (3, "INF_CB_UPS1_CHARGE", "UPS", "CB UPS1 charge", "nodata", t - 86400, None, 1)]
+    db.executemany("INSERT INTO events (id, channel, category, label, kind, start, end, preexisting) VALUES (?,?,?,?,?,?,?,?)", ev)
+    db.execute("INSERT INTO mailed VALUES (1, ?)", (t,))
+    db.commit()
+    rows = [(t, "[SuAI] Power measurements: no data: NAB board (North arm), process ELE_NAB", "sent"),
+            (t + 60, "[SuAI] UPS not communicating: CB_UPS1", "sent"),
+            (t + 120, "[SuAI] Channel servlet frozen: no new data for 5 min", "sent"),
+            (t + 300, "[SuAI] Channel servlet back", "sent"), (t + 400, "[SuAI] Pressure watch: 1 new item", "sent")]
+    st = build_site.present_state(str(tmp_path), rows)
+    assert st[0].startswith("over since") and st[1] == "<b>still present</b>"   # the link only, not its 2 channels
+    assert st[2].startswith("back since") and st[3] == "running" and 4 not in st

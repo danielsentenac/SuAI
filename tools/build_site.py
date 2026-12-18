@@ -133,15 +133,69 @@ def task_pages(out, data, now, days=7, back="SuAI: Tasks and History", skip=()):
     return made
 
 
+def present_state(data, rows):
+    """{index of the row: HTML of what is the state now}, for the alerts of rows [(t, subject, status)].
+    A status-watch alert is tied to the events it announced (the mailed table, same second, same task), or else to the
+    channels and units named in its subject; the servlet alerts to the next one. Other alerts (pressure watch, ...) are
+    one-off items: no state."""
+    import sqlite3
+    from suai import instability
+    out, ev = {}, []
+    p = pathlib.Path(data) / "status.sqlite"
+    if p.exists():
+        con = sqlite3.connect("file:%s?mode=ro" % p, uri=True)
+        try:
+            ev = con.execute("SELECT e.id, e.channel, e.category, e.label, e.start, e.end, m.t FROM events e "
+                             "LEFT JOIN mailed m ON m.event_id = e.id").fetchall()
+        except sqlite3.OperationalError:
+            ev = []
+        finally:
+            con.close()
+    last = {}                                                      # the latest event of each channel
+    for e in ev:
+        if e[1] not in last or e[4] > last[e[1]][4]:
+            last[e[1]] = e
+    for i, (t, subject, _st) in enumerate(rows):
+        s = subject.replace("[SuAI] ", "", 1)
+        if s.startswith("Channel servlet frozen"):
+            back = next((u for u, sub, _ in rows[i + 1:] if "Channel servlet back" in sub), None)
+            out[i] = "back since %s UTC" % stamp(back, "%d %b %H:%M") if back else "<b>frozen</b>"
+            continue
+        if s.startswith("Channel servlet back"):
+            out[i] = "running"
+            continue
+        task = alertlog.task_of(subject)
+        chans = {e[1] for e in ev if e[6] is not None and abs(e[6] - t) <= 5 and instability.task_of(e[1], e[2]) == task}
+        if not chans:                                              # named in the subject: a channel, or a unit (CB_UPS1)
+            words = set(re.findall(r"[A-Z][A-Z0-9_]{3,}", s))
+            chans = {c for c in last if c in words or any(c.startswith("INF_%s_" % w) for w in words)}
+            chans = {c for c in chans if last[c][4] <= t + 5}
+            com = {c for c in chans if c.endswith(("COM_ST", "COMST", "RackStatus"))}
+            if com and "communicat" in s:                          # a unit that does not answer: its link, not its values
+                chans = com
+        if not chans:
+            continue
+        still = sorted(c for c in chans if last[c][5] is None)
+        if not still:
+            out[i] = "over since %s UTC" % stamp(max(last[c][5] for c in chans), "%d %b %H:%M")
+        elif len(still) == len(chans):
+            out[i] = "<b>still present</b>" + (" (all %d)" % len(chans) if len(chans) > 1 else "")
+        else:
+            out[i] = "<b>still present</b>: %s; %d over" % (esc(", ".join(still)), len(chans) - len(still))
+    return out
+
+
 def alerts_card(data, name, t0, now):
     """The alerts of the task mailed in [t0, now), as a card; '' for a page that is not a task."""
     if name not in ALERT_TASKS:
         return ""
     first, rows = alertlog.for_tasks(data, t0, now, ALERT_TASKS[name])
-    body = "".join('<tr><td class="d">%s UTC</td><td>%s%s</td></tr>' % (
+    state = present_state(data, rows)
+    body = '<tr><th>Sent</th><th>Alert</th><th>Now (%s UTC)</th></tr>' % stamp(now, "%d %b %H:%M") + "".join(
+        '<tr><td class="d">%s UTC</td><td>%s%s</td><td>%s</td></tr>' % (
         stamp(t, "%d %b %H:%M"), site.linked(esc(subject.replace("[SuAI] ", "", 1))),
         "" if status.startswith("sent") else ' <span class="small">(%s)</span>' % esc(status) if status.startswith(("not resent", "kept"))
-        else ' <b>NOT DELIVERED</b> (%s)' % esc(status)) for t, subject, status in rows)
+        else ' <b>NOT DELIVERED</b> (%s)' % esc(status), state.get(i, "&ndash;")) for i, (t, subject, status) in enumerate(rows))
     note = ('<p class="small">Alerts are kept since %s; earlier ones are not listed.</p>' % stamp(first)) if first > t0 else ""
     return '<section class="card" id="alerts"><h2>Alerts sent by mail, %s to %s</h2>%s%s</section>\n' % (
         stamp(t0, "%d %b"), stamp(now, "%d %b %Y"),
