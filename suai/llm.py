@@ -10,6 +10,7 @@ Settings (environment): SUAI_LLM_URL (default http://127.0.0.1:11434), SUAI_LLM_
 """
 import json
 import os
+import re
 import urllib.request
 
 URL = os.environ.get("SUAI_LLM_URL", "http://127.0.0.1:11434")
@@ -31,7 +32,8 @@ Leave out what an accepted note already explains. If nothing deserves attention,
 that is in the same abnormal state week after week and is probably a known condition, two items that go wrong together, a reading \
 that drifts over the weeks. Each has "task" (one of the task names), "item" (the exact channel name when it is about one \
 channel, otherwise a short name), "text" (one sentence, a statement, not an instruction) and "basis" (the lines or numbers \
-it is drawn from). Do not repeat a note already listed as accepted, proposed or refused. Propose nothing rather than something weak.
+it is drawn from). Every note gives at least one value and one date taken from the material (in "text" or "basis"); \
+a note without both is dropped. Do not repeat a note already listed as accepted, proposed or refused. Propose nothing rather than something weak.
 
 3. "tunings": at most 3 changes of a limit of the configuration, only from the list LIMITS THAT CAN CHANGE, and only when the \
 material shows that the limit does not fit the plant. The limits of the DMS, shown next to each limit, are those of the \
@@ -41,7 +43,9 @@ state is normal, or a reading that crosses the limit in normal operation. Each h
 Prefer a note to a change of limit; propose no change rather than a weak one, and say so in the basis when a change makes an \
 alert less sensitive. A person decides each change.
 
-Rules: use only what is in the material you are given; never invent a channel, a value, a cause or a date. When you suppose a \
+Rules: use only what is in the material you are given; never invent a channel, a value, a cause or a date. \
+"At least", "already so when SuAI started watching it" and "before SuAI watched it" mean the true start is unknown: the date \
+given then is when SuAI began to watch the channel, never the date of an event; such an item is not new. When you suppose a \
 cause, say that it is a supposition. Never tell anyone to operate a valve, a pump or any equipment. Plain sentences, no markdown."""
 
 SCHEMA = {"type": "object", "required": ["synthesis", "proposals", "tunings"], "properties": {
@@ -65,12 +69,42 @@ def available():
     return MODEL if MODEL in names or MODEL + ":latest" in names else ""
 
 
+def _not_installed():
+    """Names of the stations not installed yet (TUBE300N...), from config/not_installed.txt."""
+    from . import instability
+    return [p.strip("_").split("_", 1)[-1] for p in instability.not_installed()]
+
+
+def about_absent(note, absent=None):
+    """True when a note is about a station that is not installed (it never has data: nothing to learn from it)."""
+    absent = _not_installed() if absent is None else absent
+    words = set(re.findall(r"[A-Za-z0-9]+", "%s %s" % (note.get("item", ""), note.get("text", ""))))
+    return any(a in words or ("_%s_" % a) in "_%s_" % note.get("item", "") for a in absent)
+
+
+MONTHS = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec"
+DATE = re.compile(r"\b\d{1,2} (?:%s)[a-z]*\b|\b(?:%s)[a-z]* \d{1,2}\b|\b\d{4}-\d{2}-\d{2}\b" % (MONTHS, MONTHS))
+
+
+def dated_value(text):
+    """True when a text gives a date and, besides the date, a value (a number that is not part of a name)."""
+    if not DATE.search(text):
+        return False
+    rest = DATE.sub(" ", text)
+    rest = re.sub(r"\b\d{1,2}:\d{2}(?::\d{2})?\b", " ", rest)                       # times of day
+    rest = re.sub(r"\b\w*[A-Za-z]\w*_\w*\b|\b\w*_\w*[A-Za-z]\w*\b", " ", rest)     # channel names
+    rest = re.sub(r"\b\d+[A-Z]+\d*\b|\b[A-Z]+\d+[A-Z]*\b", " ", rest)            # station and unit names: 1200N, UPS2, PC8
+    return bool(re.search(r"\d", rest))
+
+
 def material(report, habits, known, pending, refused, previous, limits=""):
     parts = ["REPORT OF THE PERIOD (written by the supervisor program)\n" + report[:MAX_REPORT]]
     if len(report) > MAX_REPORT:
         parts[0] += "\n[report cut here: %d more characters]" % (len(report) - MAX_REPORT)
     parts.append("HABITS OF THE STATUSES OVER THE PAST WEEKS\n" + (habits or "none yet"))
-    fmt = lambda ns: "\n".join("- %s, %s: %s" % (n["task"], n["item"], n["text"]) for n in ns) or "none"
+    absent = _not_installed()
+    fmt = lambda ns: "\n".join("- %s, %s: %s" % (n["task"], n["item"], n["text"]) for n in ns
+                               if not about_absent(n, absent)) or "none"
     parts.append("NOTES ACCEPTED BY THE PEOPLE IN CHARGE\n" + fmt(known))
     parts.append("NOTES ALREADY PROPOSED, WAITING\n" + fmt(pending))
     parts.append("NOTES REFUSED (do not propose them again)\n" + fmt(refused))
@@ -103,7 +137,10 @@ def ask(text, timeout=1800):
     return str(got.get("synthesis", "")).strip(), props[:5], tunes[:3]
 
 
-def checked(props, report, habits):
-    """Keep only the proposals about something that is in the material: a channel-like item must appear in it."""
+def checked(props, report, habits, absent=None):
+    """Keep only the proposals about something that is in the material (a channel-like item must appear in it), that
+    give a value and a date, and that are not about a station not installed."""
     seen = report + "\n" + habits
-    return [p for p in props if not (p["item"].isupper() and "_" in p["item"]) or p["item"] in seen]
+    absent = _not_installed() if absent is None else absent
+    return [p for p in props if (not (p["item"].isupper() and "_" in p["item"]) or p["item"] in seen)
+            and dated_value("%s %s" % (p["text"], p.get("basis", ""))) and not about_absent(p, absent)]

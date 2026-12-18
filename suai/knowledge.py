@@ -70,6 +70,8 @@ def learn(db, events, first_poll, now):
     while w < now:
         weeks.append(w)
         w += WEEK
+    from . import instability
+    events = [e for e in events if not e["channel"].startswith(instability.not_installed())]   # stations not installed
     db.execute("DELETE FROM habits")
     for w in weeks:
         acc = {}
@@ -79,7 +81,8 @@ def learn(db, events, first_poll, now):
                 continue
             k = (e["channel"], e["kind"])
             n, s = acc.get(k, (0, 0.0))[:2]
-            started = max(e["start"], first_poll) >= w          # counted once, in the week where it started
+            started = max(e["start"], first_poll) >= w and not e.get("preexisting")
+            # counted once, in the week where it started; a state already there when SuAI began to watch it is no start
             acc[k] = (n + (1 if started else 0), s + b - a, e["category"], e["label"].strip())
         db.executemany("INSERT INTO habits VALUES (?,?,?,?,?,?,?)",
                        [(_day(w), ch, cat, label, kind, n, s) for (ch, kind), (n, s, cat, label) in acc.items()])
@@ -110,7 +113,7 @@ def habits_text(db, limit=60):
     for ch, cat, label, kind, nw, n, s in rows[:limit]:
         share = s / max(1.0, last - first)
         out.append("%s %s (%s)%s: not normal in %d of %d weeks, %s, %s" % (
-            cat, label, ch, " [no data]" if kind == "nodata" else "", nw, len(weeks), "once" if n == 1 else "%d times" % n,
+            cat, label, ch, " [no data]" if kind == "nodata" else "", nw, len(weeks), "already so when SuAI started watching it" if n == 0 else "once" if n == 1 else "%d times" % n,
             "all the time" if share > 0.97 else "%.0f h in total" % (s / 3600) if s >= 5400 else "%d min in total" % round(s / 60)))
     if len(rows) > limit:
         out.append("... and %d more statuses." % (len(rows) - limit))

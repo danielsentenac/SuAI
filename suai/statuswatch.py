@@ -840,6 +840,8 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
     dead = tuple(e["channel"][:-len(suf)] + "_" for e in events for suf in ("_COM_ST", "_RackStatus")
                  if e["end"] is None and e["kind"] == "anomaly" and e["channel"].endswith(suf))
     events = [e for e in events if not (e["kind"] == "nodata" and e["channel"].startswith(dead))]
+    from . import instability
+    events = [e for e in events if not e["channel"].startswith(instability.not_installed())]   # never have data
     for e in events:
         end = e["end"]
         if end is not None and end < t0:
@@ -881,10 +883,12 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
     out.append("")
     out.append("OLDER ANOMALIES THAT CLEARED (%d)" % len(cleared))
     for e in cleared:
-        since = "before the watch started" if e["preexisting"] else _when(e["start"])
+        since = ("before SuAI watched it (watched from %s)" % _when(e["start"])) if e["preexisting"] else _when(e["start"])
         out.append("  %s   present since %s, cleared %s%s" % (_name(e), since, _when(e["end"]), tag(e)))
     out.append("")
     out.append("STILL PRESENT, NOT YET KNOWN (%d)" % len(ongoing))
+    if any(e["preexisting"] for e in ongoing):
+        out.append("  (\"at least\": already so when SuAI started watching it; the true start is unknown)")
     for e in ongoing:
         since = "at least " if e["preexisting"] else ""
         out.append("  %s = %s   for %s%s%s" % (_name(e), _value(e), since, _dur(now - e["start"]), tag(e)))
@@ -896,6 +900,8 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
     if full:
         allknown = became_known + known
         out.append("ALL KNOWN ITEMS (%d)" % len(allknown))
+        if any(e["preexisting"] for e in allknown):
+            out.append("  (\"at least\": already so when SuAI started watching it; the true start is unknown)")
         for e in sorted(allknown, key=lambda x: x["start"]):
             since = "at least " if e["preexisting"] else ""
             out.append("  %s = %s   for %s%s%s" % (_name(e), _value(e), since, _dur(now - e["start"]), tag(e)))

@@ -265,9 +265,33 @@ def test_knowledge_habits_notes_and_report_marks(tmp_path):
     assert knowledge.annotate(line, knowledge.notes(db, "accepted")).endswith("[known: note %d]" % i)
     j = knowledge.add(db, "VACUUM", "PR tower", "Gd1 is in sensor error; Gc1 gives the state")
     assert [n["state"] for n in knowledge.notes(db)] == ["accepted", "accepted"] and j
-    props = [{"task": "VACUUM", "item": "VAC_INVENTED_ST", "text": "x", "basis": ""}, {"task": "VACUUM", "item": "VAC_X_ST", "text": "y", "basis": ""}]
-    assert [q["item"] for q in llm.checked(props, "report naming VAC_X_ST", "")] == ["VAC_X_ST"]
+    props = [{"task": "VACUUM", "item": "VAC_INVENTED_ST", "text": "x = 2 on 14 Dec", "basis": ""},
+             {"task": "VACUUM", "item": "VAC_X_ST", "text": "reads 0 since 14 Dec", "basis": ""},
+             {"task": "VACUUM", "item": "VAC_X_ST", "text": "is often not normal", "basis": "1 of 3 weeks"}]   # no date
+    assert [q["text"] for q in llm.checked(props, "report naming VAC_X_ST", "", absent=[])] == ["reads 0 since 14 Dec"]
     assert llm.available() == ""                                                       # no model configured in the tests
+
+
+def test_model_material_leaves_out_absent_stations_and_preexisting_starts(tmp_path):
+    from suai import knowledge, llm
+
+    db = knowledge.open_db(tmp_path)
+    t0 = knowledge.monday(1797000000)
+    ev = lambda ch, a, pre: {"channel": ch, "category": "Valve", "label": ch, "kind": "anomaly", "start": a, "end": None, "preexisting": pre}
+    knowledge.learn(db, [ev("VAC_TUBE300N_V21ST", t0 + 10, 1), ev("VAC_LINK_PR_P21_SPEED", t0 + 86400, 1),
+                         ev("VAC_TOWERBS_V72ST", t0 + 7200, 0)], t0, t0 + 2 * 86400)
+    text = knowledge.habits_text(db)
+    assert "TUBE300N" not in text                                              # config/not_installed.txt
+    assert "VAC_LINK_PR_P21_SPEED): not normal in 1 of 1 weeks, already so when SuAI started watching it" in text
+    assert "VAC_TOWERBS_V72ST): not normal in 1 of 1 weeks, once" in text
+    absent = ["TUBE300N", "TUBE300W", "TUBE0W"]
+    notes = [{"task": "VACUUM", "item": "VAC_TUBE300N_V21ST", "text": "never has data"},
+             {"task": "VACUUM", "item": "300 m stations", "text": "TUBE300W is not installed"},
+             {"task": "VACUUM", "item": "VAC_SQZ300N_V22ST", "text": "closed on purpose"}]
+    assert [llm.about_absent(n, absent) for n in notes] == [True, True, False]
+    assert llm.dated_value("VAC_LINK_PR_P21_SPEED at 401 Hz since Fri 18 Dec 09:37")
+    assert not llm.dated_value("UPS2 of 1200N cut on 14 Dec 08:08")             # names and times are no value
+    assert not llm.dated_value("VAC_X_ST = 3.2e-9 mbar")                       # no date
 
 
 def test_logbook_section_of_a_task_and_summer_time(monkeypatch):
