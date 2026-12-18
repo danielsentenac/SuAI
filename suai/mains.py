@@ -75,8 +75,20 @@ def measure_other_boards(store, now, days):
             ok = np.isfinite(p)
             # a minute counts as without power when its mean is below DEAD: the meters read 0 for 1-4 s now and then
             # while the board's lines keep their power (West arm board, 10-11 Nov 2026)
-            row["data"] = {"level": float(np.median(p[ok])), "lowest": float(np.nanmin(p[ok])), "dead": int((ok & (p < DEAD)).sum()),
+            row["data"] = {"level": float(np.median(p[ok])), "lowest": float(np.nanmin(p[ok])), "highest": float(np.nanmax(p[ok])),
+                           "dead": int((ok & (p < DEAD)).sum()),
                            "spans": [(a, int(round((e - a) / 60))) for a, e in _spans(t, ok & (p < DEAD))]}
+            # zeros on the first minutes after a stretch without data are the meters coming back, not a cut
+            # (NAB board, 18 Dec 2026 15:29, after three days without data)
+            after_gap = lambda a: (lambda i: i > 0 and not ok[i - 1])(int(np.searchsorted(t, a)))
+            back = [sp for sp in row["data"]["spans"] if after_gap(sp[0])]
+            if back:
+                row["data"]["spans"] = [sp for sp in row["data"]["spans"] if sp not in back]
+                row["data"]["dead"] -= sum(max(n, 1) for _a, n in back)
+                bad = np.zeros(len(p), bool)
+                for a0, n in back:
+                    bad |= (t >= a0) & (t < a0 + 60 * max(n, 1))
+                row["data"]["lowest"] = float(np.nanmin(p[ok & ~bad])) if (ok & ~bad).any() else row["data"]["lowest"]
             for x in lines:
                 j = names.index("INF_ELE_%s_%s_Ptot_rms" % (b, x))
                 q = m["mean"][:, j]

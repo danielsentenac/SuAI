@@ -822,6 +822,9 @@ def chip(x, y, u, r):
     return "<g>%s<title>%s</title></g>" % (out, esc(r["tip"]))
 
 
+MID_BUILDINGS = {"NAB": "North arm 1500 m building (NAB)", "WAB": "West arm 1500 m building (WAB)"}
+
+
 def silence_since(data, channel):
     """', silent since X UTC' or ', already silent when SuAI started watching it, X UTC' from the status watch, or ''."""
     p = pathlib.Path(data) / "status.sqlite"
@@ -986,10 +989,19 @@ def power(args):
     trs = ""
     for r in net:
         for k, x in (("Mains (IPS)", r["IPS"]), ("UPS output", r["UPS"])):
+            v = lambda y: "–" if y is None else "%s V" % rms(y)
             trs += "<tr><td>%s</td><td>%s</td><td><code>ENV_%s_%s_VOLT_R/S/T_max</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
                 esc(r["place"]), k, r["building"], "IPS" if k.startswith("Mains") else "UPS",
-                rms(x["level"] if x else None), rms(x["low"] if x else None), rms(x["high"] if x else None),
+                v(x["level"] if x else None), v(x["low"] if x else None), v(x["high"] if x else None),
                 "–" if not x else len(x["cuts"]), "–" if not x else x["out"])
+    kw = lambda y: "–" if y is None else "%.1f kW" % (y / 1000)
+    for r in mains_task.measure_other_boards(Store(args.data), now, days):    # 1500 m buildings: no voltage probe there
+        if r["board"] not in MID_BUILDINGS:
+            continue
+        x = r["data"]
+        trs += "<tr><td>%s</td><td>Mains (board power)</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
+            MID_BUILDINGS[r["board"]], r["channel"], kw(x and x["level"]), kw(x and x["lowest"]), kw(x and x["highest"]),
+            "–" if not x else len(x["spans"]), "–" if not x else x["dead"])
     f = lambda v: "–" if v is None or not np.isfinite(v) else "%.0f" % v
     trb = "".join("<tr><td>%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
         esc(r["place"]), r["channels"][0].replace("V1N", "V1N/V2N/V3N"), f(r["data"]["level"] if r["data"] else None),
@@ -1001,10 +1013,12 @@ def power(args):
              'for twelve hours from 231 to 248 V, generator 1 took the load at about 241 V and the change-over switch failed at 248 V.</p></section>') % (
         mains_task.HIGH, trb, mains_task.HOLD, mains_task.HIGH)
     body += ('<section class="card"><h2>Mains and UPS output, per building</h2><div class="scroll"><table class="list"><thead><tr><th>Building</th><th>Network</th><th>Channels</th>'
-             '<th class=n>Level, V</th><th class=n>Lowest, V</th><th class=n>Highest, V</th><th class=n>Interruptions</th><th class=n>Minutes outside &plusmn;10 %%</th></tr></thead><tbody>%s</tbody></table></div>'
+             '<th class=n>Level</th><th class=n>Lowest</th><th class=n>Highest</th><th class=n>Interruptions</th><th class=n>Minutes outside &plusmn;10 %%</th></tr></thead><tbody>%s</tbody></table></div>'
              '<p class="small" style="margin-top:10px">Voltage probes, independent of the UPS units: the peak of each second, given here as rms, not calibrated (to be read as relative). '
+             'The 1500 m buildings have no voltage probe: their row is the total power taken by their main board (minute means); an interruption is a '
+             'drop below %.0f kW, and the last column then counts the minutes without power. '
              'The Central Building, and the buildings around it with the offices, take their UPS power from the largest batteries of the site, in the Technical Building '
-             '(<code>TB_UPS1</code>, <code>TB_UPS3</code>); the Technical Building itself has no voltage probe.</p></section>') % trs
+             '(<code>TB_UPS1</code>, <code>TB_UPS3</code>); the Technical Building itself has no voltage probe.</p></section>') % (trs, mains_task.DEAD / 1000)
     num = lambda v, f="%.0f": "–" if v is None else f % v
     trs = ""
     for u in units:

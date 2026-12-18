@@ -913,3 +913,20 @@ def test_nab_lines_are_watched_for_their_data_only():
         r = rules["INF_ELE_NAB_%s_Ptot_rms" % x]
         assert r["rule"] == "data" and r["category"] == "Board"
     assert status.breaks("data", "0") is False and status.breaks("data", "NOTEXIST") is None
+
+
+def test_zeros_when_a_board_meter_comes_back_are_no_cut():
+    """NAB, 18 Dec 2026 15:29: three days without data, then two minutes at 0 W before the real reading."""
+    from suai import mains
+
+    class S:
+        def read_minutes(self, names, t0, t1):
+            t = np.arange(t0, t1, 60.0)
+            mean = np.full((len(t), len(names)), 12000.0)
+            k = names.index("INF_ELE_NAB_QGBT_Ptot_rms")
+            mean[100:200, k] = np.nan                       # no data
+            mean[200:202, k] = 0.0                          # the meter coming back
+            mean[300:303, k] = 0.0                          # a real cut
+            return {"t": t, "mean": mean, "min": mean}
+    r = next(x for x in mains.measure_other_boards(S(), 1797000000, 1) if x["board"] == "NAB")["data"]
+    assert len(r["spans"]) == 1 and r["dead"] == 3
