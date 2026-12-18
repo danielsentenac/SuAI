@@ -38,13 +38,13 @@ def test_registration_and_who_receives(tmp_path):
         people.register(tmp_path, "A", "not an address", "HIGH")
     assert people.register(tmp_path, "Ann High", "ann@example.org", "HIGH") == "added"
     people.register(tmp_path, "Bob Low", "bob@example.org", "low")
-    people.register(tmp_path, "Cy", "base@example.org", "MEDIUM")          # the address of mail.conf, now with a level
     assert people.register(tmp_path, "Ann High", "ANN@example.org", "HIGH") == "changed"
-    assert sorted(people.recipients(tmp_path, "base@example.org", "HIGH")) == ["ann@example.org", "base@example.org", "bob@example.org"]
-    assert sorted(people.recipients(tmp_path, "base@example.org", "LOW")) == ["bob@example.org"]
-    assert len(people.recipients(tmp_path, "base@example.org", None)) == 3     # reports: everyone
+    assert sorted(people.recipients(tmp_path, "base@example.org", "HIGH")) == ["ann@example.org", "bob@example.org"]   # mail.conf left out
+    assert people.recipients(tmp_path, "base@example.org", "LOW") == ["bob@example.org"]
+    assert len(people.recipients(tmp_path, "base@example.org", None)) == 2     # reports: everyone registered
     assert people.mask("ann@example.org") == "a...@example.org"
-    assert people.remove(tmp_path, "bob@example.org") and people.recipients(tmp_path, "other@example.org", "LOW") == ["other@example.org"]
+    people.remove(tmp_path, "bob@example.org")
+    assert people.remove(tmp_path, "ann@example.org") and people.recipients(tmp_path, "base@example.org", "LOW") == ["base@example.org"]
 
 
 def test_an_alert_is_mailed_once_a_week(tmp_path, monkeypatch):
@@ -58,14 +58,11 @@ def test_an_alert_is_mailed_once_a_week(tmp_path, monkeypatch):
     mailer.send(c, "[SuAI] Pressure watch: 1 new item", "b")                    # items mailed once by the watch itself
     mailer.send(c, "[SuAI] Pressure watch: 1 new item", "b")
     mailer.send(c, "[SuAI] Weekly report, 21 Dec 2026", "b", alert=False)      # reports: everyone, every time
-    assert sent == [("base@example.org", "[SuAI] HVAC: 1500 W fiber lab cold 17.0"),
-                    ("ann@example.org, base@example.org", "[SuAI] UPS on battery: TB_UPS1"),
-                    ("base@example.org", "[SuAI] Pressure watch: 1 new item"),
-                    ("base@example.org", "[SuAI] Pressure watch: 1 new item"),
-                    ("ann@example.org, base@example.org", "[SuAI] Weekly report, 21 Dec 2026")]
+    assert sent == [("ann@example.org", "[SuAI] UPS on battery: TB_UPS1"),
+                    ("ann@example.org", "[SuAI] Weekly report, 21 Dec 2026")]
     from suai import alertlog
     _, rows = alertlog.between(tmp_path, 0, time.time() + 1)
-    assert rows[1][2].startswith("not resent: mailed on")
+    assert rows[0][2] == "kept: nobody receives MEDIUM alerts" and rows[1][2].startswith("not resent: mailed on")
 
 
 def test_a_failed_alert_may_be_tried_again(tmp_path, monkeypatch):

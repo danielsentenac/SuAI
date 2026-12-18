@@ -388,7 +388,7 @@ def settings_page(out, data, now):
         esc(p["name"]), esc(people.mask(p["email"])), p["level"], stamp(p["changed"], "%d %b %Y")) for p in ps)
     body += ('<section class="card"><h2>Registered: %d</h2>%s</section>' % (len(ps), (
         '<table class="list"><thead><tr><th>Name</th><th>Address</th><th>Level</th><th>Since</th></tr></thead><tbody>%s</tbody></table>' % rows)
-        if ps else "<p>Nobody yet: the alerts go to the address of the mail configuration of the supervisor computer.</p>"))
+        if ps else "<p>Nobody yet: the alerts go to the address of the mail configuration of the supervisor computer, until someone registers.</p>"))
     if know:
         body += ('<section class="card teach"><h2>Register, or change your level</h2>'
                  '<form class="reg" method="post" action="%s/register">'

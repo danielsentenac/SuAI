@@ -6,7 +6,7 @@ people.sqlite in the data folder, never in the repository. Levels:
   MEDIUM  also the alerts to look at within the day (HVAC, pressures, clean rooms, ...)
   LOW     every alert, also the informative ones (one instrument not communicating, venting air, ...)
 The reports (weekly, monthly, short weekly mail) go to everyone registered, whatever the level.
-The address of mail.conf ("to") keeps receiving everything as before, unless it is registered with a level.
+The address of mail.conf ("to") receives everything only while nobody is registered.
 
 The level of an alert comes from config/alert_levels.csv: the first line whose pattern matches the subject (without
 "[SuAI] "; * stands for any text) gives it. The same file says whether the once-a-week rule applies: an alert mailed
@@ -92,12 +92,11 @@ def receives(person_level, alert_level):
 
 def recipients(data, base_to, level=None):
     """Addresses for an alert of `level`, or for a report (level None: everyone). base_to: the "to" of mail.conf,
-    which receives everything unless it is registered with a level."""
+    used only while nobody is registered."""
     ps = everyone(data)
-    known = {p["email"] for p in ps}
-    out = [p["email"] for p in ps if level is None or receives(p["level"], level)]
-    out += [a.strip() for a in base_to.split(",") if a.strip() and a.strip().lower() not in known]
-    return out
+    if not ps:
+        return [a.strip() for a in base_to.split(",") if a.strip()]
+    return [p["email"] for p in ps if level is None or receives(p["level"], level)]
 
 
 # --- levels of the alerts -------------------------------------------------------------------------------------------
