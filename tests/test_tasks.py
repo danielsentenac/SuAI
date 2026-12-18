@@ -839,3 +839,13 @@ def test_o2_status_meaning():
     assert status_text(128) == "normal working"
     assert status_text(1025) == "fault to be reset + fault (or module offline)"
     assert status_text(640) == "test/maintenance + normal working"
+
+
+def test_layout_of_the_vacuum_system():
+    from suai import layout
+    text = layout.text()
+    assert "TUBELAL1200N - LAB1500N - TUBELAL1800N" in text
+    assert "TOWERDET - SQZDET1 -[VAC_SQZDET1_VPST]- SQZDET2" in text
+    assert ("TOWERNI", "VAC_VALVECENTRAL_VNSST", "CB") in layout.neighbours("TOWERBS")
+    lines = {r["line"] for r in layout.rows()}
+    assert lines == {"CB", "MC", "NORTH", "WEST", "SQZ"}

@@ -104,6 +104,10 @@ def material(report, habits, known, pending, refused, previous, limits=""):
     parts = ["REPORT OF THE PERIOD (written by the supervisor program)\n" + report[:MAX_REPORT]]
     if len(report) > MAX_REPORT:
         parts[0] += "\n[report cut here: %d more characters]" % (len(report) - MAX_REPORT)
+    from . import layout
+    plan = layout.text()
+    if plan:
+        parts.append("LAYOUT OF THE VACUUM SYSTEM (what is connected to what, in order along each line)\n" + plan)
     parts.append("HABITS OF THE STATUSES OVER THE PAST WEEKS\n" + (habits or "none yet"))
     absent = _not_installed()
     fmt = lambda ns: "\n".join("- %s, %s: %s" % (n["task"], n["item"], n["text"]) for n in ns

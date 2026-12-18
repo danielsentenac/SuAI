@@ -23,7 +23,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import knowledge, llm, reportdb, site, tuning
+from . import layout, knowledge, llm, reportdb, site, tuning
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TASKS = llm.TASKS
@@ -86,6 +86,7 @@ def material(db, data, task, text, channels):
         "TASK CHOSEN BY THE PERSON: %s" % task,
         "MESSAGE OF THE PERSON\n" + text,
         "NOTES ALREADY ACCEPTED\n" + fmt(knowledge.notes(db, "accepted")),
+        "LAYOUT OF THE VACUUM SYSTEM (what is connected to what, in order along each line)\n" + (layout.text() or "none"),
         "CHANNEL NAMES THAT SHARE A WORD WITH THE MESSAGE\n" + ("\n".join(near) or "none"),
         "LINES OF THE LAST WEEKLY REPORT THAT SHARE A WORD WITH THE MESSAGE\n" + ("\n".join(lines) or "none")])
 
