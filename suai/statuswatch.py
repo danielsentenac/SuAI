@@ -554,13 +554,13 @@ def ups_silent_mail(units, total, desc, values, others=()):
         return out
 
     many = silent >= max(3, total // 2)
-    lines = ["These UPS units have not communicated with the UPS server (UpsServer3) for more than %d minutes:" % (
+    lines = ["NEWLY NOT COMMUNICATING: these UPS units have not communicated with the UPS server (UpsServer3) for more than %d minutes:" % (
                  ups.SILENT_AFTER // 60), ""]
     pre = {o[0] for o in others if o[3]}
     for i, u, start in units:
         lines += unit(u, ("already silent when SuAI started watching it, %s UTC" if i in pre else "silent since %s UTC") % day(start))
     if rest:
-        lines += ["", "Also not communicating, already announced:"]
+        lines += ["", "ALREADY NOT COMMUNICATING (announced before, still silent):"]
         for _, u, start, pre, told in rest:
             since = ("already silent when SuAI started watching it, %s UTC" if pre else "silent since %s UTC") % day(start)
             lines += unit(u, since + ("; announced %s" % time.strftime("%d %b", time.gmtime(told)) if told else ""))
@@ -573,7 +573,7 @@ def ups_silent_mail(units, total, desc, values, others=()):
     else:
         lines += ["", "Check the communication card and the network connection of the unit, and restart it."]
     subject = ("[SuAI] UPS server: %d of %d UPS not communicating" % (silent, total) if many
-               else "[SuAI] UPS not communicating: %s" % ", ".join(names + [o[1] for o in rest]))
+               else "[SuAI] UPS not communicating: %s%s" % (", ".join(names), "; already silent: %s" % ", ".join(o[1] for o in rest) if rest else ""))
     return subject, "\n".join(lines) + "\n"
 
 

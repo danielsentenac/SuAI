@@ -497,7 +497,8 @@ def test_ups_stops_communicating(tmp_path):
     tr.update(t + 10000, rules, dict(lost, INF_CB_UPS1_COM_ST="-2"))
     tr.mark_mailed([i for i, _, _ in tr.ups_silent(t + 10600)], t + 10600)
     tr.update(t + 20000, rules, dict(lost, INF_CB_UPS1_COM_ST="NOTEXIST"))
-    tr.update(t + 20060, rules, dict(lost, INF_CB_UPS1_COM_ST="-2"))
+    tr.update(t + 20060, rules, dict(lost, INF_CB_UPS1_COM_ST="-1"))    # -2, no data, -1, -2 as on 17 Dec: one silence
+    tr.update(t + 20070, rules, dict(lost, INF_CB_UPS1_COM_ST="-2"))
     assert tr.ups_silent(t + 21000) == []
     tr.update(t + 20100, rules + [{"category": "Rack", "label": "CB UPS2", "channel": "INF_CB_UPS2_COM_ST",
                                    "rule": "in:-1|-2", "limit": ""}], dict(lost, INF_CB_UPS1_COM_ST="-2", INF_CB_UPS2_COM_ST="-2"))
@@ -508,8 +509,9 @@ def test_ups_stops_communicating(tmp_path):
     every = [e for e in tr.ups_silent_all() if e[1] != "CB_UPS2"]
     assert [(u, s) for _, u, s, _, _ in every] == [("N330_UPS", t + 9000), ("CB_UPS1", t + 10000)]
     subject, text = statuswatch.ups_silent_mail([(9, "WE_UPS1", t + 30000)], 38, {}, {}, every)
-    assert subject == "[SuAI] UPS not communicating: WE_UPS1, N330_UPS, CB_UPS1"
-    assert "already announced" in text and "CB_UPS1" in text and "INF_CB_UPS1_COM_ST" in text
+    assert subject == "[SuAI] UPS not communicating: WE_UPS1; already silent: N330_UPS, CB_UPS1"   # new apart from old
+    assert text.index("NEWLY NOT COMMUNICATING") < text.index("WE_UPS1") < text.index("ALREADY NOT COMMUNICATING") < text.index("N330_UPS")
+    assert "announced before" in text and "CB_UPS1" in text and "INF_CB_UPS1_COM_ST" in text
     subject, text = statuswatch.ups_silent_mail([(1, "N%d_UPS" % k, t) for k in range(20)], 38, {}, {})
     assert subject == "[SuAI] UPS server: 20 of 38 UPS not communicating" and "server itself" in text
 
