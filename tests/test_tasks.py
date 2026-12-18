@@ -903,3 +903,13 @@ def test_alerts_card_says_what_is_the_state_now(tmp_path):
     st = build_site.present_state(str(tmp_path), rows)
     assert st[0].startswith("over since") and st[1] == "<b>still present</b>"   # the link only, not its 2 channels
     assert st[2].startswith("back since") and st[3] == "running" and 4 not in st
+
+
+def test_nab_lines_are_watched_for_their_data_only():
+    """The four outgoing lines of the NAB board: a line can read 0 W; only the loss of its data is an event."""
+    from suai import statuswatch, status
+    rules = {r["channel"]: r for r in statuswatch.load_rules("config/status_rules.csv")}
+    for x in ("OFFIC", "CDZ", "LABV", "QT1"):
+        r = rules["INF_ELE_NAB_%s_Ptot_rms" % x]
+        assert r["rule"] == "data" and r["category"] == "Board"
+    assert status.breaks("data", "0") is False and status.breaks("data", "NOTEXIST") is None

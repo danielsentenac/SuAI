@@ -1223,6 +1223,10 @@ Switch,Technical Building 1 changeover switch DID NOT TRANSFER,SUAI_TEB1_SWITCH,
 Switch,Technical Building 1 board without grid,SUAI_TEB1_SWITCH,in:3,
 Board,Technical Building board 2 without power,INF_ELE_TEB2_QGBT_Ptot_rms,lt_min,1000
 Board,NAB board (North arm) without power,INF_ELE_NAB_QGBT_Ptot_rms,lt_min,1000
+Board,NAB board (North arm) line OFFIC,INF_ELE_NAB_OFFIC_Ptot_rms,data,
+Board,NAB board (North arm) line CDZ,INF_ELE_NAB_CDZ_Ptot_rms,data,
+Board,NAB board (North arm) line LABV,INF_ELE_NAB_LABV_Ptot_rms,data,
+Board,NAB board (North arm) line QT1,INF_ELE_NAB_QT1_Ptot_rms,data,
 Board,WAB board (West arm) without power,INF_ELE_WAB_QGBT_Ptot_rms,lt_min,1000
 Boiler,TB boiler (LPG): water out,INF_TB_HEATER_PRI_OUT_TE,below,50
 Boiler,TB heating supply to CEB,INF_TB_HEATER_CEB_OUT_TE,below,50

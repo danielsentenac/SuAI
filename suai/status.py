@@ -55,6 +55,8 @@ def breaks(rule, value, limit=""):
         return None
     if rule.startswith("in:"):
         return any(x == float(c) for c in rule[3:].split("|"))
+    if rule == "data":                  # only that the channel keeps coming (a line can truly read 0): never an anomaly
+        return False
     if rule == "ne0":
         return x != 0
     if rule == "ne1":
