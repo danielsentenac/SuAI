@@ -480,6 +480,17 @@ def knowledge_page(out, data, now):
     return len(acc), len(prop)
 
 
+GEAR = ('<a class="gear" href="settings.html" title="Settings: who receives the mails, at which alert level" aria-label="Settings">'
+        '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6'
+        '-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1'
+        'a7.4 7.4 0 0 0 1.7 1L11 21h4l.3-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" '
+        'transform="translate(-1 0)"/></svg><span>Settings</span></a>')
+GEAR_CSS = """
+a.gear { position:absolute; top:18px; right:24px; display:flex; align-items:center; gap:6px; color:var(--muted); text-decoration:none; font-size:13.5px; }
+a.gear:hover { color:inherit; } main { position:relative; }
+"""
+
+
 def landing(out, made, rows, now, known=None, registered=None):
     docs = cards(made, only="docs")
     if registered is not None:
@@ -494,7 +505,10 @@ def landing(out, made, rows, now, known=None, registered=None):
         history(rows, "monthly", "No monthly report stored yet. One is sent on the 1st of each month at 07:00."))
     lead = ("Read-only supervisor of the Virgo vacuum, clean rooms, safety sensors, power supplies and air conditioning. "
             "It watches and warns; it never sends a command. Page built on %s." % stamp(now))
-    (out / "index.html").write_text(shell("SuAI: Tasks and History", lead, body, ""))
+    page = shell("SuAI: Tasks and History", lead, body, "")
+    if registered is not None:                                  # a gear at the top right, to the settings page
+        page = page.replace("</style>", GEAR_CSS + "</style>", 1).replace("<main>", "<main>\n" + GEAR, 1)
+    (out / "index.html").write_text(page)
 
 
 def publish(out):
