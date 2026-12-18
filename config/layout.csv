@@ -2,7 +2,9 @@
 # Supervisor (CB.fxml, TUBEN.fxml, TUBE.fxml, SQZ.fxml, TUBEMC.fxml, Supervisor.fxml), December 2026.
 # One row per connection, written from the Central Building outwards. An item is named as its rack in the channels
 # (VAC_<item>_...) when it has one. via = valve between the two (status channel when known; "+" = valves in series;
-# empty = the same vacuum, e.g. stations along a tube). source: fxml, or channels when only the channel names place it.
+# empty = the same vacuum, e.g. stations along a tube). source: fxml, or person when told by the people in charge.
+# ASIDE: not on the main tube. TUBE1500W is an experimental tube near the main west tube at mid arm, not in the
+# Vacuum Supervisor. LINK_DET is not a station: it names the RGA of the DET tower, whose controller is in the LINK rack.
 line;a;b;via;source
 CB;TOWERBS;TOWERNI;VAC_VALVECENTRAL_VNSST;fxml
 CB;TOWERBS;TOWERWI;VAC_VALVECENTRAL_VWSST;fxml
@@ -19,7 +21,7 @@ CB;TOWERPR;LINK_PR;;fxml
 CB;TOWERSR;LINK_SR;;fxml
 CB;TOWERNI;LINK_NI;;fxml
 CB;TOWERWI;LINK_WI;;fxml
-CB;TOWERDET;LINK_DET;;channels
+CB;TOWERDET;LINK_DET;;person
 MC;TOWERIB;TUBEMC;VAC_VALVECENTRAL_VLIST;fxml
 MC;TUBEMC;TOWERMC;VMC;fxml
 NORTH;TOWERNI;CRYONI;VAC_CRYONI_VCRYOST;fxml
@@ -37,8 +39,8 @@ WEST;TOWERWI;CRYOWI;VAC_CRYOWI_VCRYOST;fxml
 WEST;CRYOWI;TUBE300W;VAC_VALVEBIGWI_ST;fxml
 WEST;TUBE300W;TUBELAL600W;;fxml
 WEST;TUBELAL600W;TUBELAL1200W;;fxml
-WEST;TUBELAL1200W;TUBE1500W;;channels
-WEST;TUBE1500W;TUBELAL1800W;;channels
+WEST;TUBELAL1200W;TUBELAL1800W;;fxml
+ASIDE;TUBELAL1200W;TUBE1500W;;person
 WEST;TUBELAL1800W;TUBELAL2400W;;fxml
 WEST;TUBELAL2400W;TUBELAL3000W;;fxml
 WEST;TUBELAL3000W;CRYOWE;VAC_VALVEBIGWE_ST;fxml

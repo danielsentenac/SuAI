@@ -848,4 +848,6 @@ def test_layout_of_the_vacuum_system():
     assert "TOWERDET - SQZDET1 -[VAC_SQZDET1_VPST]- SQZDET2" in text
     assert ("TOWERNI", "VAC_VALVECENTRAL_VNSST", "CB") in layout.neighbours("TOWERBS")
     lines = {r["line"] for r in layout.rows()}
-    assert lines == {"CB", "MC", "NORTH", "WEST", "SQZ"}
+    assert lines == {"CB", "MC", "NORTH", "WEST", "SQZ", "ASIDE"}
+    assert "TUBE1500W, beside TUBELAL1200W, not connected" in text
+    assert "TUBELAL1200W - TUBELAL1800W" in text and "TUBE1500W" not in text.split("West arm")[1].split("\n")[0]

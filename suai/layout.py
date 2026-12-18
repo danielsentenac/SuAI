@@ -8,7 +8,8 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LINES = {"CB": "Central Building (towers around BS)", "MC": "Mode cleaner", "NORTH": "North arm, from the CB to the North End",
-         "WEST": "West arm, from the CB to the West End", "SQZ": "Squeezing line, from the DET tower"}
+         "WEST": "West arm, from the CB to the West End", "SQZ": "Squeezing line, from the DET tower",
+         "ASIDE": "Not on the main tubes (TUBE1500W: experimental tube near the main west tube at mid arm)"}
 
 
 def rows(path=None):
@@ -36,6 +37,9 @@ def text(path=None):
     out = []
     for line in dict.fromkeys(r["line"] for r in rs):
         mine = [r for r in rs if r["line"] == line]
+        if line == "ASIDE":                                 # beside a line, not connected to it
+            out.append("%s: %s" % (LINES[line], ", ".join("%s, beside %s, not connected to it" % (r["b"], r["a"]) for r in mine)))
+            continue
         link = lambda r: " -[%s]- " % r["via"] if r["via"] else " - "
         chain, branches = [], []
         for r in mine:                                      # rows are written outwards: follow them while they chain
@@ -53,7 +57,8 @@ def text(path=None):
         out.append(s)
     if out:
         out.append("(Items are rack names: VAC_<item>_... ; -[X]- = valve X between them, - = same vacuum; "
-                   "TUBE300N, TUBE300W are not installed yet.)")
+                   "TUBE300N, TUBE300W are not installed yet; LINK_DET is the RGA of the DET tower, "
+                   "its controller in the LINK rack.)")
     return "\n".join(out)
 
 
