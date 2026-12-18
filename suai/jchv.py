@@ -168,6 +168,7 @@ def _post(url, body, timeout):
                     jar[name] = value
             if resp.status != 200:
                 raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, None)
+            _CONNS.__dict__.setdefault("fails", {})[key] = 0
             if resp.will_close:
                 con.close()
                 conns.pop(key, None)
@@ -181,7 +182,10 @@ def _post(url, body, timeout):
         except Exception:
             con.close()
             conns.pop(key, None)
-            jar.clear()               # a request that hung: start a new session, never queue behind it in the old one
+            fails = _CONNS.__dict__.setdefault("fails", {})
+            fails[key] = fails.get(key, 0) + 1
+            if fails[key] >= 2:       # failing again: start a new session, never queue behind a hung one; a single
+                jar.clear()           # short stall of the servlet keeps the session (one session for SuAI)
             raise
 
 
