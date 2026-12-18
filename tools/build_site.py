@@ -216,7 +216,7 @@ def cards(made, prefix="", only=None):
         when = made.get(name)
         if when is not None and (name in DOCS) == (only == "docs"):
             out += '<a href="%stasks/%s/index.html"><b>%s</b><span>%s</span><span class="when">%s %s</span></a>' % (
-                prefix, name, esc(title), esc(what), "state on" if how[0] == "plan" else "written on",
+                prefix, name, esc(title), esc(what), "state on" if how[0] == "plan" or len(how) > 2 else "written on",   # a copy redrawn with the data shows a state too
                 stamp(when, "%d %b %Y %H:%M UTC") + (" (could not be redrawn since)" if name in FAILED else ""))
     return out
 
