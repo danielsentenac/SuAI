@@ -1,0 +1,11 @@
+[Unit]
+Description=SuAI tower venting watch (CB towers: venting air flow, humidity, temperature)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/python3 -m suai.ventwatch run --data /var/lib/suai --mail @MAIL_CONF@

@@ -5,7 +5,11 @@ Vector<String> of values in the same order, followed by one extra element: the G
 time of the data. Only this read endpoint is used; the command servlet (jcmd) is
 never contacted.
 """
+import http.client
 import struct
+import threading
+import urllib.error
+import urllib.parse
 import urllib.request
 
 from . import site
@@ -128,12 +132,50 @@ def decode_values(data):
     return [r.string_or_ref() for _ in range(length)][:count]
 
 
+_CONNS = threading.local()
+
+
+def _post(url, body, timeout):
+    """POST on a connection kept open between reads (HTTP keep-alive, one per thread and server), so that a poll every
+    second does not leave a closed connection behind on the servlet's host each time. Reconnects once if the server
+    closed it meanwhile."""
+    u = urllib.parse.urlsplit(url)
+    key = (u.scheme, u.netloc)
+    conns = _CONNS.__dict__.setdefault("c", {})
+    path = u.path + ("?" + u.query if u.query else "")
+    for attempt in (0, 1):
+        con = conns.get(key)
+        if con is None:
+            cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+            con = conns[key] = cls(u.netloc, timeout=timeout)
+        con.timeout = timeout
+        if con.sock is not None:
+            con.sock.settimeout(timeout)
+        try:
+            con.request("POST", path, body=body, headers={"Content-Type": "application/octet-stream"})
+            resp = con.getresponse()
+            data = resp.read()
+            if resp.status != 200:
+                raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, None)
+            if resp.will_close:
+                con.close()
+                conns.pop(key, None)
+            return data
+        except (http.client.RemoteDisconnected, http.client.CannotSendRequest, ConnectionResetError,
+                BrokenPipeError, http.client.BadStatusLine) as exc:
+            con.close()
+            conns.pop(key, None)
+            if attempt:
+                raise exc
+        except Exception:
+            con.close()
+            conns.pop(key, None)
+            raise
+
+
 def fetch(names, url=DEFAULT_URL, timeout=8.0):
     """One read: returns (values, gps). values has one str per name; gps is int or None."""
-    req = urllib.request.Request(url, data=encode_names(names), method="POST",
-                                 headers={"Content-Type": "application/octet-stream"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        vals = decode_values(resp.read())
+    vals = decode_values(_post(url, encode_names(names), timeout))
     gps = None
     if len(vals) == len(names) + 1:
         try:
