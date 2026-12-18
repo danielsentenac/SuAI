@@ -680,6 +680,9 @@ def run(args):
     hvac_retry = 0.0
     ups_total = sum(1 for r in rules if r["channel"].startswith("INF_") and "UPS" in r["channel"] and r["channel"].endswith("_COM_ST"))
     held = {r["channel"] for r in rules if r["category"] == "Board"}    # board meters read 0 for 1-4 s now and then
+    from . import cycles
+    from .store import Store
+    smoother, learned_at = cycles.Smoother(), 0.0                     # chillers: judged over their learned cycle
     previous = {}
     root = pathlib.Path(args.data)
     root.mkdir(parents=True, exist_ok=True)
@@ -708,6 +711,17 @@ def run(args):
             else:
                 values = dict(zip(names, vals))
                 values[mains.SWITCH] = str(mains.switch_state(values))
+                if t0 - learned_at >= 6 * 3600:                 # the cycles learned again from the curve, 4 times a day
+                    learned_at = t0
+                    chans = sorted({r["channel"] for r in rules if r["category"] in cycles.CATEGORIES})
+                    try:
+                        smoother.cycles = cycles.learn_all(Store(args.data), chans, t0)
+                        log.info("cycles learned: %s", ", ".join("%s every %.0f min, %.1f to %.1f" % (
+                            c, x["period"] / 60, x["bottom"], x["top"]) for c, x in sorted(smoother.cycles.items())) or "none")
+                    except Exception as exc:
+                        log.warning("cycles not learned: %s", exc)
+                for c in smoother.cycles:
+                    values[c] = smoother.value(c, t0, values.get(c))
                 for c in held:                  # a board is without power only if two readings in a row say so
                     now_v, before = values.get(c), previous.get(c)
                     previous[c] = now_v

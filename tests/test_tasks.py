@@ -968,3 +968,20 @@ def test_anomaly_dates_go_to_their_own_column():
     w, t = site.split_when("15 Dec 09:38 UTC, SAS: overpressure lost; #70377  15 Dec 07:03")
     assert w == ["15 Dec 09:38"] and t == "SAS: overpressure lost; #70377  15 Dec 07:03"          # logbook times stay
     assert site.split_when("loop: further than 0.5 °C now.", 1797600000.0, 1797600030.0)[0] == ["now"]
+
+
+def test_a_chiller_sawtooth_is_judged_over_its_cycle():
+    """MCB chiller, 18 Dec 2026: 12.8 -> 16.8 °C every 19 min; the DMS limit (16 °C) is crossed at each top."""
+    from suai import cycles
+    t = np.arange(0, 3 * 86400, 60.0)
+    ph = (t / 60) % 19
+    saw = np.where(ph < 15, 12.8 + 4.0 * ph / 15, 16.8 - 4.0 * (ph - 15) / 4)
+    cyc = cycles.learn(t, saw, saw - 0.1, saw + 0.1)
+    assert abs(cyc["period"] - 19 * 60) <= 60 and 16.5 < cyc["top"] < 17.2 and 12.4 < cyc["bottom"] < 13.0
+    sm = cycles.Smoother()
+    sm.cycles = {"C": cyc}
+    out = [float(sm.value("C", float(x), "%.2f" % v)) for x, v in zip(np.arange(0, 7200, 10.0), np.interp(np.arange(0, 7200, 10.0), t, saw))]
+    assert max(out) < 16                                  # the tops are no longer readings above 16
+    assert float(sm.value("C", 7210.0, "18.5")) == 18.5    # beyond its usual top: the compressor did not start
+    flat = cycles.learn(t, np.full(len(t), 14.8), np.full(len(t), 14.7), np.full(len(t), 14.9))
+    assert flat is None                                   # a channel that does not cycle is judged as before

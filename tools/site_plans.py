@@ -1244,7 +1244,7 @@ def loop_chip(x, y, u, r):
 def plant_card(args, now, days):
     """The air-conditioning plant read by the infrastructure monitoring (rules of config/status_rules.csv in the HVAC
     categories): one table per kind, now / lowest / highest of the period, the limit that sends a mail, and a mark."""
-    from suai import statuswatch
+    from suai import statuswatch, cycles
     from suai.status import load_rules, breaks
     rules = [r for r in load_rules(str(ROOT / "config" / "status_rules.csv")) if r["category"] in statuswatch.HVAC_CATEGORIES]
     if not rules:
@@ -1261,12 +1261,22 @@ def plant_card(args, now, days):
             ok = np.isfinite(y) & (y != 0)
             lo = float(np.nanmin(d.col(r["channel"], "min")[ok])) if ok.any() else None
             hi = float(np.nanmax(d.col(r["channel"], "max")[ok])) if ok.any() else None
-            b = breaks(r["rule"], None if v is None else str(v), r["limit"])
+            judged, note = v, ""
+            cyc = cycles.learn(d.t[-cycles.DAYS * 1440:], y[-cycles.DAYS * 1440:], d.col(r["channel"], "min")[-cycles.DAYS * 1440:],
+                               d.col(r["channel"], "max")[-cycles.DAYS * 1440:]) if r["category"] in cycles.CATEGORIES and len(y) else None
+            if cyc and v is not None:                       # a cycling chiller: judged over its last cycle, as by the watch
+                k = int(round(cyc["period"] / 60))
+                last = y[-k:][np.isfinite(y[-k:])]
+                if len(last) and cyc["bottom"] - cycles.MARGIN <= v <= cyc["top"] + cycles.MARGIN:
+                    judged = float(last.mean())
+                note = '<br><span class="small">cycles every %.0f min, %.1f to %.1f; mean of the last cycle %.1f</span>' % (
+                    cyc["period"] / 60, cyc["bottom"], cyc["top"], judged)
+            b = breaks(r["rule"], None if judged is None else str(judged), r["limit"])
             state = "none" if b is None else "bad" if b else "ok"
             mark = '<svg width="16" height="16" viewBox="0 0 16 16">%s</svg>' % loop_chip(1, 8, {"label": ""}, {"state": state, "text": "", "tip": ""})
             n = lambda x: "–" if x is None else "%.1f" % x
-            trs += "<tr><td>%s</td><td>%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s %s</td></tr>" % (
-                mark, esc(r["label"]), r["channel"], n(v), n(lo), n(hi), "below" if r["rule"] == "below" else "above", r["limit"])
+            trs += "<tr><td>%s</td><td>%s%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s %s</td></tr>" % (
+                mark, esc(r["label"]), note, r["channel"], n(v), n(lo), n(hi), "below" if r["rule"] == "below" else "above", r["limit"])
         out += '<h3>%s</h3><div class="scroll"><table class="list"><thead><tr><th></th><th>Reading</th><th>Channel</th><th class=n>Now</th><th class=n>Lowest</th>' \
                '<th class=n>Highest</th><th class=n>Mail when</th></tr></thead><tbody>%s</tbody></table></div>' % (esc(cat), trs)
     return '<section class="card" id="plant"><h2>Plant: boilers, chilled water, compressed air, rooms</h2>%s<p class="small">Read from the infrastructure monitoring ' \
