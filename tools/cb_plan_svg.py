@@ -374,7 +374,7 @@ def rack_row(label, r, n):
     if len(r["values"]) > 1:
         notes.append("programme changed in the period (%s)" % ", ".join(cleanwatch.every(v) for v in r["values"][:3]))
     prog = cleanwatch.every(r["programme"]) if r["programme"] else "no programme"
-    return ('<tr class="rack"><th>%s</th><td>rack, %d counters: <b>%s</b></td><td class="num">%.0f</td><td class="num">%d</td><td>%s <span class="small">%s</span></td><td class="small">%s</td></tr>\n'
+    return ('<tr class="rack"><th>%s</th><td>rack, %d counters: <b>%s</b></td><td class="num">%.0f</td><td class="num">%d</td><td>%s <span class="small" style="display:block">%s</span></td><td class="small">%s</td></tr>\n'
             % (label, n, prog, r["planned"], len(r["cycles"]), state, share, "; ".join(notes)))
 
 
@@ -413,16 +413,13 @@ def counter_row(st, i, r):
         notes.insert(0, "<b>%s %s %s UTC</b>%s" % (err, "already when SuAI started watching it," if since <= max(t0, cleanwatch.STATUS_FROM) + 120
                                                     else "since", stamp(since), ": the pumping path to the instrument is probably broken"
                                                        if "Flow" in err else ""))
-    if err:                                                     # the share goes in words, not next to the error label
-        notes.append("counted properly in %d of %d cycles (%s)" % (good, run, share))
-        share = ""
-    elif bad:
+    if bad:
         notes.append("%d cycle%s with an instrument error" % (bad, "s" if bad > 1 else ""))
     if missed:
         notes.append("not sampling in %d cycle%s of the rack" % (missed, "s" if missed > 1 else ""))
     if extra > 30:
         notes.append("in sampling %d min outside the cycles of the rack: it does not stop with the rack" % extra)
-    return head + '<td class="num">%d</td><td class="num">%d</td><td>%s <span class="small">%s</span></td><td class="small">%s</td></tr>\n' % (run, good, state, share, "; ".join(notes))
+    return head + '<td class="num">%d</td><td class="num">%d</td><td>%s <span class="small" style="display:block">%s</span></td><td class="small">%s</td></tr>\n' % (run, good, state, share, "; ".join(notes))
 
 
 dp_rooms = ("outside the building", "Detection Lab", "Personnel SAS, clean-room entry", "Payload Assembly Lab", "Laser Lab (injection)")
