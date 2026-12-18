@@ -367,6 +367,22 @@ def rack_row(label, r, n):
             % (label, n, prog, r["planned"], len(r["cycles"]), state, share, "; ".join(notes)))
 
 
+_PC_STATE = {}
+
+
+def pc_state(st, i):
+    """The instrument status of a counter at the end of the period: (error text or None, since)."""
+    if not _PC_STATE:
+        cfg = cleanwatch.load_counters(pathlib.Path(__file__).resolve().parent.parent / "config/particle_counters.csv")
+        end = time.time() if not args.end else t1             # the state now, also when the period ends at midnight
+        for d in cleanwatch.counter_states(Store(args.status_data or args.data), cfg, t0, end):   # since: start of the present state
+            _PC_STATE[d["name"]] = d
+    d = _PC_STATE.get("%s PC%d" % (st, i))
+    if not d or d["state"] in ("OK", "no data", "not connected"):
+        return None, None
+    return d["state"], d["since"]
+
+
 def counter_row(st, i, r):
     """A counter: the cycles of its rack it followed without an instrument error."""
     c = r["counters"].get(i) if r else None
@@ -380,6 +396,12 @@ def counter_row(st, i, r):
     com = pcc("VAC_PCOUNTER%s_PC%d_COMST" % (st, i), "max")
     if np.isfinite(com).any() and (com[np.isfinite(com)] == 0).mean() < 0.99:
         notes.append("connected %.0f %% of the period" % (100.0 * (com[np.isfinite(com)] == 0).mean()))
+    err, since = pc_state(st, i)
+    if err:                                                     # the counter does not count properly: a warning
+        state = pill("crit", err)
+        notes.insert(0, "<b>%s %s %s UTC</b>%s" % (err, "at least since" if since <= max(t0, cleanwatch.STATUS_FROM) + 120 else "since",
+                                                    stamp(since), ": the pumping path to the instrument is probably broken"
+                                                       if "Flow" in err else ""))
     if bad:
         notes.append("%d cycle%s with an instrument error" % (bad, "s" if bad > 1 else ""))
     if missed:

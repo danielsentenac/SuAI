@@ -21,6 +21,7 @@ Clean room*;MEDIUM;yes;
 Central Building Main Hall*;MEDIUM;yes;
 UPS server:*;MEDIUM;yes;several UPS not communicating
 Vacuum rack not communicating*;MEDIUM;yes;
+Particle counter*error*;MEDIUM;yes;an instrument error (flow, laser...): the counter does not count properly
 Particle counter*;LOW;yes;
 UPS not communicating*;LOW;yes;one UPS
 *not communicating*;LOW;yes;instruments or channels not communicating
