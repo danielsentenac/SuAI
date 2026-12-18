@@ -9,6 +9,7 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LINES = {"CB": "Central Building (towers around BS)", "MC": "Mode cleaner", "NORTH": "North arm, from the CB to the North End",
          "WEST": "West arm, from the CB to the West End", "SQZ": "Squeezing line, from the DET tower",
+         "REMOTE": "Remote scroll pumping line (roughing), with its valve to each item",
          "ASIDE": "Not on the main tubes (TUBE1500W: experimental tube near the main west tube at mid arm)"}
 
 
@@ -43,7 +44,7 @@ def text(path=None):
         link = lambda r: " -[%s]- " % r["via"] if r["via"] else " - "
         chain, branches = [], []
         for r in mine:                                      # rows are written outwards: follow them while they chain
-            if line == "CB":                                # a star around BS, not a chain: list the connections
+            if line in ("CB", "REMOTE"):                     # a star, not a chain: list the connections
                 branches.append(r)
             elif not chain:
                 chain = [r["a"], link(r), r["b"]]

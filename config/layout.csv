@@ -2,7 +2,8 @@
 # Supervisor (CB.fxml, TUBEN.fxml, TUBE.fxml, SQZ.fxml, TUBEMC.fxml, Supervisor.fxml), December 2026.
 # One row per connection, written from the Central Building outwards. An item is named as its rack in the channels
 # (VAC_<item>_...) when it has one. via = valve between the two (status channel when known; "+" = valves in series;
-# empty = the same vacuum, e.g. stations along a tube). source: fxml, or person when told by the people in charge.
+# empty = the same vacuum, e.g. stations along a tube). source: fxml, java (the Vacuum Supervisor code), or person when told by the people in charge.
+# REMOTE: the remote scroll pumping line (rack REMOTESCROLL) and its valve to each tower, link and the TUBEMC station.
 # ASIDE: not on the main tube. TUBE1500W is an experimental tube near the main west tube at mid arm, not in the
 # Vacuum Supervisor. LINK_DET is not a station: it names the RGA of the DET tower, whose controller is in the LINK rack.
 line;a;b;via;source
@@ -23,7 +24,17 @@ CB;TOWERNI;LINK_NI;;fxml
 CB;TOWERWI;LINK_WI;;fxml
 CB;TOWERDET;LINK_DET;;person
 MC;TOWERIB;TUBEMC;VAC_VALVECENTRAL_VLIST;fxml
-MC;TUBEMC;TOWERMC;VMC;fxml
+MC;TUBEMC;TOWERMC;;fxml
+REMOTE;REMOTESCROLL;TOWERBS;VAC_REMOTESCROLL_VBSST;java
+REMOTE;REMOTESCROLL;TOWERNI;VAC_REMOTESCROLL_VNIST;java
+REMOTE;REMOTESCROLL;TOWERWI;VAC_REMOTESCROLL_VWIST;java
+REMOTE;REMOTESCROLL;TOWERPR;VAC_REMOTESCROLL_VPRST;java
+REMOTE;REMOTESCROLL;TOWERSR;VAC_REMOTESCROLL_VSRST;java
+REMOTE;REMOTESCROLL;TOWERIB;VAC_REMOTESCROLL_VIBST;java
+REMOTE;REMOTESCROLL;TOWERDET;VAC_REMOTESCROLL_VDTST;java
+REMOTE;REMOTESCROLL;LINK_PR;VAC_REMOTESCROLL_VLPST;java
+REMOTE;REMOTESCROLL;LINK_SR;VAC_REMOTESCROLL_VLSST;java
+REMOTE;REMOTESCROLL;TUBEMC;VAC_REMOTESCROLL_VMCST;java
 NORTH;TOWERNI;CRYONI;VAC_CRYONI_VCRYOST;fxml
 NORTH;CRYONI;TUBE300N;VAC_VALVEBIGNI_ST;fxml
 NORTH;TUBE300N;TUBELAL600N;;fxml
