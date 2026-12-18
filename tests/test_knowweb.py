@@ -77,3 +77,45 @@ def test_page_has_the_buttons(tmp_path, monkeypatch):
     page = (tmp_path / "knowledge.html").read_text()
     assert 'formaction="http://thor.example:8090/accept"' in page and ">Withdraw<" in page and "taught by Ada" in page
     assert 'action="http://thor.example:8090/ask"' in page and 'id="note1"' in page
+
+
+def test_the_answer_is_shown_while_the_model_writes_it(tmp_path, monkeypatch):
+    from suai import llm
+
+    def fake_chat(system, text, schema, timeout=0, ctx=0, on_text=None, think=None):
+        assert think is False
+        for p in ['{"reply": "Noted', ' <the> venting flow.", ', '"notes": [{"task": "VACUUM", "item": "VAC_CB2_TODET_AIRFLOW", "text": "Above 0.3 L/s the tower is vented."}]}']:
+            on_text(p)
+        return {"reply": "Noted the venting flow.", "notes": [{"task": "VACUUM", "item": "VAC_CB2_TODET_AIRFLOW", "text": "Above 0.3 L/s the tower is vented."}]}
+    monkeypatch.setattr(llm, "available", lambda: "m")
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    knowweb.Handler.data = tmp_path
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), knowweb.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        r = urllib.request.urlopen("http://127.0.0.1:%d/ask" % srv.server_address[1],
+                                   urllib.parse.urlencode({"who": "Ada", "task": "VACUUM", "text": "DET venting flow"}).encode())
+        page = r.read().decode()
+    finally:
+        srv.shutdown()
+    assert page.index("reading your message") < page.index("Noted &lt;the&gt; venting") < page.index("Save this note")
+    assert page.count("<pre") == page.count("</pre>") and page.rstrip().endswith("</html>")
+    assert "VAC_CB2_TODET_AIRFLOW" in page
+
+
+def test_streamed_answer_is_put_together(monkeypatch):
+    import io
+    from suai import llm
+
+    lines = [b'{"message": {"content": "{\\"reply\\": "}}\n', b'\n', b'{"message": {"content": "\\"ok\\", \\"notes\\": []}"}, "done": true}\n']
+    seen, sent = [], []
+
+    class R(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(llm.urllib.request, "urlopen", lambda req, timeout=0: sent.append(req.data) or R(b"".join(lines)))
+    assert llm.chat("s", "t", {}, on_text=seen.append) == {"reply": "ok", "notes": []}
+    assert "".join(seen) == '{"reply": "ok", "notes": []}' and b'"keep_alive": "24h"' in sent[0] and b'"stream": true' in sent[0]

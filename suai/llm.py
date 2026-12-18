@@ -7,6 +7,7 @@ read a channel, change a file or act on anything. What it writes is marked as su
 proposals wait for a person.
 
 Settings (environment): SUAI_LLM_URL (default http://127.0.0.1:11434), SUAI_LLM_MODEL. No model name = no model.
+SUAI_LLM_KEEP: how long the model stays loaded after a use (default 24h; loading it takes about a minute).
 """
 import json
 import os
@@ -15,6 +16,7 @@ import urllib.request
 
 URL = os.environ.get("SUAI_LLM_URL", "http://127.0.0.1:11434")
 MODEL = os.environ.get("SUAI_LLM_MODEL", "")
+KEEP = os.environ.get("SUAI_LLM_KEEP", "24h")
 MAX_REPORT = 60000          # characters of report given to the model
 TASKS = ("VACUUM", "CLEAN ROOMS", "O2 SENSORS", "NITROGEN TANKS", "POWER SUPPLIES (UPS)", "AIR CONDITIONING (HVAC)")
 
@@ -114,14 +116,34 @@ def material(report, habits, known, pending, refused, previous, limits=""):
     return "\n\n==========\n\n".join(parts)
 
 
-def chat(system, text, schema, timeout=1800, ctx=32768):
-    """One question to the local model, answered as JSON following `schema`. None when it cannot answer."""
-    body = {"model": MODEL, "stream": False, "format": schema, "options": {"temperature": 0.2, "num_ctx": ctx},
+def chat(system, text, schema, timeout=1800, ctx=32768, on_text=None, think=None):
+    """One question to the local model, answered as JSON following `schema`. None when it cannot answer.
+    on_text: called with each piece of the answer as the model writes it (to show it while it is written).
+    think=False: no silent reasoning before the answer (it took 75 s to several minutes for a short question)."""
+    body = {"model": MODEL, "stream": on_text is not None, "format": schema, "keep_alive": KEEP,
+            "options": {"temperature": 0.2, "num_ctx": ctx},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}]}
+    if think is not None:
+        body["think"] = think
     req = urllib.request.Request(URL + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            got = json.loads(json.load(r)["message"]["content"])
+            if on_text is None:
+                content = json.load(r)["message"]["content"]
+            else:
+                pieces = []
+                for line in r:                                  # one JSON object per line
+                    if not line.strip():
+                        continue
+                    piece = json.loads(line).get("message", {}).get("content", "")
+                    if piece:
+                        pieces.append(piece)
+                        try:
+                            on_text(piece)
+                        except Exception:                       # the reader went away: finish anyway
+                            on_text = lambda _p: None
+                content = "".join(pieces)
+        got = json.loads(content)
     except Exception:
         return None
     return got if isinstance(got, dict) else None

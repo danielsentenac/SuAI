@@ -88,10 +88,11 @@ def material(db, data, task, text, channels):
         "LINES OF THE LAST WEEKLY REPORT THAT SHARE A WORD WITH THE MESSAGE\n" + ("\n".join(lines) or "none")])
 
 
-def teach(db, data, task, text, channels, ask=None):
+def teach(db, data, task, text, channels, ask=None, on_text=None):
     """The model's reading of a message: (reply, notes); notes carry 'unknown' when their item looks like a channel
-    that SuAI does not read. None when the model cannot answer."""
-    ask = ask or (lambda m: llm.chat(TEACH, m, TEACH_SCHEMA, timeout=600, ctx=16384))
+    that SuAI does not read. None when the model cannot answer. on_text: receives the answer while it is written."""
+    ask = ask or (lambda m: llm.chat(TEACH, m, TEACH_SCHEMA, timeout=600, ctx=16384, on_text=on_text,
+                                     think=False))     # someone waits: an answer in about 15 s instead of minutes
     got = ask(material(db, data, task, text, channels))
     if not got:
         return None
@@ -148,6 +149,11 @@ def note_form(who, n, basis):
             "<button>Save this note</button></form>") % (warn, esc(who, True), esc(basis, True), opts, esc(n["item"], True), esc(n["text"]))
 
 
+LIVE_CSS = "<style>pre.raw{white-space:pre-wrap;font:12.5px/1.45 monospace;color:#5b6a79;margin:0}</style>"
+LIVE_JS = ("<script>window.liveT0=Date.now();window.liveTimer=setInterval(function(){var e=document.getElementById('secs');"
+           "if(e){e.textContent=Math.round((Date.now()-window.liveT0)/1000);}},1000);</script>")
+
+
 class Handler(BaseHTTPRequestHandler):
     data = pathlib.Path("/var/lib/suai")
     mail = None
@@ -165,6 +171,39 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
+
+    def start_live(self, title, text):
+        """Start a page at once and show the model's answer while it is written (about 15 to 30 s).
+        Returns the function that adds a piece of the answer; end_live closes the page."""
+        head = form_page(title, "\x00").split("\x00")[0]
+        self.live_tail = form_page(title, "\x00").split("\x00")[1]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()                                      # HTTP/1.0: no length, the page ends when the connection closes
+        self.wfile.write((head + LIVE_CSS + "<div class='card'><b>Your message</b><p>%s</p></div>"
+                          "<div class='card' id='live'><b>The local model is <span id='state'>reading your message</span>"
+                          " (<span id='secs'>0</span> s; usually 15 to 30 s)</b>"
+                          "%s<pre class='raw'>" % (esc(text), LIVE_JS)).encode())     # the pieces go in this box
+        self.wfile.flush()
+        first = [True]
+
+        def piece(p):
+            if first[0]:
+                first[0] = False                                # a script cannot sit inside the pre: close it, reopen it
+                self.wfile.write(b"</pre><script>document.getElementById('state').textContent='writing';</script><pre class='raw'>")
+            self.wfile.write(esc(p).encode())
+            self.wfile.flush()
+        return piece
+
+    def end_live(self, body):
+        """Close the live answer and show the result (the proposed notes to save)."""
+        try:
+            self.wfile.write(("</pre></div><script>clearInterval(window.liveTimer);document.getElementById('live').remove();</script>"
+                              + body.replace("<div class='card'><b>Your message</b>", "<div class='card' hidden><b>Your message</b>", 1)
+                              + self.live_tail).encode())
+        except OSError:
+            pass
 
     def record(self, who, what):
         with open(self.data / "knowledge_actions.log", "a") as f:
@@ -269,7 +308,8 @@ class Handler(BaseHTTPRequestHandler):
                                                     "or writing the weekly report. Go back and try again in a few minutes.</p>"))
                 try:
                     self.record(who, "asked the model (%s): %s" % (task, text[:200]))
-                    got = teach(db, self.data, task, text, self.channels) if llm.available() else None
+                    live = self.start_live("Teaching SuAI", text) if llm.available() else None
+                    got = teach(db, self.data, task, text, self.channels, on_text=live) if live else None
                 finally:
                     MODEL_LOCK.release()
                 basis = "worded with the local model from: " + text[:400]
@@ -282,6 +322,8 @@ class Handler(BaseHTTPRequestHandler):
                     body += ("<p>Proposed notes: edit them if needed, then save the ones that are right. Nothing is kept until you save it.</p>"
                              + "".join(note_form(who, n, basis) for n in notes)) if notes else "<p>No note proposed.</p>"
                     body += "<p>Or save your message as you wrote it:</p>" + note_form(who, {"task": task, "item": "general", "text": text}, "")
+                if live:
+                    return self.end_live(body)
                 return self.send(200, form_page("Teaching SuAI", body))
             return self.send(404, "Unknown action.", "text/plain")
         finally:
