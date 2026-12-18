@@ -20,13 +20,18 @@ ap.add_argument("--weather-data", help="store holding the weather channels (take
 ap.add_argument("--end", help="first day after the period, YYYY-MM-DD (default: today, UTC)")
 ap.add_argument("--status-archive", help="trend files holding the differential-pressure status channels, when the store does not have the period")
 ap.add_argument("--counter-archive", help="trend files holding the counter status and programme channels, when the store does not have the period")
+ap.add_argument("--end-time", type=float, help="end of the period, Unix time (instead of --end): the last days up to that moment")
 ap.add_argument("--days", type=int, default=7)
 ap.add_argument("--out", default=str(pathlib.Path(__file__).resolve().parent.parent / "reports/cb_cleanrooms/index.html"))
 args = ap.parse_args()
-t1 = calendar.timegm(time.strptime(args.end, "%Y-%m-%d")) if args.end else time.time() // 86400 * 86400
+t1 = (args.end_time if args.end_time else calendar.timegm(time.strptime(args.end, "%Y-%m-%d")) if args.end
+      else time.time() // 86400 * 86400)
 t0 = t1 - args.days * 86400
 day = lambda t: time.strftime("%d %b %Y", time.gmtime(t)).lstrip("0")
-period = "%s to %s" % (day(t0), day(t1 - 86400))
+if t1 % 86400:                                                   # up to a moment: as the other task pages
+    period = "%s to %s" % (time.strftime("%d %b", time.gmtime(t0)).lstrip("0"), day(t1))
+else:                                                            # whole days
+    period = "%s to %s" % (day(t0), day(t1 - 86400))
 names = ["VAC_DELTAP%d_PRESSURE" % i for i in range(1, 6)] + ["VAC_PCOUNTERCB_PC%d_%s" % (i, c) for i in range(1, 9) for c in ("UM03", "UM05", "FLOW")]
 m = Store(args.data).read_minutes(names, t0 - 3600, t1)       # one hour more, for the level before the first peak
 tm = np.asarray(m["t"], float)
@@ -238,7 +243,7 @@ for d in mobile:
 if mentions and not any(d["used"] for d in mobile):
     found.append((3, t0, "The logbook speaks of a particle counter while no mobile counter was connected: %s\u2026" % " | ".join(mentions[:3])))
 # fixed counters in instrument error now (flow, laser...): they do not count properly
-_end = time.time() if not args.end else t1
+_end = t1 if (args.end or args.end_time) else time.time()
 for d in cleanwatch.counter_states(Store(args.status_data or args.data),
                                    cleanwatch.load_counters(pathlib.Path(__file__).resolve().parent.parent / "config/particle_counters.csv"), t0, _end):
     if d["state"] in ("OK", "no data", "not connected"):
@@ -386,7 +391,7 @@ def pc_state(st, i):
     """The instrument status of a counter at the end of the period: (error text or None, since)."""
     if not _PC_STATE:
         cfg = cleanwatch.load_counters(pathlib.Path(__file__).resolve().parent.parent / "config/particle_counters.csv")
-        end = time.time() if not args.end else t1             # the state now, also when the period ends at midnight
+        end = t1 if (args.end or args.end_time) else time.time()   # the state at the end of the period
         for d in cleanwatch.counter_states(Store(args.status_data or args.data), cfg, t0, end):   # since: start of the present state
             _PC_STATE[d["name"]] = d
     d = _PC_STATE.get("%s PC%d" % (st, i))
@@ -503,6 +508,6 @@ s = s[:a] + "Pressures and particle counts are means over %s; a counter is only 
 s = re.sub(r"<title>[^<]*</title>", "<title>Clean rooms</title>", s, count=1)
 s = re.sub(r"<h1>[^<]*</h1>", "<h1>Clean rooms</h1>", s, count=1)
 s = re.sub(r'<p class="lead">(?:State on [^.]*\. )?', '<p class="lead">State on %s UTC; anomalies of the period %s. ' % (
-    time.strftime("%d %b %H:%M", time.gmtime(time.time() if t1 > time.time() - 86400 else t1)).lstrip("0"), period), s, count=1)
+    time.strftime("%d %b %H:%M", time.gmtime(t1)).lstrip("0"), period), s, count=1)
 p.write_text(s)
 print("plan written for", period)

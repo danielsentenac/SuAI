@@ -28,7 +28,7 @@ import site_plans  # noqa: E402
 from suai import alertlog, logbuffer, logdraft, reportdb, site  # noqa: E402
 
 esc = html.escape
-# name, title, what it shows, how it is made: ("plan", site_plans name, archive folder or None) or ("copy", folder under reports/[, script under tools/ that redraws the copy for the period: --out --end --days])
+# name, title, what it shows, how it is made: ("plan", site_plans name, archive folder or None) or ("copy", folder under reports/[, script under tools/ that redraws the copy for the period: --out --end --end-time --days])
 TASKS = (
     ("vacuum", "Vacuum", "Buildings and tunnels: gauges, valves, pumps, residual gas analysers, leaks.", ("plan", "vacuum", "data/trend/link")),
     ("cleanrooms", "Clean rooms", "Central Building clean rooms and the particle counters of every building.", ("copy", "cb_cleanrooms", "cb_plan_svg.py")),
@@ -117,7 +117,7 @@ def task_pages(out, data, now, days=7, back="SuAI: Tasks and History", skip=()):
                 fresh = pathlib.Path(str(dest) + ".new")
                 fresh.write_text(text)
                 cmd = [sys.executable, str(ROOT / "tools" / how[2]), "--data", str(data), "--out", str(fresh),
-                       "--end", time.strftime("%Y-%m-%d", time.gmtime(now)), "--days", "%d" % round(days)]
+                       "--end", time.strftime("%Y-%m-%d", time.gmtime(now)), "--end-time", repr(now), "--days", "%d" % round(days)]
                 done = subprocess.run(cmd, capture_output=True, text=True, cwd=str(ROOT))
                 if done.returncode == 0:
                     text, when = fresh.read_text(), now
