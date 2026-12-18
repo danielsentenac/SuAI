@@ -33,7 +33,8 @@ Leave out what an accepted note already explains. If nothing deserves attention,
 2. "proposals": at most 5 new notes of knowledge, each a fact about the plant that would make the next reports better: an item \
 that is in the same abnormal state week after week and is probably a known condition, two items that go wrong together, a reading \
 that drifts over the weeks. Each has "task" (one of the task names), "item" (the exact channel name when it is about one \
-channel, otherwise a short name), "text" (one sentence, a statement, not an instruction) and "basis" (the lines or numbers \
+channel, a pattern with * such as VAC_CB*_TO*_AIRFLOW when the same fact holds for several channels of one kind, otherwise a \
+short name), "text" (one sentence, a statement, not an instruction) and "basis" (the lines or numbers \
 it is drawn from). Every note gives at least one value and one date taken from the material (in "text" or "basis"); \
 a note without both is dropped. Do not repeat a note already listed as accepted, proposed or refused. Propose nothing rather than something weak.
 
@@ -164,5 +165,7 @@ def checked(props, report, habits, absent=None):
     give a value and a date, and that are not about a station not installed."""
     seen = report + "\n" + habits
     absent = _not_installed() if absent is None else absent
-    return [p for p in props if (not (p["item"].isupper() and "_" in p["item"]) or p["item"] in seen)
+    from . import knowledge
+    names = set(re.findall(r"[A-Za-z0-9_]+", seen))
+    return [p for p in props if (not (p["item"].isupper() and "_" in p["item"]) or knowledge.matches(p["item"], names))
             and dated_value("%s %s" % (p["text"], p.get("basis", ""))) and not about_absent(p, absent)]

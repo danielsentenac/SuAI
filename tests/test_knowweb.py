@@ -119,3 +119,20 @@ def test_streamed_answer_is_put_together(monkeypatch):
     monkeypatch.setattr(llm.urllib.request, "urlopen", lambda req, timeout=0: sent.append(req.data) or R(b"".join(lines)))
     assert llm.chat("s", "t", {}, on_text=seen.append) == {"reply": "ok", "notes": []}
     assert "".join(seen) == '{"reply": "ok", "notes": []}' and b'"keep_alive": "24h"' in sent[0] and b'"stream": true' in sent[0]
+
+
+def test_one_note_for_a_group_of_channels(tmp_path):
+    from suai import llm
+    chans = {"VAC_CB1_TOWI_AIRFLOW", "VAC_CB2_TODET_AIRFLOW", "VAC_CB2_TODET_HUMIDITY"}
+    assert set(knowledge.matches("VAC_CB*_TO*_AIRFLOW", chans)) == {"VAC_CB1_TOWI_AIRFLOW", "VAC_CB2_TODET_AIRFLOW"}
+    db = knowledge.open_db(tmp_path)
+    fake = lambda m: {"reply": "ok", "notes": [{"task": "VACUUM", "item": "VAC_CB*_TO*_AIRFLOW", "text": "Venting flow of each CB tower."},
+                                              {"task": "VACUUM", "item": "VAC_NOPE_*", "text": "x"}]}
+    _, notes = knowweb.teach(db, tmp_path, "VACUUM", "venting flows", chans, ask=fake)
+    assert [n["unknown"] for n in notes] == [False, True]
+    report = "  Flow  WI  VAC_CB1_TOWI_AIRFLOW = 2.1\n  Hum  DET  VAC_CB2_TODET_HUMIDITY = 60"
+    i = knowledge.add(db, "VACUUM", "VAC_CB*_TO*_AIRFLOW", "Venting flow of each CB tower.")
+    out = knowledge.annotate(report, knowledge.notes(db, "accepted")).split("\n")
+    assert out[0].endswith("[known: note %d]" % i) and "known" not in out[1]
+    props = [{"task": "VACUUM", "item": "VAC_CB*_TO*_AIRFLOW", "text": "flow 2.1 L/s on 18 Dec", "basis": ""}]
+    assert llm.checked(props, report, "", absent=[]) == props

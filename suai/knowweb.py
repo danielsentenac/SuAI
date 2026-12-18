@@ -39,7 +39,9 @@ Answer with:
 (for example a channel name that is not in the lists you are given). If they ask a question instead of teaching a fact, answer it \
 from the material given, or say that the material does not tell.
 "notes": at most 3 notes of knowledge drawn only from what the person says. Each has "task" (one of the task names), "item" \
-(the exact channel name when the fact is about one channel, otherwise a short name of the equipment) and "text" (one sentence \
+(the exact channel name when the fact is about one channel; when the same fact holds for several channels of the same \
+kind, ONE note whose item is a pattern with * covering exactly them, for example VAC_CB*_TO*_AIRFLOW, and whose text names \
+the equipment covered; otherwise a short name of the equipment) and "text" (one sentence \
 in English, a statement of fact, not an instruction). No note when the person asked a question or when nothing is clear.
 
 Rules: never invent a channel name, a value, a cause or a date; take channel names only from what the person wrote or from the \
@@ -101,7 +103,7 @@ def teach(db, data, task, text, channels, ask=None, on_text=None):
         if isinstance(n, dict) and n.get("task") in TASKS and n.get("item") and n.get("text"):
             item = str(n["item"]).strip()
             notes.append({"task": n["task"], "item": item, "text": " ".join(str(n["text"]).split()),
-                          "unknown": item.isupper() and "_" in item and item not in channels})
+                          "unknown": item.isupper() and "_" in item and not knowledge.matches(item, channels)})
     return str(got.get("reply", "")).strip(), notes
 
 
@@ -142,7 +144,7 @@ def form_page(title, body, back=None):
 
 def note_form(who, n, basis):
     opts = "".join("<option%s>%s</option>" % (" selected" if t == n["task"] else "", esc(t)) for t in TASKS)
-    warn = "<p class='warn'>SuAI reads no channel named %s: correct the item, or keep it if it is the name of equipment.</p>" % esc(n["item"]) if n.get("unknown") else ""
+    warn = "<p class='warn'>SuAI reads no channel named %s (or matching it): correct the item, or keep it if it is the name of equipment.</p>" % esc(n["item"]) if n.get("unknown") else ""
     return ("<form class='card' method='post' action='add'>%s<input type='hidden' name='who' value='%s'><input type='hidden' name='basis' value='%s'>"
             "<label>Task</label><select name='task'>%s</select><label>Item (channel name, or equipment)</label><input name='item' value='%s'>"
             "<label>What is known (one sentence; correct it as needed)</label><textarea name='text'>%s</textarea>"

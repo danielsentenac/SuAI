@@ -15,7 +15,9 @@ Run:  python3 -m suai.knowledge list --data /var/lib/suai
       python3 -m suai.knowledge learn --data /var/lib/suai           (habits, from the status events)
 """
 import argparse
+import fnmatch
 import pathlib
+import re
 import sqlite3
 import time
 
@@ -150,6 +152,11 @@ def decide(db, ids, state, now=None, who=None):
     return done
 
 
+def matches(item, names):
+    """The channel names an item covers: itself, or those matching it when it is a pattern with '*'."""
+    return [n for n in names if fnmatch.fnmatchcase(n, item)] if "*" in item else [n for n in names if n == item]
+
+
 def annotate(text, accepted):
     """Mark the lines of a report that name the channel of an accepted note: '[known: note 3]'."""
     marks = {n["item"]: n["id"] for n in accepted if n["item"].isupper() and "_" in n["item"]}
@@ -158,7 +165,11 @@ def annotate(text, accepted):
     out = []
     for line in text.split("\n"):
         for item, i in marks.items():
-            if item in line.split() or (item + " ") in line or line.rstrip().endswith(item):
+            if "*" in item:                                     # a note on a group of channels: VAC_CB*_TO*_AIRFLOW
+                if any(fnmatch.fnmatchcase(w, item) for w in re.findall(r"[A-Za-z0-9_]+", line)):
+                    line += "   [known: note %d]" % i
+                    break
+            elif item in line.split() or (item + " ") in line or line.rstrip().endswith(item):
                 line += "   [known: note %d]" % i
                 break
         out.append(line)
