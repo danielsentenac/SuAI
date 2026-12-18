@@ -285,7 +285,7 @@ for name in ("Pressures", "Doors", "Particle rises without a door opening", "Par
     mine = [f for f in found if topic(f[2]) == name]
     rows += '    <h3>%s <span class="count">%s</span></h3>\n    <ul class="anomalies">\n%s    </ul>\n' % (name, len(mine) or "none", "".join(
         '      %s\n' % li(label[sev][0], label[sev][1], text, tt) for sev, tt, text in mine)
-        or '      <li><span class="sev note">None</span><span>Nothing to report.</span></li>\n')
+        or '      <li style="grid-template-columns:68px 128px 1fr"><span class="sev note">None</span><span></span><span>Nothing to report.</span></li>\n')
 block = '<section class="card" id="anomalies">\n    <h2>Anomalies, %s</h2>\n%s    <p class="small">Dates in UTC: when it happened, "last" for the last time, "since" for a state still present.</p>\n  </section>' % (period, rows)
 if 'id="anomalies"' in s:
     a = s.index('<section class="card" id="anomalies">')

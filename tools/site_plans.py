@@ -101,7 +101,7 @@ def anomalies_card(items, period, topics, now=None):
         mine = sorted((i for i in items if i[3] == topic), key=lambda i: (i[0], i[1]))
         rows = "".join(anomaly_row(*order[i[0]], i[2], i[1], now) for i in mine)
         out += '<h3>%s <span class="count">%s</span></h3><ul class="anomalies">%s</ul>' % (
-            esc(topic), "%d" % len(mine) if mine else "none", rows or '<li><span class="sev note">None</span><span>Nothing to report.</span></li>')
+            esc(topic), "%d" % len(mine) if mine else "none", rows or '<li style="grid-template-columns:68px 128px 1fr"><span class="sev note">None</span><span></span><span>Nothing to report.</span></li>')
     return '<section class="card" id="anomalies"><h2>Anomalies, %s</h2>%s<p class="small">Dates in UTC: when it happened, "last" for the last time, "since" for a state still present.</p></section>' % (period, out)
 
 
@@ -757,8 +757,15 @@ def safety(args):
                 last = y_[ok][-1]
                 sysline.append((label, "none" if on == 0 else ("ON now (value %d)" % last if last != 0 else "on %d min in the period" % on), "ok" if on == 0 else "bad"))
                 if on:
-                    items.append((1 if c in ("ALARM", "SIREN_ST", "GSS_ALRM_ST") else 2, 0, "%s: %s %s." % (
-                        title, label, "is on now (value %d), seen on for %d min of the period covered by the buffer" % (last, on) if last != 0 else "was on for %d min in the period" % on), SYST))
+                    tt, nz = np.asarray(d.t, float)[ok], y_[ok] != 0
+                    if last != 0:                                 # on now: since the end of its last off reading
+                        off = np.where(~nz)[0]
+                        when = ", on since %s UTC" % stamp(tt[off[-1] + 1]) if len(off) else \
+                            ", already on when the period starts, %s UTC" % stamp(tt[0])
+                    else:
+                        when = ", last on %s UTC" % stamp(tt[nz][-1])
+                    items.append((1 if c in ("ALARM", "SIREN_ST", "GSS_ALRM_ST") else 2, 0, "%s: %s %s%s." % (
+                        title, label, "is on now (value %d), seen on for %d min of the period covered by the buffer" % (last, on) if last != 0 else "was on for %d min in the period" % on, when), SYST))
         x = 30
         for label, value, state in sysline:
             inner += dot(x + 6, 28, state) + txt(x + 18, 32, "%s: %s" % (label, value), 12, "start", state == "bad", COLOR[state] if state == "bad" else "currentColor")
