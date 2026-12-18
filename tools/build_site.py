@@ -63,6 +63,7 @@ HOME_SVG = ('<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
 ICON_CSS = """
 a.gear { position:absolute; top:18px; right:24px; display:flex; align-items:center; gap:6px; color:var(--muted); text-decoration:none; font-size:13.5px; }
 a.gear:hover { color:inherit; } main { position:relative; }
+a.gear svg { display:inline-block !important; width:22px !important; min-width:0 !important; height:22px !important; flex:none; color:inherit !important; }
 """
 
 
@@ -70,7 +71,7 @@ def with_home(page, up=""):
     """A house at the top right of a page, to the landing page (up: path from the page to the site folder)."""
     link = '<a class="gear" href="%sindex.html" title="SuAI: Tasks and History" aria-label="Landing page">%s<span>SuAI</span></a>' % (up, HOME_SVG)
     if 'class="gear"' in page:
-        return page
+        return page if "a.gear svg" in page else page.replace("</style>", ICON_CSS + "</style>", 1)
     return page.replace("</style>", ICON_CSS + "</style>", 1).replace("<main>", "<main>\n" + link, 1)
 
 
@@ -229,7 +230,7 @@ def visual_report(out, data, r):
         for page in [folder / "index.html"] + sorted(folder.glob("tasks/*/index.html")):
             up = "../../../" if page.parent == folder else "../../../../../"
             text = page.read_text()
-            if 'class="gear"' not in text:
+            if 'class="gear"' not in text or "a.gear svg" not in text:
                 page.write_text(with_home(text, up))
     if not (folder / "index.html").exists():                    # drawn once: the history does not change afterwards
         made = task_pages(folder, data, r["t1"], days, back=title, skip=("architecture",))
