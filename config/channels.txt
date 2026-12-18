@@ -3093,6 +3093,20 @@ INF_ELE_WAB_QT1_Ptot_rms
 INF_ELE_WAB_QT2_Ptot_rms
 INF_ELE_WAB_QC1_Ptot_rms
 INF_ELE_WAB_CRYO_Ptot_rms
+INF_ELE_NEB_QGBT_Ptot_rms
+INF_ELE_NEB_CHLR12_Ptot_rms
+INF_ELE_NEB_PMP_QM3_Ptot_rms
+INF_ELE_NEB_TUN_QT3_Ptot_rms
+INF_ELE_NEB_UTA_QM2_Ptot_rms
+INF_ELE_WEB_QGBT_Ptot_rms
+INF_ELE_WEB_QT3_Ptot_rms
+INF_ELE_WEB_FRIDGE_Ptot_rms
+INF_ELE_WEB_COMPR_Ptot_rms
+INF_ELE_WEB_TUN_QM3_Ptot_rms
+INF_ELE_WEB_TUN_QM2_Ptot_rms
+INF_ELE_COB_CHILLERcom_Ptot_rms
+INF_ELE_COB_CHILLERoffices_Ptot_rms
+INF_ELE_CBE_PV_Ptot_rms
 
 # ---- air conditioning plant (IMMS monitoring, INF_/ENV_): boilers, chilled water, compressed air, rooms, backup-boiler fuel
 INF_TB_HEATER_PRI_OUT_TE

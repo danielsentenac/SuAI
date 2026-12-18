@@ -822,7 +822,37 @@ def chip(x, y, u, r):
     return "<g>%s<title>%s</title></g>" % (out, esc(r["tip"]))
 
 
-MID_BUILDINGS = {"NAB": "North arm 1500 m building (NAB)", "WAB": "West arm 1500 m building (WAB)"}
+def data_gaps(data, channels, t0, t1):
+    """{channel: (minutes without data in [t0, t1), time its rule came in if after t0, else None)} from the status watch."""
+    p = pathlib.Path(data) / "status.sqlite"
+    out = {c: (0, None) for c in channels}
+    if not p.exists():
+        return out
+    con = sqlite3.connect("file:%s?mode=ro" % p, uri=True)
+    try:
+        seen = dict(con.execute("SELECT channel, t FROM rules_seen").fetchall())
+        gaps = con.execute("SELECT channel, start, end FROM gaps WHERE start < ? AND (end IS NULL OR end > ?)", (t1, t0)).fetchall()
+    except sqlite3.OperationalError:
+        return out
+    finally:
+        con.close()
+    for c in channels:
+        mine = [(s, e) for ch, s, e in gaps if ch == c]
+        a = max(t0, min([seen.get(c, t0)] + [s for s, _e in mine]))      # a gap already there when the rule came in
+        miss = sum(max(0, min(e if e is not None else t1, t1) - max(s, a)) for s, e in mine)   # counts from its start
+        out[c] = (int(round(miss / 60)), a if a > t0 + 60 else None)
+    return out
+
+
+def duration_min(n):
+    """Minutes as '–', '12 min', '3 h 05 min' or '2 d 22 h'."""
+    if not n:
+        return "–"
+    if n < 60:
+        return "%d min" % n
+    if n < 1440:
+        return "%d h %02d min" % (n // 60, n % 60)
+    return "%d d %d h" % (n // 1440, n % 1440 // 60)
 
 
 def silence_since(data, channel):
@@ -995,12 +1025,14 @@ def power(args):
                 v(x["level"] if x else None), v(x["low"] if x else None), v(x["high"] if x else None),
                 "–" if not x else len(x["cuts"]), "–" if not x else x["out"])
     kw = lambda y: "–" if y is None else "%.1f kW" % (y / 1000)
-    for r in mains_task.measure_other_boards(Store(args.data), now, days):    # 1500 m buildings: no voltage probe there
-        if r["board"] not in MID_BUILDINGS:
+    femto = mains_task.power_stats(Store(args.data), mains_task.femto_channels(), now, days)
+    for b, place, q, _lines in mains_task.FEMTO:                 # the power of each main board (Femto meters)
+        if not q:
             continue
-        x = r["data"]
-        trs += "<tr><td>%s</td><td>Mains (board power)</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
-            MID_BUILDINGS[r["board"]], r["channel"], kw(x and x["level"]), kw(x and x["lowest"]), kw(x and x["highest"]),
+        c = "INF_ELE_%s_%s_Ptot_rms" % (b, q)
+        x = femto[c]
+        trs += "<tr><td>%s</td><td>Board power</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
+            esc(place), c, kw(x and x["level"]), kw(x and x["lowest"]), kw(x and x["highest"]),
             "–" if not x else len(x["spans"]), "–" if not x else x["dead"])
     f = lambda v: "–" if v is None or not np.isfinite(v) else "%.0f" % v
     trb = "".join("<tr><td>%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
@@ -1015,10 +1047,26 @@ def power(args):
     body += ('<section class="card"><h2>Mains and UPS output, per building</h2><div class="scroll"><table class="list"><thead><tr><th>Building</th><th>Network</th><th>Channels</th>'
              '<th class=n>Level</th><th class=n>Lowest</th><th class=n>Highest</th><th class=n>Interruptions</th><th class=n>Minutes outside &plusmn;10 %%</th></tr></thead><tbody>%s</tbody></table></div>'
              '<p class="small" style="margin-top:10px">Voltage probes, independent of the UPS units: the peak of each second, given here as rms, not calibrated (to be read as relative). '
-             'The 1500 m buildings have no voltage probe: their row is the total power taken by their main board (minute means); an interruption is a '
-             'drop below %.0f kW, and the last column then counts the minutes without power. '
+             'Board power: the total taken by the main board of the building, from its incoming meter (minute means; the 1500 m buildings '
+             'and the Technical Building have no voltage probe); an interruption is then a drop below %.0f kW, and the last column counts the minutes without power. '
              'The Central Building, and the buildings around it with the offices, take their UPS power from the largest batteries of the site, in the Technical Building '
              '(<code>TB_UPS1</code>, <code>TB_UPS3</code>); the Technical Building itself has no voltage probe.</p></section>') % (trs, mains_task.DEAD / 1000)
+    trs = ""
+    holes = data_gaps(args.data, mains_task.femto_channels(), t0, now)
+    for b, place, q, lines in mains_task.FEMTO:
+        names = ((q,) if q else ()) + tuple(lines)
+        for i, x in enumerate(names):
+            c = "INF_ELE_%s_%s_Ptot_rms" % (b, x)
+            st = femto[c]
+            trs += "<tr><td>%s</td><td>%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
+                "<b>%s</b>" % esc(place) if i == 0 else "", "incoming (board total)" if x == q else x, c,
+                kw(st and st["level"]), kw(st and st["lowest"]), kw(st and st["highest"]),
+                duration_min(holes[c][0]) + (' <span class="small">(watched since %s)</span>' % stamp(holes[c][1]) if holes[c][1] else ""))
+    body += ('<section class="card"><h2>Electrical power, all meters</h2><div class="scroll"><table class="list"><thead><tr><th>Board</th><th>Line</th><th>Channel</th>'
+             '<th class=n>Level</th><th class=n>Lowest</th><th class=n>Highest</th><th class=n>Without data</th></tr></thead><tbody>%s</tbody></table></div>'
+             '<p class="small" style="margin-top:10px">Active power, total of the three phases, minute means over the period; level is the median. '
+             'Read every second from the meters by the Femto processes (ELE_&lt;board&gt;; the incoming meters of TEB1, TEB2, NEB and WEB by ELE_QGBT, '
+             'the photovoltaic plant by ELE_PHV); the line names are those of their configuration. Without data: as recorded by the status watch, since it watches the channel.</p></section>') % trs
     num = lambda v, f="%.0f": "–" if v is None else f % v
     trs = ""
     for u in units:

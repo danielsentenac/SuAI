@@ -38,6 +38,10 @@ def unit_of(channel):
     m = re.match(r"INF_(\w*?UPS\d*)_", channel)
     if m:
         return m.group(1)
+    if re.match(r"INF_ELE_(TEB1|TEB2|NEB|WEB)_QGBT_", channel):   # the incoming meters of these boards: one process
+        return "ELE_QGBT"
+    if channel.startswith("INF_ELE_CBE_PV"):                  # the photovoltaic plant
+        return "ELE_PHV"
     m = re.match(r"INF_(ELE_[A-Z0-9]+)_", channel)            # the process of an electrical board (ELE_NAB, ...)
     if m:
         return m.group(1)

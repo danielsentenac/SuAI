@@ -930,3 +930,30 @@ def test_zeros_when_a_board_meter_comes_back_are_no_cut():
             return {"t": t, "mean": mean, "min": mean}
     r = next(x for x in mains.measure_other_boards(S(), 1797000000, 1) if x["board"] == "NAB")["data"]
     assert len(r["spans"]) == 1 and r["dead"] == 3
+
+
+def test_every_femto_meter_is_watched_and_named_by_its_process():
+    """All the power meters of the Femto processes: a status rule each, and the process that really reads them."""
+    from suai import mains, statuswatch, instability
+    rules = {r["channel"] for r in statuswatch.load_rules("config/status_rules.csv")}
+    chans = set(open("config/channels.txt").read().split())
+    for c in mains.femto_channels():
+        assert c in rules and c in chans, c
+    assert instability.unit_of("INF_ELE_TEB2_QGBT_Ptot_rms") == "ELE_QGBT"
+    assert instability.unit_of("INF_ELE_NEB_CHLR12_Ptot_rms") == "ELE_NEB"
+    assert instability.unit_of("INF_ELE_NAB_QGBT_Ptot_rms") == "ELE_NAB"
+    assert instability.unit_of("INF_ELE_CBE_PV_Ptot_rms") == "ELE_PHV"
+
+
+def test_power_stats_of_a_small_line_after_a_gap():
+    """The photovoltaic plant reads 11 W at night: below the board threshold, but not a meter coming back."""
+    from suai import mains
+
+    class S:
+        def read_minutes(self, names, t0, t1):
+            t = np.arange(t0, t1, 60.0)
+            mean = np.full((len(t), len(names)), np.nan)
+            mean[-10:, 0] = 11.0
+            return {"t": t, "mean": mean, "min": mean}
+    st = mains.power_stats(S(), ["INF_ELE_CBE_PV_Ptot_rms"], 1797000000, 1)["INF_ELE_CBE_PV_Ptot_rms"]
+    assert st["level"] == 11.0 and st["missing"] == 0 and st["since"] is not None

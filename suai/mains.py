@@ -97,6 +97,54 @@ def measure_other_boards(store, now, days):
     return out
 
 
+# Every power meter read by the Femto processes (/virgoData/Ele/ELE_*.cfg): per board, the incoming meter (QGBT, the
+# board's total) then its outgoing lines, under the names of the configuration. The QGBT of TEB1, TEB2, NEB and WEB
+# come from the ELE_QGBT process, the lines from ELE_<board>; NAB and WAB read their QGBT themselves.
+FEMTO = (("TEB1", "Technical Building, board 1", "QGBT", FEEDERS),
+         ("TEB2", "Technical Building, board 2", "QGBT", ()),
+         ("NEB", "North End Building", "QGBT", ("PMP_QM3", "TUN_QT3", "UTA_QM2", "CHLR12")),
+         ("WEB", "West End Building", "QGBT", ("TUN_QM3", "TUN_QM2", "FRIDGE", "QT3", "COMPR")),
+         ("NAB", "North arm 1500 m building (NAB)", "QGBT", ("CDZ", "OFFIC", "LABV", "QT1")),
+         ("WAB", "West arm 1500 m building (WAB)", "QGBT", ("CRYO", "QC1", "QT2", "QT1")),
+         ("COB", "Chillers (COB)", None, ("CHILLERcom", "CHILLERoffices")),
+         ("CBE", "Photovoltaic plant", None, ("PV",)))
+
+
+def femto_channels():
+    return ["INF_ELE_%s_%s_Ptot_rms" % (b, x) for b, _p, q, lines in FEMTO for x in ((q,) if q else ()) + tuple(lines)]
+
+
+def power_stats(store, names, now, days):
+    """{channel: None or {level, lowest, highest (W, minute means), missing (minutes without data), spans below DEAD,
+    dead (minutes)}}. Zeros on the minutes after a stretch without data are the meter coming back, not a cut."""
+    m = store.read_minutes(names, now - days * 86400, now)
+    t = np.asarray(m["t"], float)
+    out = {}
+    for k, c in enumerate(names):
+        p = m["mean"][:, k] if len(t) else np.array([])
+        ok = np.isfinite(p)
+        if not ok.any():
+            out[c] = None
+            continue
+        low = ok & (p < DEAD)
+        spans = [(a, int(round((e - a) / 60))) for a, e in _spans(t, low)]
+        keep = np.ones(len(p), bool)
+        for a, n in list(spans):                                  # a meter coming back reads 0 for a minute or two
+            i = int(np.searchsorted(t, a))
+            inside = (t >= a) & (t < a + 60 * max(n, 1))
+            if i > 0 and not ok[i - 1] and np.median(p[ok]) >= DEAD:     # a board, not a small line (PV at night)
+                spans.remove((a, n))
+                keep &= ~inside
+        good = ok & keep
+        if not good.any():
+            good = ok
+        first = int(np.argmax(ok))                                  # before its first reading SuAI did not read it
+        out[c] = {"level": float(np.median(p[good])), "lowest": float(np.min(p[good])), "highest": float(np.max(p[good])),
+                  "missing": int((~ok[first:]).sum()), "since": float(t[first]) if first else None,
+                  "spans": spans, "dead": int((low & keep).sum())}
+    return out
+
+
 def other_board_section(rows):
     if not rows:
         return ""

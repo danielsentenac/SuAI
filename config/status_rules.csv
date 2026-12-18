@@ -1221,6 +1221,15 @@ Grid,West End Building board phase 3,INF_ELE_WEB_QGBT_V3N_rms,ge_max,240
 Switch,Technical Building 1 changeover switch on generator,SUAI_TEB1_SWITCH,in:1,
 Switch,Technical Building 1 changeover switch DID NOT TRANSFER,SUAI_TEB1_SWITCH,in:2,
 Switch,Technical Building 1 board without grid,SUAI_TEB1_SWITCH,in:3,
+Board,Technical Building board 1 incoming,INF_ELE_TEB1_QGBT_Ptot_rms,data,
+Board,Technical Building board 1 line CEB,INF_ELE_TEB1_CEB_Ptot_rms,data,
+Board,Technical Building board 1 line UPS1,INF_ELE_TEB1_UPS1_Ptot_rms,data,
+Board,Technical Building board 1 line UPS2,INF_ELE_TEB1_UPS2_Ptot_rms,data,
+Board,Technical Building board 1 line MCB,INF_ELE_TEB1_MCB_Ptot_rms,data,
+Board,Technical Building board 1 line COB,INF_ELE_TEB1_COB_Ptot_rms,data,
+Board,Technical Building board 1 line SERVICES,INF_ELE_TEB1_SERVICES_Ptot_rms,data,
+Board,Technical Building board 1 line COLDPUMPS,INF_ELE_TEB1_COLDPUMPS_Ptot_rms,data,
+Board,Technical Building board 1 line HEATER,INF_ELE_TEB1_HEATER_Ptot_rms,data,
 Board,Technical Building board 2 without power,INF_ELE_TEB2_QGBT_Ptot_rms,lt_min,1000
 Board,NAB board (North arm) without power,INF_ELE_NAB_QGBT_Ptot_rms,lt_min,1000
 Board,NAB board (North arm) line OFFIC,INF_ELE_NAB_OFFIC_Ptot_rms,data,
@@ -1228,6 +1237,24 @@ Board,NAB board (North arm) line CDZ,INF_ELE_NAB_CDZ_Ptot_rms,data,
 Board,NAB board (North arm) line LABV,INF_ELE_NAB_LABV_Ptot_rms,data,
 Board,NAB board (North arm) line QT1,INF_ELE_NAB_QT1_Ptot_rms,data,
 Board,WAB board (West arm) without power,INF_ELE_WAB_QGBT_Ptot_rms,lt_min,1000
+Board,NEB board (North End) without power,INF_ELE_NEB_QGBT_Ptot_rms,lt_min,1000
+Board,WEB board (West End) without power,INF_ELE_WEB_QGBT_Ptot_rms,lt_min,1000
+Board,NEB board (North End) line PMP_QM3,INF_ELE_NEB_PMP_QM3_Ptot_rms,data,
+Board,NEB board (North End) line TUN_QT3,INF_ELE_NEB_TUN_QT3_Ptot_rms,data,
+Board,NEB board (North End) line UTA_QM2,INF_ELE_NEB_UTA_QM2_Ptot_rms,data,
+Board,NEB board (North End) line CHLR12,INF_ELE_NEB_CHLR12_Ptot_rms,data,
+Board,WEB board (West End) line TUN_QM3,INF_ELE_WEB_TUN_QM3_Ptot_rms,data,
+Board,WEB board (West End) line TUN_QM2,INF_ELE_WEB_TUN_QM2_Ptot_rms,data,
+Board,WEB board (West End) line FRIDGE,INF_ELE_WEB_FRIDGE_Ptot_rms,data,
+Board,WEB board (West End) line QT3,INF_ELE_WEB_QT3_Ptot_rms,data,
+Board,WEB board (West End) line COMPR,INF_ELE_WEB_COMPR_Ptot_rms,data,
+Board,WAB board (West arm) line CRYO,INF_ELE_WAB_CRYO_Ptot_rms,data,
+Board,WAB board (West arm) line QC1,INF_ELE_WAB_QC1_Ptot_rms,data,
+Board,WAB board (West arm) line QT2,INF_ELE_WAB_QT2_Ptot_rms,data,
+Board,WAB board (West arm) line QT1,INF_ELE_WAB_QT1_Ptot_rms,data,
+Board,Chiller CHILLERcom,INF_ELE_COB_CHILLERcom_Ptot_rms,data,
+Board,Chiller CHILLERoffices,INF_ELE_COB_CHILLERoffices_Ptot_rms,data,
+Board,Photovoltaic plant,INF_ELE_CBE_PV_Ptot_rms,data,
 Boiler,TB boiler (LPG): water out,INF_TB_HEATER_PRI_OUT_TE,below,50
 Boiler,TB heating supply to CEB,INF_TB_HEATER_CEB_OUT_TE,below,50
 Boiler,TB heating supply to INJ,INF_TB_HEATER_INJ_OUT_TE,below,50
