@@ -275,13 +275,18 @@ def topic(text):
     if any(k in text for k in ("overpressure", "outside pressure", "Main Hall")) and "counters" not in text:
         return "Pressures"
     return "Particle counters"
+def li(cls, word, text, tt):
+    """One anomaly: severity, its date in its own column (UTC), the text without it (as on the other task pages)."""
+    when, text = site.split_when(text, tt if isinstance(tt, (int, float)) else None, t1)
+    return '<li style="grid-template-columns:68px 128px 1fr"><span class="sev %s">%s</span><span class="small" style="white-space:nowrap">%s</span><span>%s</span></li>' % (
+        cls, word, "<br>".join(html.escape(w) for w in when) or "&ndash;", site.linked(html.escape(text)))
 rows = ""
 for name in ("Pressures", "Doors", "Particle rises without a door opening", "Particle counters"):
     mine = [f for f in found if topic(f[2]) == name]
     rows += '    <h3>%s <span class="count">%s</span></h3>\n    <ul class="anomalies">\n%s    </ul>\n' % (name, len(mine) or "none", "".join(
-        '      <li><span class="sev %s">%s</span><span>%s</span></li>\n' % (label[sev][0], label[sev][1], site.linked(html.escape(text))) for sev, _, text in mine)
+        '      %s\n' % li(label[sev][0], label[sev][1], text, tt) for sev, tt, text in mine)
         or '      <li><span class="sev note">None</span><span>Nothing to report.</span></li>\n')
-block = '<section class="card" id="anomalies">\n    <h2>Anomalies, %s</h2>\n%s  </section>' % (period, rows)
+block = '<section class="card" id="anomalies">\n    <h2>Anomalies, %s</h2>\n%s    <p class="small">Dates in UTC: when it happened, "last" for the last time, "since" for a state still present.</p>\n  </section>' % (period, rows)
 if 'id="anomalies"' in s:
     a = s.index('<section class="card" id="anomalies">')
 else:

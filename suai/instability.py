@@ -212,17 +212,19 @@ def card(units, t0, t1, skipped=(), title="Unstable units", common=()):
     rows = []
     for u in units:
         ch = u["channels"]
-        watched = "already missing when SuAI started watching it, %s UTC" % day(u["known_from"])
         if u["permanent"]:
-            what, longest = "missing all the period", watched if u["known_from"] > t0 + 60 else "&ndash;"
+            what = "missing all the period"
+            longest = "already missing when SuAI started watching it" if u["known_from"] > t0 + 60 else "&ndash;"
+            start = "since %s" % day(u["known_from"]) if u["known_from"] > t0 + 60 else "&ndash;"
         else:
             what = "%d drop%s" % (u["drops"], "" if u["drops"] == 1 else "s")
-            longest = "%s (%s UTC)%s" % (duration(u["longest"]), day(u["longest_start"]), ", still missing" if u["ongoing"] else
-                                         ", already missing when SuAI started watching it" if u["from_start"] else "")
+            longest = "%s%s" % (duration(u["longest"]), ", still missing" if u["ongoing"] else
+                                ", already missing when SuAI started watching it" if u["from_start"] else "")
+            start = day(u["longest_start"])
         avail = 100 * (1 - u["missing"] / (t1 - u["known_from"]))
         rows.append('<tr><td><span class="sw" style="background:%s"></span><b title="%d channels: %s">%s</b></td><td class="dr">%s</td>'
-                    '<td class="n">%s</td><td class="n">%s</td><td class="lg">%s</td></tr>' % (
+                    '<td class="n">%s</td><td class="n">%s</td><td class="d">%s</td><td class="lg">%s</td></tr>' % (
                         u["colour"], len(ch), esc(", ".join(ch)), esc(u["unit"]), what, duration(u["missing"]),
-                        "&gt; 99.9 %" if 99.9 < avail < 100 else "%.1f %%" % avail, longest))
+                        "&gt; 99.9 %" if 99.9 < avail < 100 else "%.1f %%" % avail, start.lstrip("0"), longest))
     return (head + legend() + '<table class="list"><tr><th>Unit</th><th>Drops</th><th>Missing</th><th>Available</th>'
-            '<th>Longest</th></tr>%s</table>' % "".join(rows) + note + "</section>\n")
+            '<th>Longest from (UTC)</th><th>Longest</th></tr>%s</table>' % "".join(rows) + note + "</section>\n")

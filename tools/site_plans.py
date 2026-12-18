@@ -86,16 +86,23 @@ def major_card(data, t0, now):
         "".join("<p>%s</p>" % site.linked(esc(x)) for x in found))
 
 
-def anomalies_card(items, period, topics):
+def anomaly_row(cls, word, text, t=None, now=None):
+    """One anomaly: severity, its date in its own column (UTC), the text without it."""
+    when, text = site.split_when(text, t, now)
+    return '<li style="grid-template-columns:68px 128px 1fr"><span class="sev %s">%s</span><span class="small" style="white-space:nowrap">%s</span><span>%s</span></li>' % (
+        cls, word, "<br>".join(esc(w) for w in when) or "&ndash;", site.linked(esc(text)))
+
+
+def anomalies_card(items, period, topics, now=None):
     """items: (severity, time, text, topic). One block per topic, in the order given; inside, by severity then time."""
     order = {1: ("crit", "High"), 2: ("warn", "Medium"), 3: ("note", "Low")}
     out = ""
     for topic in topics:
         mine = sorted((i for i in items if i[3] == topic), key=lambda i: (i[0], i[1]))
-        rows = "".join('<li><span class="sev %s">%s</span><span>%s</span></li>' % (order[i[0]] + (site.linked(esc(i[2])),)) for i in mine)
+        rows = "".join(anomaly_row(*order[i[0]], i[2], i[1], now) for i in mine)
         out += '<h3>%s <span class="count">%s</span></h3><ul class="anomalies">%s</ul>' % (
             esc(topic), "%d" % len(mine) if mine else "none", rows or '<li><span class="sev note">None</span><span>Nothing to report.</span></li>')
-    return '<section class="card" id="anomalies"><h2>Anomalies, %s</h2>%s</section>' % (period, out)
+    return '<section class="card" id="anomalies"><h2>Anomalies, %s</h2>%s<p class="small">Dates in UTC: when it happened, "last" for the last time, "since" for a state still present.</p></section>' % (period, out)
 
 
 def sci(v):
@@ -610,7 +617,7 @@ def vacuum(args):
             body += '<figure><h2>PR and SR links: G21 pressure over 90 days</h2>%s<figcaption>One median a day of the cold-cathode gauge G21 of each link, kept only while the gauge says it is measuring; ' \
                     'logarithmic scale; a break in a line is a stretch of days without a valid measurement. %s.</figcaption></figure>' % (chart, ". ".join(notes))
     body += '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend
-    body += anomalies_card(items, period, (LEAK, PRES, VALV, INST, COMM) + (("Elsewhere",) if elsewhere else ()))
+    body += anomalies_card(items, period, (LEAK, PRES, VALV, INST, COMM) + (("Elsewhere",) if elsewhere else ()), now)
     lead = "State on %s UTC; anomalies of the period %s. Read-only watch by the SuAI supervisor." % (stamp(now), period)
     return page("Vacuum system: buildings and tunnels", lead, body)
 
@@ -774,7 +781,7 @@ def safety(args):
     period = "%s to %s" % (day(t0), time.strftime("%d %b %Y", time.gmtime(now)).lstrip("0"))
     seen = {}
     items = [seen.setdefault(i[2], i) for i in items if i[2] not in seen]
-    body = major_card(args.data, t0, now) + "".join(figures) + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend + anomalies_card(items, period, (SYST, SENS, AGE, TANK))
+    body = major_card(args.data, t0, now) + "".join(figures) + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend + anomalies_card(items, period, (SYST, SENS, AGE, TANK), now)
     lead = ("State on %s UTC; anomalies of the period %s. Zones as on the safety synoptic; the sensors named tower left and right are placed in the "
             "tower and cryotrap zone, which is assumed. Hover a sensor for the detail." % (stamp(now), period))
     return page("O2 sensors and nitrogen tanks: Central, North End and West End buildings", lead, body)
@@ -1066,7 +1073,7 @@ def power(args):
         if np.isfinite(x["start"]) and np.isfinite(x["end"]) and x["start"] and abs(x["end"] / x["start"] - 1) >= mains_task.DRIFT:
             items.append((2, now, "%s: ENEL voltage went from %.0f to %.0f V in the period (%+.1f %%)." % (
                 r["place"], x["start"], x["end"], 100 * (x["end"] / x["start"] - 1)), MAINS))
-    body += anomalies_card(items, "%s to %s" % (day(t0), day(now)), (MAINS, FAULT, COMM_UPS, AUTONOMY))
+    body += anomalies_card(items, "%s to %s" % (day(t0), day(now)), (MAINS, FAULT, COMM_UPS, AUTONOMY), now)
     trs = ""
     for r in net:
         for k, x in (("Mains (IPS)", r["IPS"]), ("UPS output", r["UPS"])):
@@ -1343,7 +1350,7 @@ def hvac(args):
         '<p class="small" style="margin-top:10px">Distances reported: 0.5 °C on temperatures (0.2 °C on the TCS chillers, 1 °C on saturation temperatures), 5 Pa on room pressures, ' \
         '25 Pa on the supply pressure, 10 %%RH, 0.3 m/s. These are choices of the supervisor, to be adjusted in <code>config/hvac.csv</code>.</p></section>' % legend
     body += plant_card(args, now, days)
-    body += anomalies_card(items, "%s to %s" % (day(t0), day(now)), (T_TOPIC, P_TOPIC, H_TOPIC, L_TOPIC, N_TOPIC))
+    body += anomalies_card(items, "%s to %s" % (day(t0), day(now)), (T_TOPIC, P_TOPIC, H_TOPIC, L_TOPIC, N_TOPIC), now)
     num = lambda v, u="degC": "–" if v is None else fmt(v, u)
     trs = ""
     for u, r in zip(loops, res):

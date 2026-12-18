@@ -623,10 +623,10 @@ def test_unstable_units():
     ups = {u["unit"]: u for u in instability.summarize(rows, cats, t0, t1, (), first_poll=t0 + 3600)["POWER SUPPLIES (UPS)"]}
     assert ups["CB_UPS1"]["permanent"] and ups["CB_UPS1"]["known_from"] == t0 + 86400 and not ups["N1500_UPS3"]["permanent"]
     assert "missing all the period</td>" in instability.card(list(ups.values()), t0, t1)
-    assert "already missing when SuAI started watching it, 12 Dec" in instability.card(list(ups.values()), t0, t1)
+    assert "since 12 Dec" in instability.card(list(ups.values()), t0, t1)
     html = instability.card(by["VACUUM"], t0, t1, ["TUBE300N"])
     assert "10 drops or more" in html and "missing the whole period" in html and "Not installed, left out: TUBE300N" in html
-    assert "21 min (" in instability.card(by["POWER SUPPLIES (UPS)"], t0, t1)
+    assert "21 min<" in instability.card(by["POWER SUPPLIES (UPS)"], t0, t1)
 
 
 def test_ups_on_battery_too_long(tmp_path):
@@ -957,3 +957,14 @@ def test_power_stats_of_a_small_line_after_a_gap():
             return {"t": t, "mean": mean, "min": mean}
     st = mains.power_stats(S(), ["INF_ELE_CBE_PV_Ptot_rms"], 1797000000, 1)["INF_ELE_CBE_PV_Ptot_rms"]
     assert st["level"] == 11.0 and st["missing"] == 0 and st["since"] is not None
+
+
+def test_anomaly_dates_go_to_their_own_column():
+    from suai import site
+    w, t = site.split_when("North arm 1500 m, RGA: 21 min on battery, last on 16 Dec 09:55 UTC; charge went down to 26 % on 16 Dec 10:41 UTC.")
+    assert w == ["last 16 Dec 09:55"] and t == "North arm 1500 m, RGA: 21 min on battery; charge went down to 26 % at 10:41."
+    w, t = site.split_when("Central Building, UPS1: no answer (X = -2), already silent when SuAI started watching it, 14 Dec 08:08 UTC.")
+    assert w == ["since 14 Dec 08:08"] and t.endswith("already silent when SuAI started watching it.")
+    w, t = site.split_when("15 Dec 09:38 UTC, SAS: overpressure lost; #70377  15 Dec 07:03")
+    assert w == ["15 Dec 09:38"] and t == "SAS: overpressure lost; #70377  15 Dec 07:03"          # logbook times stay
+    assert site.split_when("loop: further than 0.5 °C now.", 1797600000.0, 1797600030.0)[0] == ["now"]
