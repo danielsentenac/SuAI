@@ -110,6 +110,30 @@ FEMTO = (("TEB1", "Technical Building, board 1", "QGBT", FEEDERS),
          ("CBE", "Photovoltaic plant", None, ("PV",)))
 
 
+PHASE_BOARDS = (("TEB1", "Technical Building, board 1"), ("TEB2", "Technical Building, board 2"), ("WEB", "West End Building"))
+# per phase on the incoming meters read by ELE_QGBT: (quantity, unit, scale, [L1, L2, L3, neutral or total])
+PHASE_ROWS = (("Voltage to neutral", "V", 1, ("V1N", "V2N", "V3N", None)),
+              ("Current", "A", 1, ("I1", "I2", "I3", "IN")),
+              ("Active power", "kW", 1000, ("P1", "P2", "P3", "Ptot")),
+              ("Reactive power", "kvar", 1000, ("Q1", "Q2", "Q3", "Qtot")))
+# other readings of the Femto processes: (place, what, channel, unit, scale)
+FEMTO_OTHER = (("North End Building", "UPS room temperature", "INF_ELE_NEB_UPSroom_TE", "°C", 1),
+               ("West End Building", "UPS room temperature", "INF_ELE_WEB_UPSroom_TE", "°C", 1),
+               ("Photovoltaic plant", "Ptot (register 268)", "INF_ELE_CBE_PV_Ptot", "kW", 1000),
+               ("Photovoltaic plant", "Ptot, sign forced negative (PtotN)", "INF_ELE_CBE_PV_PtotN_rms", "kW", 1000),
+               ("Photovoltaic plant", "Reactive power", "INF_ELE_CBE_PV_Qtot_rms", "kvar", 1000),
+               ("North End Building", "QGBT_GPL (meaning not known)", "INF_ELE_NEB_QGBT_GPL", "", 1))
+
+
+def phase_channel(board, x):
+    """The channel of a per-phase reading; the reactive total of TEB2 is published as Qtot_rmsW (a typo of its configuration)."""
+    return "INF_ELE_%s_QGBT_%s_rms%s" % (board, x, "W" if (board, x) == ("TEB2", "Qtot") else "")
+
+
+def phase_channels():
+    return [phase_channel(b, x) for b, _ in PHASE_BOARDS for _q, _u, _s, xs in PHASE_ROWS for x in xs if x]
+
+
 def femto_channels():
     return ["INF_ELE_%s_%s_Ptot_rms" % (b, x) for b, _p, q, lines in FEMTO for x in ((q,) if q else ()) + tuple(lines)]
 

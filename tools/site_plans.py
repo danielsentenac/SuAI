@@ -1067,6 +1067,27 @@ def power(args):
              '<p class="small" style="margin-top:10px">Active power, total of the three phases, minute means over the period; level is the median. '
              'Read every second from the meters by the Femto processes (ELE_&lt;board&gt;; the incoming meters of TEB1, TEB2, NEB and WEB by ELE_QGBT, '
              'the photovoltaic plant by ELE_PHV); the line names are those of their configuration. Without data: as recorded by the status watch, since it watches the channel.</p></section>') % trs
+    ph = mains_task.power_stats(Store(args.data), mains_task.phase_channels(), now, days)
+    cell = lambda c, sc: "–" if not ph.get(c) else ("%.0f" if sc == 1 else "%.1f") % (ph[c]["level"] / sc)
+    trs = ""
+    for b, place in mains_task.PHASE_BOARDS:
+        for i, (q, unit, sc, xs) in enumerate(mains_task.PHASE_ROWS):
+            trs += "<tr><td>%s</td><td>%s, %s</td>%s</tr>" % ("<b>%s</b>" % esc(place) if i == 0 else "", q, unit, "".join(
+                "<td class=n>%s</td>" % (cell(mains_task.phase_channel(b, x), sc) if x else "") for x in xs))
+    body += ('<section class="card"><h2>Main boards, per phase</h2><div class="scroll"><table class="list"><thead><tr><th>Board</th><th>Reading</th>'
+             '<th class=n>L1</th><th class=n>L2</th><th class=n>L3</th><th class=n>Neutral / total</th></tr></thead><tbody>%s</tbody></table></div>'
+             '<p class="small" style="margin-top:10px">Incoming meters of the boards (ELE_QGBT), median of the minute means over the period. '
+             'Channels <code>INF_ELE_&lt;board&gt;_QGBT_&lt;V1N, I1, P1, Q1, ...&gt;_rms</code>; the reactive total of TEB2 is published as '
+             '<code>INF_ELE_TEB2_QGBT_Qtot_rmsW</code>.</p></section>') % trs
+    oth = mains_task.power_stats(Store(args.data), [c for _p, _w, c, _u, _s in mains_task.FEMTO_OTHER], now, days)
+    holes = data_gaps(args.data, [c for _p, _w, c, _u, _s in mains_task.FEMTO_OTHER], t0, now)
+    val = lambda x, sc, u: "–" if x is None else ("%.0f" % x if sc == 1 and abs(x) >= 1000 else "%.1f" % (x / sc)) + (" " + u if u else "")
+    trs = "".join("<tr><td>%s</td><td>%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
+        esc(pl), esc(w), c, val(oth[c] and oth[c]["level"], sc, u), val(oth[c] and oth[c]["lowest"], sc, u), val(oth[c] and oth[c]["highest"], sc, u),
+        duration_min(holes[c][0])) for pl, w, c, u, sc in mains_task.FEMTO_OTHER)
+    body += ('<section class="card"><h2>Other readings of the board meters</h2><div class="scroll"><table class="list"><thead><tr><th>Place</th><th>Reading</th>'
+             '<th>Channel</th><th class=n>Level</th><th class=n>Lowest</th><th class=n>Highest</th><th class=n>Without data</th></tr></thead><tbody>%s</tbody></table></div>'
+             '</section>') % trs
     num = lambda v, f="%.0f": "–" if v is None else f % v
     trs = ""
     for u in units:

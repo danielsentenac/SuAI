@@ -937,7 +937,7 @@ def test_every_femto_meter_is_watched_and_named_by_its_process():
     from suai import mains, statuswatch, instability
     rules = {r["channel"] for r in statuswatch.load_rules("config/status_rules.csv")}
     chans = set(open("config/channels.txt").read().split())
-    for c in mains.femto_channels():
+    for c in mains.femto_channels() + mains.phase_channels() + [x[2] for x in mains.FEMTO_OTHER]:
         assert c in rules and c in chans, c
     assert instability.unit_of("INF_ELE_TEB2_QGBT_Ptot_rms") == "ELE_QGBT"
     assert instability.unit_of("INF_ELE_NEB_CHLR12_Ptot_rms") == "ELE_NEB"
