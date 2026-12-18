@@ -480,6 +480,107 @@ def knowledge_page(out, data, now):
     return len(acc), len(prop)
 
 
+# Where each item of config/layout.csv is drawn (x, y): the north arm goes up, the west arm goes left, as on the site.
+LAYOUT_XY = {
+    "TOWERBS": (880, 720), "TOWERNI": (880, 640), "CRYONI": (880, 580), "TUBE300N": (880, 525), "TUBELAL600N": (880, 475),
+    "TUBE900N": (880, 425), "TUBELAL1200N": (880, 375), "LAB1500N": (880, 325), "TUBELAL1800N": (880, 275),
+    "TUBELAL2400N": (880, 225), "TUBELAL3000N": (880, 175), "CRYONE": (880, 115), "TOWERNE": (880, 55),
+    "TOWERWI": (790, 720), "CRYOWI": (700, 720), "TUBE300W": (615, 720), "TUBELAL600W": (545, 720), "TUBELAL1200W": (475, 720),
+    "TUBE1500W": (440, 790), "TUBELAL1800W": (405, 720), "TUBELAL2400W": (335, 720), "TUBELAL3000W": (265, 720),
+    "CRYOWE": (180, 720), "TOWERWE": (90, 720),
+    "TOWERSR": (990, 720), "CRYOLINKDET": (1105, 720), "TOWERDET": (1220, 720), "MINITOWERDET": (1220, 790), "LINK_DET": (1295, 760),
+    "TOWERPR": (880, 800), "CRYOLINKIB": (880, 860), "TOWERIB": (880, 920), "TUBEMC": (780, 920), "TOWERMC": (680, 920),
+    "MINITOWERIB": (970, 920), "MINITOWERPR": (960, 830), "LINK_PR": (800, 800), "LINK_NI": (960, 640), "LINK_SR": (1035, 670),
+    "LINK_WI": (790, 660), "SQZDET1": (1220, 640), "SQZDET2": (1220, 580), "SQZ0N": (1220, 520), "SQZ100N": (1220, 460),
+    "SQZ200N": (1220, 400), "SQZ300N": (1220, 340)}
+
+
+def _short(item):
+    """Label of an item: 1200N for TUBELAL1200N, NI for TOWERNI, MINI IB for MINITOWERIB..."""
+    for pre, rep in (("MINITOWER", "MINI "), ("TOWER", ""), ("TUBELAL", ""), ("LAB", ""), ("CRYOLINK", "cryolink "), ("LINK_", "link ")):
+        if item.startswith(pre):
+            return rep + item[len(pre):]
+    if item.startswith("TUBE") and item[4:5].isdigit():
+        return item[4:]
+    return item
+
+
+def _valve(via):
+    """Short name of a valve channel: VNS for VAC_VALVECENTRAL_VNSST, VCRYO, VP, Vs1, VBIG..."""
+    if not via.startswith("VAC_"):
+        return via
+    rack, _, name = via[4:].partition("_")
+    name = name[:-2] if name.endswith("ST") else name
+    return name or ("VBIG" if rack.startswith("VALVEBIG") else rack)
+
+
+def layout_svg(rows, absent=()):
+    """The layout drawn in SVG: items at LAYOUT_XY, a line per connection, a valve symbol where a valve separates them.
+    Items not placed are left out of the drawing (they are in the list under it)."""
+    out = ['<svg viewBox="40 20 1310 940" role="img" aria-label="Layout of the vacuum system" class="layout">']
+    for r in rows:
+        if r["line"] == "REMOTE" or r["a"] not in LAYOUT_XY or r["b"] not in LAYOUT_XY:
+            continue
+        (x1, y1), (x2, y2) = LAYOUT_XY[r["a"]], LAYOUT_XY[r["b"]]
+        dash = ' stroke-dasharray="4 4"' if r["line"] == "ASIDE" else ""
+        out.append('<line x1="%d" y1="%d" x2="%d" y2="%d" class="pipe"%s/>' % (x1, y1, x2, y2, dash))
+        if r["via"]:
+            mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+            rot = 90 if x1 == x2 else 0
+            out.append('<g transform="translate(%.0f %.0f) rotate(%d)"><title>%s</title><path d="M-7,-6 L7,6 L7,-6 L-7,6 Z" class="valve"/></g>'
+                       % (mx, my, rot, esc(r["via"])))
+            lx, ly, anchor = (mx + 11, my + 4, "start") if x1 == x2 else (mx, my - 10, "middle")
+            out.append('<text x="%.0f" y="%.0f" text-anchor="%s" class="vlabel">%s</text>' % (lx, ly, anchor, esc(_valve(r["via"]))))
+    placed = dict.fromkeys(i for r in rows for i in (r["a"], r["b"]) if i in LAYOUT_XY)
+    for item in placed:
+        x, y = LAYOUT_XY[item]
+        cls = "tower" if item.startswith("TOWER") else "station"
+        cls += " absent" if item.startswith(tuple(a.strip("_").split("_", 1)[-1] for a in absent)) else ""
+        w = max(46 if item.startswith("TOWER") else 30, round(7.6 * len(_short(item))))
+        out.append('<g class="%s"><title>%s (VAC_%s_...)</title><rect x="%d" y="%d" width="%d" height="22" rx="%d"/>'
+                   '<text x="%d" y="%d" text-anchor="middle">%s</text></g>' % (cls, esc(item), esc(item), x - w // 2 - 6, y - 11, w + 12,
+                                                                              3 if item.startswith("TOWER") else 11, x, y + 4, esc(_short(item))))
+    for x, y, t in ((880, 20, "NORTH END"), (90, 690, "WEST END"), (560, 760, "west arm"), (930, 450, "north arm"),
+                    (1220, 310, "squeezing"), (680, 960, "mode cleaner"), (440, 830, "experimental tube")):
+        out.append('<text x="%d" y="%d" text-anchor="middle" class="area">%s</text>' % (x, y, t))
+    out.append("</svg>")
+    return "".join(out)
+
+
+LAYOUT_CSS = """
+svg.layout { width:100%; height:auto; max-width:1310px; font:12px var(--body); }
+svg.layout .pipe { stroke:var(--pipe, #7c8a99); stroke-width:3; }
+svg.layout .valve { fill:var(--panel, #fff); stroke:currentColor; stroke-width:1.5; }
+svg.layout .vlabel { fill:var(--muted); font-size:10.5px; }
+svg.layout g.tower rect, svg.layout g.station rect { fill:var(--panel, #fff); stroke:currentColor; stroke-width:1.5; }
+svg.layout g.absent rect { stroke-dasharray:3 3; opacity:.6; }
+svg.layout g text { fill:currentColor; }
+svg.layout .area { fill:var(--muted); font-size:11px; letter-spacing:.06em; text-transform:uppercase; }
+"""
+
+
+def layout_page(out, now):
+    """The layout of the vacuum system (config/layout.csv), drawn and listed. Returns True when written."""
+    from suai import instability, layout
+    rows = layout.rows()
+    if not rows:
+        return False
+    remote = [r for r in rows if r["line"] == "REMOTE"]
+    body = '<section class="card"><h2>Diagram</h2>%s<p class="small">A box is a station or a tower, named as its rack ' \
+           '(VAC_&lt;rack&gt;_...: hover a box for its rack, a valve for its channel). The crossed symbol is a valve between ' \
+           'two volumes; a plain line is the same vacuum. Dashed: not installed yet, or beside a tube without being connected.</p></section>' % (
+               layout_svg(rows, instability.not_installed()))
+    if remote:
+        body += '<section class="card"><h2>Remote scroll pumping line (rack REMOTESCROLL)</h2><p>One valve to each: %s.</p></section>' % ", ".join(
+            "%s <span class=\"when\">(%s)</span>" % (esc(_short(r["b"])), esc(r["via"])) for r in remote)
+    body += '<section class="card"><h2>As the language model reads it</h2><pre class="report wrap">%s</pre></section>' % esc(layout.text())
+    lead = ("What is connected to what in the vacuum system, from the panes of the Vacuum Supervisor and what the people in "
+            "charge told; read from config/layout.csv. Page built on %s." % stamp(now))
+    page = shell("SuAI: vacuum layout", lead, body, "").replace("</style>", LAYOUT_CSS + "</style>", 1)
+    (out / "layout.html").write_text(page)
+    return True
+
+
 GEAR = ('<a class="gear" href="settings.html" title="Settings: who receives the mails, at which alert level" aria-label="Settings">'
         '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6'
         '-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1'
@@ -495,6 +596,8 @@ def landing(out, made, rows, now, known=None, registered=None):
     docs = cards(made, only="docs")
     if registered is not None:
         docs += '<a href="settings.html"><b>Settings</b><span>Who receives the mails, at which alert level (HIGH, MEDIUM, LOW): %d registered</span></a>' % registered
+    if (out / "layout.html").exists():
+        docs += '<a href="layout.html"><b>Vacuum layout</b><span>What is connected to what: towers, valves, the arms station by station, the squeezing line</span></a>'
     if known is not None:
         docs += '<a href="knowledge.html"><b>Knowledge</b><span>What the supervisor has learned: %d notes accepted, %d proposed and waiting</span><span class="when">updated on %s</span></a>' % (
             known[0], known[1], stamp(now))
@@ -542,6 +645,7 @@ def main():
     else:
         made = task_pages(out, a.data, now)
     rows = report_pages(out, reportdb.open_db(a.data), a.data)
+    layout_page(out, now)
     landing(out, made, rows, now, knowledge_page(out, a.data, now), settings_page(out, a.data, now))
     print("site written to %s: %d task pages, %d reports" % (out, sum(v is not None for v in made.values()), len(rows)))
     publish(out)

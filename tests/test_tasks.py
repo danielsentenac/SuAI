@@ -852,3 +852,16 @@ def test_layout_of_the_vacuum_system():
     assert "REMOTESCROLL -[VAC_REMOTESCROLL_VMCST]- TUBEMC" in text and "TUBEMC - TOWERMC" in text
     assert "TUBE1500W, beside TUBELAL1200W, not connected" in text
     assert "TUBELAL1200W - TUBELAL1800W" in text and "TUBE1500W" not in text.split("West arm")[1].split("\n")[0]
+
+
+def test_layout_page_draws_every_placed_item(tmp_path):
+    import sys
+    sys.path.insert(0, "tools")
+    import build_site
+    from suai import layout
+    assert build_site.layout_page(tmp_path, 1797800000)
+    page = (tmp_path / "layout.html").read_text()
+    missing = {i for r in layout.rows() if r["line"] != "REMOTE" for i in (r["a"], r["b"])} - set(build_site.LAYOUT_XY)
+    assert missing == set()                                   # a new item in layout.csv needs a place in LAYOUT_XY
+    assert page.count('class="valve"') == sum(1 for r in layout.rows() if r["via"] and r["line"] != "REMOTE")
+    assert "VAC_REMOTESCROLL_VMCST" in page and build_site._valve("VAC_VALVECENTRAL_VNSST") == "VNS"
