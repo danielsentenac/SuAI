@@ -822,6 +822,48 @@ def chip(x, y, u, r):
     return "<g>%s<title>%s</title></g>" % (out, esc(r["tip"]))
 
 
+def meter_chip(x, y, m, r):
+    """One board meter at (x, y), drawn as a dial, with the same colours as a UPS: its power, or what is missing."""
+    c = COLOR[r["state"]]
+    dash = ' stroke-dasharray="2.5 2"' if r["state"] == "none" else ""
+    out = '<circle cx="%d" cy="%d" r="7.5" fill="none" stroke="%s" stroke-width="1.6"%s/>' % (x + 12, y, c, dash)
+    if r["state"] != "none":
+        out += '<line x1="%d" y1="%d" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="1.6" stroke-linecap="round"/>' % (
+            x + 12, y + 2, x + 12 + 5.5 * r["needle"][0], y + 2 - 5.5 * r["needle"][1], c)
+    out += txt(x + 32, y - 2, m[2], 10.5, "start", True)
+    out += txt(x + 32, y + 10, r["text"], 10, "start", False, "var(--muted)" if r["state"] in ("ok", "none") else c)
+    return "<g>%s<title>%s</title></g>" % (out, esc(r["tip"]))
+
+
+def meter_rows(store, now, days):
+    """{board: state, text, needle, tip} of the board meters (mains.METERS), by the logic of the UPS: none when no channel
+    of the board has data (its processes stopped), bad when the board takes less than 1 kW, warn when some of its
+    channels have no data (one of its processes stopped), ok otherwise."""
+    from suai import mains as mains_task
+    names = [c for _pl, b, _n, _pr in mains_task.METERS for c in ([mains_task.meter_channels(b)[0]] + mains_task.meter_channels(b)[1]) if c]
+    d = Data(store, names, now, days)
+    out = {}
+    for _pl, b, name, procs in mains_task.METERS:
+        total, lines = mains_task.meter_channels(b)
+        chans = ([total] if total else []) + lines
+        vals = {c: d.last(c, within=600) for c in chans}
+        miss = [c for c in chans if vals[c] is None]
+        kw = vals[total] if total else (sum(v for v in vals.values() if v is not None) if len(miss) < len(chans) else None)
+        if len(miss) == len(chans):
+            state, text = "none", "no data"
+        elif total and vals[total] is not None and vals[total] < mains_task.DEAD:
+            state, text = "bad", "without power"
+        elif miss:
+            state, text = "warn", "%d of %d no data" % (len(miss), len(chans))
+        else:
+            state, text = "ok", "%.1f kW" % (kw / 1000)
+        a = 0.0 if kw is None else min(1.0, max(0.0, kw / (300e3 if b == "TEB1" else 60e3)))   # the dial: share of a full scale
+        tip = "%s (%s): %s. Channels: %s" % (name, procs, text if state != "ok" else "%.1f kW" % (kw / 1000),
+                                             ", ".join("%s %s" % (c, "no data" if vals[c] is None else "%.0f W" % vals[c]) for c in chans))
+        out[b] = {"state": state, "text": text, "needle": (-np.cos(np.pi * a), np.sin(np.pi * a)), "tip": tip}
+    return out
+
+
 def data_gaps(data, channels, t0, t1):
     """{channel: (minutes without data in [t0, t1), time its rule came in if after t0, else None)} from the status watch."""
     p = pathlib.Path(data) / "status.sqlite"
@@ -878,6 +920,7 @@ def silence_since(data, channel):
 
 
 def power(args):
+    from suai import mains as mains_task
     now, days = args.now, args.days
     t0 = now - days * 86400
     units = load_ups()
@@ -936,7 +979,11 @@ def power(args):
     at = {}
     for u in units:
         at.setdefault(u["place"], []).append(u)
-    W, H, AX, AY = 1160, 800, 930, 592
+    meters = meter_rows(Store(args.data), now, days)
+    for m in mains_task.METERS:                                  # the board meters beside the UPS of their place
+        at.setdefault(m[0], []).append({"meter": m})
+    item = lambda x, y, u: meter_chip(x, y, u["meter"], meters[u["meter"][1]]) if "meter" in u else chip(x, y, u, rows[u["name"]])
+    W, H, AX, AY = 1160, 870, 930, 592
     g = '<line x1="%d" y1="50" x2="%d" y2="545" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AX, AX)
     g += '<line x1="45" y1="%d" x2="880" y2="%d" stroke="var(--pipe)" stroke-width="7" stroke-linecap="round"/>' % (AY, AY)
     g += txt(AX + 16, 26, "North arm", 12.5, "start", True, "var(--muted)") + txt(160, AY - 28, "West arm", 12.5, "start", True, "var(--muted)")
@@ -951,7 +998,7 @@ def power(args):
                  "end" if pl in SQZ_LINE else "start", pl == "NE")
         us = at.get(pl, [])
         for j, u in enumerate(us):
-            g += chip(sx + 14 + 118 * j, y, u, rows[u["name"]]) if pl in SQZ_LINE else chip(sx - 22 - 118 * (len(us) - j), y, u, rows[u["name"]])
+            g += item(sx + 14 + 118 * j, y, u) if pl in SQZ_LINE else item(sx - 22 - 118 * (len(us) - j), y, u)
     west = ["WE", "W2400", "W2100", "W1800", "W1500", "W1200", "W600"]
     for i, pl in enumerate(west):
         x = 45 + 118 * i
@@ -959,23 +1006,27 @@ def power(args):
         g += txt(x - 8, AY - 28, "West End", 11.5, "start", True) if pl == "WE" else ""
         g += txt(x - 8 if pl == "WE" else x, AY - 14, "3000 m" if pl == "WE" else pl[1:] + " m", 11.5, "start" if pl == "WE" else "middle")
         for j, u in enumerate(at.get(pl, [])):
-            g += chip(x - 12, AY + 26 + 32 * j, u, rows[u["name"]])
+            g += item(x - 12, AY + 26 + 32 * j, u)
 
     def box(x, y, w, h, pl, cols=1):
         o = '<rect x="%d" y="%d" width="%d" height="%d" rx="4" fill="var(--vol)" stroke="var(--line)" stroke-width="1.4"/>' % (x, y, w, h)
         o += txt(x + 10, y + 18, PLACE_NAME[pl], 12, "start", True)
         us = at.get(pl, [])
-        for j, u in enumerate(us):
-            o += chip(x + 10 + 118 * (j % cols), y + 40 + 32 * (j // cols), u, rows[u["name"]])
-        if not us:
+        if not any("meter" not in u for u in us):
             o += txt(x + 10, y + 42, "no UPS on the server", 10.5, "start", False, "var(--muted)")
+            us = [None] + us                                    # the meters below the note
+        for j, u in enumerate(us):
+            if u:
+                o += item(x + 10 + 118 * (j % cols), y + 40 + 32 * (j // cols), u)
         return o
-    g += box(880, 545, 256, 96, "CB", 2)
-    g += box(690, 690, 132, 96, "MC") + box(836, 690, 132, 96, "TB") + box(982, 690, 132, 96, "COB")
+    g += box(880, 545, 256, 128, "CB", 2)
+    g += box(690, 690, 132, 160, "MC") + box(836, 690, 132, 160, "TB") + box(982, 690, 132, 160, "COB")
     g += box(33, 716, 140, 64, "MAIN") + box(187, 716, 140, 64, "RCP")
     g = g.replace("Main Building (offices)</text>", "Main Building</text>").replace("Mode Cleaner building</text>", "Mode Cleaner</text>")
     figure = '<figure><h2>UPS on the site</h2>%s<figcaption>Schematic, not to scale: the two arms with their stations, the squeezing line beside the start of the North arm, the Central Building at the corner, the other buildings as squares beside it. ' \
-             'Each battery is one UPS: filled to its charge, with the remaining battery time it announces. State on %s UTC.</figcaption></figure>' % (svg(W, H, "UPS on the Virgo site", g), stamp(now))
+             'Each battery is one UPS: filled to its charge, with the remaining battery time it announces. Each dial is the power meter of a main board ' \
+             '(or the chillers, the photovoltaic plant), read by the Femto processes named in its tooltip, with the power it takes now. State on %s UTC.</figcaption></figure>' % (
+                 svg(W, H, "UPS on the Virgo site", g), stamp(now))
 
     def icon(state, charge):
         return '<svg width="64" height="24" viewBox="0 0 64 24">%s</svg>' % chip(2, 12, {"name": "X_UPS", "serves": ""}, {"state": state, "charge": charge, "rbt": 0, "tip": ""}).split("<text")[0] + "</g>"

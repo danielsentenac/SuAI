@@ -134,6 +134,19 @@ def phase_channels():
     return [phase_channel(b, x) for b, _ in PHASE_BOARDS for _q, _u, _s, xs in PHASE_ROWS for x in xs if x]
 
 
+# The board meters on the site sketch: (place on the sketch, board, short name, processes that publish its channels)
+METERS = (("NE", "NEB", "NEB board", "ELE_QGBT, ELE_NEB"), ("WE", "WEB", "WEB board", "ELE_QGBT, ELE_WEB"),
+          ("N1500", "NAB", "NAB board", "ELE_NAB"), ("W1500", "WAB", "WAB board", "ELE_WAB"),
+          ("TB", "TEB1", "TB board 1", "ELE_QGBT, ELE_TEB1"), ("TB", "TEB2", "TB board 2", "ELE_QGBT"),
+          ("COB", "COB", "Chillers", "ELE_COB"), ("CB", "CBE", "Photovoltaic", "ELE_PHV"))
+
+
+def meter_channels(board):
+    """(total channel or None, [line channels]) of a board in FEMTO."""
+    _b, _p, q, lines = next(f for f in FEMTO if f[0] == board)
+    return ("INF_ELE_%s_%s_Ptot_rms" % (board, q) if q else None), ["INF_ELE_%s_%s_Ptot_rms" % (board, x) for x in lines]
+
+
 def femto_channels():
     return ["INF_ELE_%s_%s_Ptot_rms" % (b, x) for b, _p, q, lines in FEMTO for x in ((q,) if q else ()) + tuple(lines)]
 
