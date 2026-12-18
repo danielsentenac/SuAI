@@ -86,6 +86,19 @@ def major_card(data, t0, now):
         "".join("<p>%s</p>" % site.linked(esc(x)) for x in found))
 
 
+def run_since(t, bad, valid):
+    """', since X UTC' for the run of bad minutes still going at the end of the series, ', already so when the period
+    starts, X UTC' when the series is bad from its first reading, ', last on X UTC' when it is over; '' when never bad."""
+    t = np.asarray(t, float)
+    k = np.where(valid)[0]
+    if not len(k) or not bad[k].any():
+        return ""
+    if not bad[k[-1]]:
+        return ", last on %s UTC" % stamp(t[k[bad[k]][-1]])
+    ok = k[~bad[k]]
+    return ", since %s UTC" % stamp(t[ok[-1] + 1]) if len(ok) else ", already so when the period starts, %s UTC" % stamp(t[k[0]])
+
+
 def anomaly_row(cls, word, text, t=None, now=None):
     """One anomaly: severity, its date in its own column (UTC), the text without it."""
     when, text = site.split_when(text, t, now)
@@ -1287,12 +1300,15 @@ def hvac(args):
             else:
                 text = fmt(v, u["unit"]) + (" / " + fmt(sp, u["unit"]) if sp is not None else "") + " " + unit + (" · %.0f %%" % o if o is not None else "")
             if al is not None and round(al) != 0:
-                why.append((1, "alarm on (%s = %d)" % (u["alarm"], round(al))))
+                ac = d.col(u["alarm"], "max")
+                why.append((1, "alarm on (%s = %d)" % (u["alarm"], round(al)), run_since(d.t, np.nan_to_num(ac) > 0, np.isfinite(ac))))
             if tol is not None and sp is not None and abs(v - sp) > tol:
-                why.append((2, "%s %s for a setpoint of %s, further than %s %s" % (fmt(v, u["unit"]), unit, fmt(sp, u["unit"]), u["tol"], unit)))
-            for sev, words in why:
-                items.append((sev, now, "%s: %s now." % (where, words), L_TOPIC if "alarm" in words else topic))
-            state = "bad" if any(sv == 1 for sv, _ in why) else "warn" if why else "ok"
+                ee = np.abs(y - d.col(u["setpoint"]))
+                why.append((2, "%s %s for a setpoint of %s, further than %s %s" % (fmt(v, u["unit"]), unit, fmt(sp, u["unit"]), u["tol"], unit),
+                            run_since(d.t, np.nan_to_num(ee) > tol, np.isfinite(ee))))
+            for sev, words, since in why:
+                items.append((sev, now, "%s: %s now%s." % (where, words, since), L_TOPIC if "alarm" in words else topic))
+            state = "bad" if any(w[0] == 1 for w in why) else "warn" if why else "ok"
             if tol is not None and u["setpoint"] and n:
                 e = np.abs(y - d.col(u["setpoint"]))
                 good = np.isfinite(e)
@@ -1306,14 +1322,20 @@ def hvac(args):
                 good = np.isfinite(oc)
                 stats["limit"] = float((oc[good] >= LIMIT).mean()) if good.any() else None
                 if stats["limit"] is not None and stats["limit"] >= 0.5 and u["setpoint"]:
-                    items.append((2, now, "%s: regulator output at 100 %% for %.0f %% of the period (%s): the loop has no margin left." % (where, 100 * stats["limit"], u["output"]), L_TOPIC))
+                    since = run_since(d.t, np.nan_to_num(oc) >= LIMIT, good)
+                    if since.startswith(", last"):                # no longer at its limit: it had no margin, it has now
+                        items.append((3, now, "%s: regulator output was at 100 %% for %.0f %% of the period (%s), at its limit%s; it has a margin again." % (
+                            where, 100 * stats["limit"], u["output"], since), L_TOPIC))
+                    else:
+                        items.append((2, now, "%s: regulator output at 100 %% for %.0f %% of the period (%s): the loop has no margin left%s." % (
+                            where, 100 * stats["limit"], u["output"], since), L_TOPIC))
                     state = "warn" if state == "ok" else state
             if u["alarm"] and n:
                 stats["alarm"] = int((d.col(u["alarm"], "max") > 0).sum())
-                if stats["alarm"] and not any("alarm" in w for _, w in why):
+                if stats["alarm"] and not any("alarm" in w[1] for w in why):
                     k = np.where(d.col(u["alarm"], "max") > 0)[0]
                     items.append((2, d.t[k[-1]], "%s: alarm on for %d min in the period, last on %s UTC." % (where, stats["alarm"], stamp(d.t[k[-1]])), L_TOPIC))
-        tip = "%s (%s): %s%s" % (where, u["value"], text, "".join("; " + w for _, w in why))
+        tip = "%s (%s): %s%s" % (where, u["value"], text, "".join("; " + w[1] for w in why))
         res.append({"state": state, "text": text, "tip": tip, "where": where, "v": v, "sp": sp, "o": o, **stats})
 
     at = {}

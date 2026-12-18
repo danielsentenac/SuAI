@@ -57,7 +57,7 @@ _WHEN = (  # (pattern, label of the date in the column); the whole match leaves 
     (re.compile(r", (already(?: [^,;]*?)? when SuAI started watching it),? (%s) UTC" % _D), "since %s"),
     (re.compile(r",? last(?: answer)? on (%s) UTC" % _D), "last %s"),
     (re.compile(r",? (?:on )?since (%s) UTC" % _D), "since %s"),
-    (re.compile(r", (already on when the period starts),? (%s) UTC" % _D), "since %s"),
+    (re.compile(r", (already (?:on|so) when the period starts),? (%s) UTC" % _D), "since %s"),
     (re.compile(r" on (%s) UTC" % _D), "%s"),
     (re.compile(r" since (\d{1,2} [A-Z][a-z]{2} \d{4})$"), "since %s"),             # "no clean data since 30 Nov 2026"
 )
