@@ -60,13 +60,15 @@ def catalogue(config=None):
     out = {}
     p = config / "status_rules.csv"
     if p.exists():
+        from .status import follow_dms
         with open(p, newline="") as f:
-            for r in csv.DictReader(f):
+            for r in follow_dms(list(csv.DictReader(f))):             # the base is the DMS limit when there is one
                 v = _num(r.get("limit", ""))
                 if r.get("rule") in ("below", "lt_min", "above", "ge_max") and v is not None:
                     low = r["rule"] in ("below", "lt_min")
                     out[("status_rules.csv", r["channel"], "limit")] = dict(
-                        value=v, label="%s, %s: alert when %s %g" % (r["category"], r["label"], "below" if low else "at or above", v),
+                        value=v, label="%s, %s: alert when %s %g%s" % (r["category"], r["label"], "below" if low else "at or above", v,
+                                                                     "; DMS: " + dms_text(r["channel"]) if dms_text(r["channel"]) else ""),
                         less="lower" if low else "higher", kind="status")
     p = config / "hvac.csv"
     if p.exists():
@@ -85,6 +87,11 @@ def catalogue(config=None):
                     out[("cleanroom_thresholds.csv", r["sensor"], field)] = dict(
                         value=v, label="%s: size from which a pressure %s counts, %g Pa" % (r["sensor"], what, v), less="higher", kind="size")
     return out
+
+
+def dms_text(channel):
+    from . import dms
+    return dms.summary(channel)
 
 
 def check(cat, file, key, field, new):

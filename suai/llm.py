@@ -34,7 +34,8 @@ channel, otherwise a short name), "text" (one sentence, a statement, not an inst
 it is drawn from). Do not repeat a note already listed as accepted, proposed or refused. Propose nothing rather than something weak.
 
 3. "tunings": at most 3 changes of a limit of the configuration, only from the list LIMITS THAT CAN CHANGE, and only when the \
-material shows that the limit does not fit the plant: an alert that is raised week after week while an accepted note says that \
+material shows that the limit does not fit the plant. The limits of the DMS, shown next to each limit, are those of the \
+operators on shift and SuAI follows them: propose to depart from a DMS limit only with strong evidence, and say so: an alert that is raised week after week while an accepted note says that \
 state is normal, or a reading that crosses the limit in normal operation. Each has "file", "key" and "field" exactly as listed, \
 "value" (the new number) and "basis" (the notes, lines and numbers that show it, and what the alert will do with the new value). \
 Prefer a note to a change of limit; propose no change rather than a weak one, and say so in the basis when a change makes an \

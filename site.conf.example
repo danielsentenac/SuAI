@@ -44,3 +44,6 @@ SUAI_LOGS_KEY=
 # Leave both empty to keep the page read-only.
 SUAI_KNOW_BIND=
 SUAI_KNOW_URL=
+
+# Address of the DMS (Detector Monitoring System) web page: its limits are read every day (suai.dms), read only.
+SUAI_DMS_URL=

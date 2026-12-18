@@ -281,6 +281,22 @@ form.know button.yes { border-color:var(--good); color:var(--good); } form.know 
 """
 
 
+def dms_card(data):
+    """The copy of the DMS limits that SuAI follows, and its changes of the last 30 days."""
+    from suai import dms
+    p = dms.default_path()
+    if not p.exists():
+        return ""
+    m = re.search(r"read (\d{4}-\d\d-\d\d)", p.read_text().splitlines()[0])
+    ch = dms.recent_changes(data, 30)
+    rows = "".join("<tr><td class='d'>%s</td><td>%s</td></tr>" % (esc(t), esc(c)) for t, c in ch[-60:])
+    return ('<section class="card"><h2>Limits of the DMS</h2><p>The limits of the DMS (VACUUM and INFRASTRUCTURES rows) are read every '
+            'night at 03:30; SuAI\'s numeric limits follow them, and the language model sees them next to each limit. Copy read on %s: '
+            '%d channels.</p>%s</section>') % (m.group(1) if m else "?", len(dms.load()),
+                                               '<h3>Changes in the DMS, last 30 days</h3><div class="scroll"><table class="list"><tbody>%s</tbody></table></div>' % rows
+                                               if rows else "<p>No change in the DMS in the last 30 days.</p>")
+
+
 def limits_section(data, know, day):
     """Limit changes of the configuration (suai.tuning): waiting, in force, and the earlier ones."""
     from suai import tuning
@@ -370,7 +386,7 @@ def knowledge_page(out, data, now):
     body += ('<section class="card"><h2>Proposed by the Thor, waiting for a decision: %d</h2>%s<p>A proposal changes nothing in the reports until it is accepted. %s</p></section>') % (
         len(prop), table(prop, lambda n: "proposed on " + day(n["created"]), ("accept", "Accept", "yes"), ("refuse", "Refuse", "no")),
         "Accept or refuse it with the buttons." if know else 'To decide, on the supervisor computer: <code>python3 -m suai.knowledge accept N</code> or <code>refuse N</code>.')
-    body += limits_section(data, know, day)
+    body += limits_section(data, know, day) + dms_card(data)
     syn = db.execute("SELECT day, kind, model, text FROM syntheses ORDER BY day DESC LIMIT 1").fetchone()
     if syn:
         body += '<section class="card"><h2>Last synthesis by the language model</h2><p class="when">%s report of %s, model %s, running on the supervisor computer</p><pre class="report wrap">%s</pre></section>' % (

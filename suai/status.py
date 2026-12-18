@@ -12,12 +12,26 @@ from . import jchv
 INVALID = {"---", "255", "...", ""}
 
 
+def follow_dms(rules):
+    """Numeric limits on the DMS bound of the same side, refreshed every day (suai.dms): SuAI's limits were aligned on
+    the DMS on 18 Dec 2026 and follow it since. A rule whose channel has no DMS bound keeps the value of the file."""
+    from . import dms
+    for r in rules:
+        if r.get("rule") in ("below", "lt_min", "above", "ge_max") and r.get("limit"):
+            ref = dms.bound(r["channel"], "lo" if r["rule"] in ("below", "lt_min") else "hi")
+            if ref is not None and "%g" % ref != "%g" % float(r["limit"]):
+                if not (r["category"] == "Boiler" and r["rule"] == "above" and ref >= 100):
+                    r["limit"], r["csv_limit"] = "%g" % ref, r["limit"]
+    return rules
+
+
 def load_rules(path):
-    """The rules of the file, with the limits changed from what was learned (suai.tuning) laid over them."""
+    """The rules of the file, on the limits of the DMS (follow_dms), with the limits changed from what was learned
+    (suai.tuning) laid over them."""
     import pathlib
     from . import tuning
     with open(path, newline="") as f:
-        rules = list(csv.DictReader(f))
+        rules = follow_dms(list(csv.DictReader(f)))
     over = tuning.overlay(pathlib.Path(path).name)
     for r in rules:
         if (r["channel"], "limit") in over:

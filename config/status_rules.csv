@@ -158,16 +158,16 @@ TurboBoxTemp,LINKSR P21,VAC_LINK_SR_P21BTPST,in:1,
 TurboBoxTemp,CRYOLINKDET P21,VAC_CRYOLINK_DET_P21BTPST,in:1,
 TurboBoxTemp,CRYOLINKIB P21,VAC_CRYOLINK_IB_P21BTPST,in:1,
 TurboPower,TOWERBS P51,VAC_TOWERBS_P51W,ge_max,50
-TurboPower,TOWERNE P51,VAC_TOWERNE_P51W,ge_max,50
+TurboPower,TOWERNE P51,VAC_TOWERNE_P51W,ge_max,55
 TurboPower,TOWERNI P51,VAC_TOWERNI_P51W,ge_max,50
-TurboPower,TOWERWE P51,VAC_TOWERWE_P51W,ge_max,50
+TurboPower,TOWERWE P51,VAC_TOWERWE_P51W,ge_max,65
 TurboPower,TOWERWI P51,VAC_TOWERWI_P51W,ge_max,50
 TurboPower,TOWERSR P51,VAC_TOWERSR_P51W,ge_max,50
 TurboPower,TOWERPR P51,VAC_TOWERPR_P51W,ge_max,50
 TurboPower,TOWERBS P71,VAC_TOWERBS_P71W,ge_max,50
 TurboPower,TOWERNE P71,VAC_TOWERNE_P71W,ge_max,50
 TurboPower,TOWERNI P71,VAC_TOWERNI_P71W,ge_max,50
-TurboPower,TOWERWE P71,VAC_TOWERWE_P71W,ge_max,50
+TurboPower,TOWERWE P71,VAC_TOWERWE_P71W,ge_max,65
 TurboPower,TOWERWI P71,VAC_TOWERWI_P71W,ge_max,50
 TurboPower,TOWERNI P71,VAC_TOWERNI_P71W,ge_max,50
 TurboPower,TOWERSR P71,VAC_TOWERSR_P71W,ge_max,50
@@ -181,7 +181,7 @@ TurboPower,TUBE2400W P21,VAC_TUBELAL2400W_P21W,ge_max,80
 TurboPower,TUBE600N P21,VAC_TUBELAL600N_P21W,ge_max,80
 TurboPower,TUBE1200N P21,VAC_TUBELAL1200N_P21W,ge_max,80
 TurboPower,TUBE2400N P21,VAC_TUBELAL2400N_P21W,ge_max,80
-TurboPower,TUBEMC P21,VAC_TUBEMC_P21PWR,ge_max,80
+TurboPower,TUBEMC P21,VAC_TUBEMC_P21PWR,ge_max,20
 TurboPower,TUBE1800W P21,VAC_TUBELAL1800W_P21W,ge_max,80
 TurboPower,TUBE3000W P21,VAC_TUBELAL3000W_P21W,ge_max,80
 TurboPower,TUBE1800N P21,VAC_TUBELAL1800N_P21W,ge_max,80
@@ -190,14 +190,14 @@ TurboPower,CRYONI P2,VAC_CRYONI_P2W,ge_max,80
 TurboPower,CRYOWI P2,VAC_CRYOWI_P2W,ge_max,80
 TurboPower,CRYONE P2,VAC_CRYONE_P2W,ge_max,80
 TurboPower,CRYOWE P2,VAC_CRYOWE_P2W,ge_max,80
-TurboPower,SQZDET1 P21,VAC_SQZDET1_P21PWR,ge_max,80
-TurboPower,SQZDET2 P21,VAC_SQZDET2_P21PWR,ge_max,80
-TurboPower,SQZ300N P21,VAC_SQZ300N_P21PWR,ge_max,80
-TurboPower,SQZ0N P21,VAC_SQZ0N_P21PWR,ge_max,80
-TurboPower,SQZ100N P21,VAC_SQZ100N_P21PWR,ge_max,80
-TurboPower,SQZ200N P21,VAC_SQZ200N_P21PWR,ge_max,80
-TurboPower,LINKPR P21,VAC_LINK_PR_P21PWR,ge_max,80
-TurboPower,LINKSR P21,VAC_LINK_SR_P21PWR,ge_max,80
+TurboPower,SQZDET1 P21,VAC_SQZDET1_P21PWR,ge_max,10
+TurboPower,SQZDET2 P21,VAC_SQZDET2_P21PWR,ge_max,20
+TurboPower,SQZ300N P21,VAC_SQZ300N_P21PWR,ge_max,20
+TurboPower,SQZ0N P21,VAC_SQZ0N_P21PWR,ge_max,20
+TurboPower,SQZ100N P21,VAC_SQZ100N_P21PWR,ge_max,20
+TurboPower,SQZ200N P21,VAC_SQZ200N_P21PWR,ge_max,20
+TurboPower,LINKPR P21,VAC_LINK_PR_P21PWR,ge_max,50
+TurboPower,LINKSR P21,VAC_LINK_SR_P21PWR,ge_max,50
 TurboPower,CRYOLINKDET P21,VAC_CRYOLINK_DET_P21PWR,ge_max,80
 TurboPower,CRYOLINKIB P21,VAC_CRYOLINK_IB_P21PWR,ge_max,80
 Golden,300N,VAC_TUBE300N_GOLDENST,in:0|-1,
@@ -636,7 +636,7 @@ UPS,WE UPS1: input mains absent,INF_WE_UPS1_INPUT_MAIN_ST,in:0,
 UPS,WE UPS1: temperature alarm,INF_WE_UPS1_ALRM_TEMP_ST,in:1,
 UPS,WE UPS1: overload alarm,INF_WE_UPS1_ALRM_OVERLOAD_ST,in:1,
 UPS,WE UPS1: UPS failure,INF_WE_UPS1_UPS_FAILURE_ST,in:1,
-UPS,WE UPS1: battery charge below 50 %,INF_WE_UPS1_UBCL,lt_min,50
+UPS,WE UPS1: battery charge below 60 %,INF_WE_UPS1_UBCL,lt_min,60
 UPS,WE UPS2: on bypass,INF_WE_UPS2_BYPASS_ON_ST,in:1,
 UPS,WE UPS2: bypass error,INF_WE_UPS2_BYPASS_ERR,in:1,
 UPS,WE UPS2: battery low,INF_WE_UPS2_BATTERY_LOW_ST,in:1,
@@ -647,7 +647,7 @@ UPS,WE UPS2: input mains absent,INF_WE_UPS2_INPUT_MAIN_ST,in:0,
 UPS,WE UPS2: temperature alarm,INF_WE_UPS2_ALRM_TEMP_ST,in:1,
 UPS,WE UPS2: overload alarm,INF_WE_UPS2_ALRM_OVERLOAD_ST,in:1,
 UPS,WE UPS2: UPS failure,INF_WE_UPS2_UPS_FAILURE_ST,in:1,
-UPS,WE UPS2: battery charge below 50 %,INF_WE_UPS2_UBCL,lt_min,50
+UPS,WE UPS2: battery charge below 60 %,INF_WE_UPS2_UBCL,lt_min,60
 UPS,NE UPS1: on bypass,INF_NE_UPS1_BYPASS_ON_ST,in:1,
 UPS,NE UPS1: bypass error,INF_NE_UPS1_BYPASS_ERR,in:1,
 UPS,NE UPS1: battery low,INF_NE_UPS1_BATTERY_LOW_ST,in:1,
@@ -658,7 +658,7 @@ UPS,NE UPS1: input mains absent,INF_NE_UPS1_INPUT_MAIN_ST,in:0,
 UPS,NE UPS1: temperature alarm,INF_NE_UPS1_ALRM_TEMP_ST,in:1,
 UPS,NE UPS1: overload alarm,INF_NE_UPS1_ALRM_OVERLOAD_ST,in:1,
 UPS,NE UPS1: UPS failure,INF_NE_UPS1_UPS_FAILURE_ST,in:1,
-UPS,NE UPS1: battery charge below 50 %,INF_NE_UPS1_UBCL,lt_min,50
+UPS,NE UPS1: battery charge below 60 %,INF_NE_UPS1_UBCL,lt_min,60
 UPS,NE UPS2: on bypass,INF_NE_UPS2_BYPASS_ON_ST,in:1,
 UPS,NE UPS2: bypass error,INF_NE_UPS2_BYPASS_ERR,in:1,
 UPS,NE UPS2: battery low,INF_NE_UPS2_BATTERY_LOW_ST,in:1,
@@ -669,7 +669,7 @@ UPS,NE UPS2: input mains absent,INF_NE_UPS2_INPUT_MAIN_ST,in:0,
 UPS,NE UPS2: temperature alarm,INF_NE_UPS2_ALRM_TEMP_ST,in:1,
 UPS,NE UPS2: overload alarm,INF_NE_UPS2_ALRM_OVERLOAD_ST,in:1,
 UPS,NE UPS2: UPS failure,INF_NE_UPS2_UPS_FAILURE_ST,in:1,
-UPS,NE UPS2: battery charge below 50 %,INF_NE_UPS2_UBCL,lt_min,50
+UPS,NE UPS2: battery charge below 60 %,INF_NE_UPS2_UBCL,lt_min,60
 UPS,MC UPS1: on bypass,INF_MC_UPS1_BYPASS_ON_ST,in:1,
 UPS,MC UPS1: bypass error,INF_MC_UPS1_BYPASS_ERR,in:1,
 UPS,MC UPS1: battery low,INF_MC_UPS1_BATTERY_LOW_ST,in:1,
@@ -680,7 +680,7 @@ UPS,MC UPS1: input mains absent,INF_MC_UPS1_INPUT_MAIN_ST,in:0,
 UPS,MC UPS1: temperature alarm,INF_MC_UPS1_ALRM_TEMP_ST,in:1,
 UPS,MC UPS1: overload alarm,INF_MC_UPS1_ALRM_OVERLOAD_ST,in:1,
 UPS,MC UPS1: UPS failure,INF_MC_UPS1_UPS_FAILURE_ST,in:1,
-UPS,MC UPS1: battery charge below 50 %,INF_MC_UPS1_UBCL,lt_min,50
+UPS,MC UPS1: battery charge below 60 %,INF_MC_UPS1_UBCL,lt_min,60
 UPS,MC UPS2: on bypass,INF_MC_UPS2_BYPASS_ON_ST,in:1,
 UPS,MC UPS2: bypass error,INF_MC_UPS2_BYPASS_ERR,in:1,
 UPS,MC UPS2: battery low,INF_MC_UPS2_BATTERY_LOW_ST,in:1,
@@ -691,7 +691,7 @@ UPS,MC UPS2: input mains absent,INF_MC_UPS2_INPUT_MAIN_ST,in:0,
 UPS,MC UPS2: temperature alarm,INF_MC_UPS2_ALRM_TEMP_ST,in:1,
 UPS,MC UPS2: overload alarm,INF_MC_UPS2_ALRM_OVERLOAD_ST,in:1,
 UPS,MC UPS2: UPS failure,INF_MC_UPS2_UPS_FAILURE_ST,in:1,
-UPS,MC UPS2: battery charge below 50 %,INF_MC_UPS2_UBCL,lt_min,50
+UPS,MC UPS2: battery charge below 60 %,INF_MC_UPS2_UBCL,lt_min,60
 UPS,W600 UPS: on bypass,INF_W600_UPS_BYPASS_ON_ST,in:1,
 UPS,W600 UPS: bypass error,INF_W600_UPS_BYPASS_ERR,in:1,
 UPS,W600 UPS: battery low,INF_W600_UPS_BATTERY_LOW_ST,in:1,
@@ -702,7 +702,7 @@ UPS,W600 UPS: input mains absent,INF_W600_UPS_INPUT_MAIN_ST,in:0,
 UPS,W600 UPS: temperature alarm,INF_W600_UPS_ALRM_TEMP_ST,in:1,
 UPS,W600 UPS: overload alarm,INF_W600_UPS_ALRM_OVERLOAD_ST,in:1,
 UPS,W600 UPS: UPS failure,INF_W600_UPS_UPS_FAILURE_ST,in:1,
-UPS,W600 UPS: battery charge below 50 %,INF_W600_UPS_UBCL,lt_min,50
+UPS,W600 UPS: battery charge below 80 %,INF_W600_UPS_UBCL,lt_min,80
 UPS,W1200 UPS: on bypass,INF_W1200_UPS_BYPASS_ON_ST,in:1,
 UPS,W1200 UPS: bypass error,INF_W1200_UPS_BYPASS_ERR,in:1,
 UPS,W1200 UPS: battery low,INF_W1200_UPS_BATTERY_LOW_ST,in:1,
@@ -713,7 +713,7 @@ UPS,W1200 UPS: input mains absent,INF_W1200_UPS_INPUT_MAIN_ST,in:0,
 UPS,W1200 UPS: temperature alarm,INF_W1200_UPS_ALRM_TEMP_ST,in:1,
 UPS,W1200 UPS: overload alarm,INF_W1200_UPS_ALRM_OVERLOAD_ST,in:1,
 UPS,W1200 UPS: UPS failure,INF_W1200_UPS_UPS_FAILURE_ST,in:1,
-UPS,W1200 UPS: battery charge below 50 %,INF_W1200_UPS_UBCL,lt_min,50
+UPS,W1200 UPS: battery charge below 80 %,INF_W1200_UPS_UBCL,lt_min,80
 UPS,W1800 UPS: on bypass,INF_W1800_UPS_BYPASS_ON_ST,in:1,
 UPS,W1800 UPS: bypass error,INF_W1800_UPS_BYPASS_ERR,in:1,
 UPS,W1800 UPS: battery low,INF_W1800_UPS_BATTERY_LOW_ST,in:1,
@@ -724,7 +724,7 @@ UPS,W1800 UPS: input mains absent,INF_W1800_UPS_INPUT_MAIN_ST,in:0,
 UPS,W1800 UPS: temperature alarm,INF_W1800_UPS_ALRM_TEMP_ST,in:1,
 UPS,W1800 UPS: overload alarm,INF_W1800_UPS_ALRM_OVERLOAD_ST,in:1,
 UPS,W1800 UPS: UPS failure,INF_W1800_UPS_UPS_FAILURE_ST,in:1,
-UPS,W1800 UPS: battery charge below 50 %,INF_W1800_UPS_UBCL,lt_min,50
+UPS,W1800 UPS: battery charge below 80 %,INF_W1800_UPS_UBCL,lt_min,80
 UPS,W2400 UPS: on bypass,INF_W2400_UPS_BYPASS_ON_ST,in:1,
 UPS,W2400 UPS: bypass error,INF_W2400_UPS_BYPASS_ERR,in:1,
 UPS,W2400 UPS: battery low,INF_W2400_UPS_BATTERY_LOW_ST,in:1,
@@ -735,7 +735,7 @@ UPS,W2400 UPS: input mains absent,INF_W2400_UPS_INPUT_MAIN_ST,in:0,
 UPS,W2400 UPS: temperature alarm,INF_W2400_UPS_ALRM_TEMP_ST,in:1,
 UPS,W2400 UPS: overload alarm,INF_W2400_UPS_ALRM_OVERLOAD_ST,in:1,
 UPS,W2400 UPS: UPS failure,INF_W2400_UPS_UPS_FAILURE_ST,in:1,
-UPS,W2400 UPS: battery charge below 50 %,INF_W2400_UPS_UBCL,lt_min,50
+UPS,W2400 UPS: battery charge below 80 %,INF_W2400_UPS_UBCL,lt_min,80
 UPS,N600 UPS: on bypass,INF_N600_UPS_BYPASS_ON_ST,in:1,
 UPS,N600 UPS: bypass error,INF_N600_UPS_BYPASS_ERR,in:1,
 UPS,N600 UPS: battery low,INF_N600_UPS_BATTERY_LOW_ST,in:1,
@@ -746,7 +746,7 @@ UPS,N600 UPS: input mains absent,INF_N600_UPS_INPUT_MAIN_ST,in:0,
 UPS,N600 UPS: temperature alarm,INF_N600_UPS_ALRM_TEMP_ST,in:1,
 UPS,N600 UPS: overload alarm,INF_N600_UPS_ALRM_OVERLOAD_ST,in:1,
 UPS,N600 UPS: UPS failure,INF_N600_UPS_UPS_FAILURE_ST,in:1,
-UPS,N600 UPS: battery charge below 50 %,INF_N600_UPS_UBCL,lt_min,50
+UPS,N600 UPS: battery charge below 80 %,INF_N600_UPS_UBCL,lt_min,80
 UPS,N1200 UPS: on bypass,INF_N1200_UPS_BYPASS_ON_ST,in:1,
 UPS,N1200 UPS: bypass error,INF_N1200_UPS_BYPASS_ERR,in:1,
 UPS,N1200 UPS: battery low,INF_N1200_UPS_BATTERY_LOW_ST,in:1,
@@ -757,7 +757,7 @@ UPS,N1200 UPS: input mains absent,INF_N1200_UPS_INPUT_MAIN_ST,in:0,
 UPS,N1200 UPS: temperature alarm,INF_N1200_UPS_ALRM_TEMP_ST,in:1,
 UPS,N1200 UPS: overload alarm,INF_N1200_UPS_ALRM_OVERLOAD_ST,in:1,
 UPS,N1200 UPS: UPS failure,INF_N1200_UPS_UPS_FAILURE_ST,in:1,
-UPS,N1200 UPS: battery charge below 50 %,INF_N1200_UPS_UBCL,lt_min,50
+UPS,N1200 UPS: battery charge below 80 %,INF_N1200_UPS_UBCL,lt_min,80
 UPS,N1800 UPS: on bypass,INF_N1800_UPS_BYPASS_ON_ST,in:1,
 UPS,N1800 UPS: bypass error,INF_N1800_UPS_BYPASS_ERR,in:1,
 UPS,N1800 UPS: battery low,INF_N1800_UPS_BATTERY_LOW_ST,in:1,
@@ -768,7 +768,7 @@ UPS,N1800 UPS: input mains absent,INF_N1800_UPS_INPUT_MAIN_ST,in:0,
 UPS,N1800 UPS: temperature alarm,INF_N1800_UPS_ALRM_TEMP_ST,in:1,
 UPS,N1800 UPS: overload alarm,INF_N1800_UPS_ALRM_OVERLOAD_ST,in:1,
 UPS,N1800 UPS: UPS failure,INF_N1800_UPS_UPS_FAILURE_ST,in:1,
-UPS,N1800 UPS: battery charge below 50 %,INF_N1800_UPS_UBCL,lt_min,50
+UPS,N1800 UPS: battery charge below 80 %,INF_N1800_UPS_UBCL,lt_min,80
 UPS,N2400 UPS: on bypass,INF_N2400_UPS_BYPASS_ON_ST,in:1,
 UPS,N2400 UPS: bypass error,INF_N2400_UPS_BYPASS_ERR,in:1,
 UPS,N2400 UPS: battery low,INF_N2400_UPS_BATTERY_LOW_ST,in:1,
@@ -779,7 +779,7 @@ UPS,N2400 UPS: input mains absent,INF_N2400_UPS_INPUT_MAIN_ST,in:0,
 UPS,N2400 UPS: temperature alarm,INF_N2400_UPS_ALRM_TEMP_ST,in:1,
 UPS,N2400 UPS: overload alarm,INF_N2400_UPS_ALRM_OVERLOAD_ST,in:1,
 UPS,N2400 UPS: UPS failure,INF_N2400_UPS_UPS_FAILURE_ST,in:1,
-UPS,N2400 UPS: battery charge below 50 %,INF_N2400_UPS_UBCL,lt_min,50
+UPS,N2400 UPS: battery charge below 80 %,INF_N2400_UPS_UBCL,lt_min,80
 Rack,N1500 UPS1,INF_N1500_UPS1_COM_ST,in:-1|-2,
 UPS,N1500 UPS1: not in normal functioning,INF_N1500_UPS1_NORMAL_FUNC_ST,in:0,
 UPS,N1500 UPS1: on bypass,INF_N1500_UPS1_BYPASS_ON_ST,in:1,
@@ -870,7 +870,7 @@ UPS,TB UPS1: input mains absent,INF_TB_UPS1_INPUT_MAIN_ST,in:0,
 UPS,TB UPS1: temperature alarm,INF_TB_UPS1_ALRM_TEMP_ST,in:1,
 UPS,TB UPS1: overload alarm,INF_TB_UPS1_ALRM_OVERLOAD_ST,in:1,
 UPS,TB UPS1: UPS failure,INF_TB_UPS1_UPS_FAILURE_ST,in:1,
-UPS,TB UPS1: battery charge below 50 %,INF_TB_UPS1_UBCL,lt_min,50
+UPS,TB UPS1: battery charge below 60 %,INF_TB_UPS1_UBCL,lt_min,60
 UPS,TB UPS3: on bypass,INF_TB_UPS3_BYPASS_ON_ST,in:1,
 UPS,TB UPS3: bypass error,INF_TB_UPS3_BYPASS_ERR,in:1,
 UPS,TB UPS3: battery low,INF_TB_UPS3_BATTERY_LOW_ST,in:1,
@@ -881,7 +881,7 @@ UPS,TB UPS3: input mains absent,INF_TB_UPS3_INPUT_MAIN_ST,in:0,
 UPS,TB UPS3: temperature alarm,INF_TB_UPS3_ALRM_TEMP_ST,in:1,
 UPS,TB UPS3: overload alarm,INF_TB_UPS3_ALRM_OVERLOAD_ST,in:1,
 UPS,TB UPS3: UPS failure,INF_TB_UPS3_UPS_FAILURE_ST,in:1,
-UPS,TB UPS3: battery charge below 50 %,INF_TB_UPS3_UBCL,lt_min,50
+UPS,TB UPS3: battery charge below 60 %,INF_TB_UPS3_UBCL,lt_min,60
 Rack,OFF UPS,INF_OFF_UPS_COM_ST,in:-1|-2,
 UPS,OFF UPS: not in normal functioning,INF_OFF_UPS_NORMAL_FUNC_ST,in:0,
 UPS,OFF UPS: on bypass,INF_OFF_UPS_BYPASS_ON_ST,in:1,
@@ -1225,42 +1225,42 @@ Board,Technical Building board 2 without power,INF_ELE_TEB2_QGBT_Ptot_rms,lt_min
 Board,NAB board (North arm) without power,INF_ELE_NAB_QGBT_Ptot_rms,lt_min,1000
 Board,WAB board (West arm) without power,INF_ELE_WAB_QGBT_Ptot_rms,lt_min,1000
 Boiler,TB boiler (LPG): water out,INF_TB_HEATER_PRI_OUT_TE,below,50
-Boiler,TB heating supply to CEB,INF_TB_HEATER_CEB_OUT_TE,below,52
-Boiler,TB heating supply to INJ,INF_TB_HEATER_INJ_OUT_TE,below,52
+Boiler,TB heating supply to CEB,INF_TB_HEATER_CEB_OUT_TE,below,50
+Boiler,TB heating supply to INJ,INF_TB_HEATER_INJ_OUT_TE,below,50
 Boiler,CEB heating water in,INF_CEB_HEATER_IN_TE,below,42
 Boiler,WEB boiler: water out,INF_WEB_HEATER_PRI_OUT_TE,below,50
-Boiler,WEB heating line out,INF_WEB_HEATER_LINE_OUT_TE,below,48
+Boiler,WEB heating line out,INF_WEB_HEATER_LINE_OUT_TE,below,30
 Boiler,NEB boiler: water out,INF_NEB_HEATER_PRI_OUT_TE,below,50
-Boiler,NEB heating line out,INF_NEB_HEATER_LINE_OUT_TE,below,50
-Chilled water,TB chiller R: water out,INF_TB_CHILLER_R_OUT_TE,above,14
-Chilled water,TB chilled-water tank,INF_TB_CHILLER_TANK_TE,above,14
-Chilled water,WEB chiller: water out,INF_WEB_CHILLER_OUT_TE,above,15
-Chilled water,NEB chiller: water out,INF_NEB_CHILLER_OUT_TE,above,15
-Chilled water,MCB chiller: water out,INF_MCB_CHILLER_OUT_TE,above,20
-Air compressor,TB compressor 1,INF_TB_AIR_COMP1_PRES,below,5.5
-Air compressor,TB compressor 2,INF_TB_AIR_COMP2_PRES,below,5.5
+Boiler,NEB heating line out,INF_NEB_HEATER_LINE_OUT_TE,below,52
+Chilled water,TB chiller R: water out,INF_TB_CHILLER_R_OUT_TE,above,12
+Chilled water,TB chilled-water tank,INF_TB_CHILLER_TANK_TE,above,12
+Chilled water,WEB chiller: water out,INF_WEB_CHILLER_OUT_TE,above,14
+Chilled water,NEB chiller: water out,INF_NEB_CHILLER_OUT_TE,above,14
+Chilled water,MCB chiller: water out,INF_MCB_CHILLER_OUT_TE,above,16
+Air compressor,TB compressor 1,INF_TB_AIR_COMP1_PRES,below,5.9
+Air compressor,TB compressor 2,INF_TB_AIR_COMP2_PRES,below,5.9
 Air compressor,WEB compressor 1,INF_WEB_AIR_COMP1_PRES,below,5.0
-Air compressor,WEB compressor 2,INF_WEB_AIR_COMP2_PRES,below,5.5
-Air compressor,WEB compressed-air line,INF_WEB_AIR_COMP_LINE_PRES,below,6.2
+Air compressor,WEB compressor 2,INF_WEB_AIR_COMP2_PRES,below,5
+Air compressor,WEB compressed-air line,INF_WEB_AIR_COMP_LINE_PRES,below,5.5
 Air compressor,NEB compressor 1,INF_NEB_AIR_COMP1_PRES,below,5.0
 Air compressor,NEB compressor 2,INF_NEB_AIR_COMP2_PRES,below,5.0
 Air compressor,NEB compressed-air line,INF_NEB_AIR_COMP_LINE_PRES,below,5.5
-Air compressor,FCB compressed air,INF_FCB_COMP_PRES,below,6.5
-Room,DET electronics room hot,INF_DER_TE,above,28
+Air compressor,FCB compressed air,INF_FCB_COMP_PRES,below,6
+Room,DET electronics room hot,INF_DER_TE,above,27
 Room,EE room (CEB) hot,ENV_EER_TE,above,28
 Room,EE room (CEB) cold,ENV_EER_TE,below,15
 Room,1500 W class-100 room cold,ENV_WAB_Class100_TE,below,18
-Room,1500 W class-100 room hot,ENV_WAB_Class100_TE,above,26
-Room,CEB class-100 room cold,INF_CEB_Class100_TE,below,16.5
-Room,CEB class-100 room hot,INF_CEB_Class100_TE,above,21
+Room,1500 W class-100 room hot,ENV_WAB_Class100_TE,above,24
+Room,CEB class-100 room cold,INF_CEB_Class100_TE,below,16
+Room,CEB class-100 room hot,INF_CEB_Class100_TE,above,23.5
 Room,CEB hall hot,INF_CEB_HALL_TE,above,25
 Room,CEB hall cold,INF_CEB_HALL_TE,below,19
-Room,WEB hall hot,INF_WEB_HALL_TE,above,25
-Room,WEB hall cold,INF_WEB_HALL_TE,below,19
-Room,NEB hall hot,INF_NEB_HALL_TE,above,25
-Room,NEB hall cold,INF_NEB_HALL_TE,below,19
-Room,MCB hall hot,INF_MCB_HALL_TE,above,25
-Room,MCB hall cold,INF_MCB_HALL_TE,below,19
+Room,WEB hall hot,INF_WEB_HALL_TE,above,22.9
+Room,WEB hall cold,INF_WEB_HALL_TE,below,21.1
+Room,NEB hall hot,INF_NEB_HALL_TE,above,22.4
+Room,NEB hall cold,INF_NEB_HALL_TE,below,21.6
+Room,MCB hall hot,INF_MCB_HALL_TE,above,21.9
+Room,MCB hall cold,INF_MCB_HALL_TE,below,21.1
 Room,TCS room hot,INF_TCSroom_TE,above,29
 Room,DET lab humidity low (EDB),ENV_EDB_HU,below,30
 Room,1500 W lab overpressure low,HVAC_PRWAB_DIFFAIR,below,20
@@ -1274,3 +1274,106 @@ Rack,PCOUNTERWE,VAC_PCOUNTERWE_RackStatus,in:-1|-2,
 Tank,CB3 liquid-nitrogen tank level,VAC_CB3_LN2_LEVEL,negative,
 Tank,NE1 liquid-nitrogen tank level,VAC_NE1_LN2_LEVEL,negative,
 Tank,WE1 liquid-nitrogen tank level,VAC_WE1_LN2_LEVEL,negative,
+Chilled water,TB chiller R: water out low (DMS range),INF_TB_CHILLER_R_OUT_TE,below,7
+Chilled water,TB chilled-water tank low (DMS range),INF_TB_CHILLER_TANK_TE,below,7
+Air compressor,TB compressor 1 high (DMS range),INF_TB_AIR_COMP1_PRES,above,8.5
+Air compressor,TB compressor 2 high (DMS range),INF_TB_AIR_COMP2_PRES,above,8.5
+Air compressor,WEB compressed-air line high (DMS range),INF_WEB_AIR_COMP_LINE_PRES,above,9.5
+Air compressor,NEB compressed-air line high (DMS range),INF_NEB_AIR_COMP_LINE_PRES,above,9.5
+Room,DET electronics room low (DMS range),INF_DER_TE,below,17.5
+UPS,MC UPS1: remaining battery time below 60 min (DMS),INF_MC_UPS1_RBT,lt_min,60
+UPS,MC UPS2: remaining battery time below 60 min (DMS),INF_MC_UPS2_RBT,lt_min,60
+UPS,NE UPS1: remaining battery time below 60 min (DMS),INF_NE_UPS1_RBT,lt_min,60
+UPS,NE UPS2: remaining battery time below 60 min (DMS),INF_NE_UPS2_RBT,lt_min,60
+UPS,TB UPS1: remaining battery time below 60 min (DMS),INF_TB_UPS1_RBT,lt_min,60
+Tank,CB3 LN2 tank pressure (bar) from 2 (DMS),VAC_CB3_LN2_BAR,ge_max,2
+Tank,CB3 LN2 tank level below 10 (DMS),VAC_CB3_LN2_LEVEL,lt_min,10
+Pressure,LINK PR3: pressure from 1e-06 (DMS),VAC_LINK_PR3,ge_max,1e-06
+Pressure,LINK PR4: pressure from 1e-06 (DMS),VAC_LINK_PR4,ge_max,1e-06
+TurboSpeed,LINK PR_P21_SPEED: turbo speed below 550 (DMS),VAC_LINK_PR_P21_SPEED,lt_min,550
+TurboSpeed,LINK SR_P21_SPEED: turbo speed below 550 (DMS),VAC_LINK_SR_P21_SPEED,lt_min,550
+Cryotrap,LN2NE LT01_PS_LEVEL: cryotrap plant below 40 (DMS),VAC_LN2NE_LT01_PS_LEVEL,lt_min,40
+Cryotrap,LN2NE LT01_PS_LEVEL: cryotrap plant from 60 (DMS),VAC_LN2NE_LT01_PS_LEVEL,ge_max,60
+Cryotrap,LN2NE PT01_GAS_OUTLET: cryotrap plant from 10 (DMS),VAC_LN2NE_PT01_GAS_OUTLET,ge_max,10
+Cryotrap,LN2NE PT02_CL_LEVEL: cryotrap plant below 70 (DMS),VAC_LN2NE_PT02_CL_LEVEL,lt_min,70
+Cryotrap,LN2NE PT03_PR_AIR: cryotrap plant from 8 (DMS),VAC_LN2NE_PT03_PR_AIR,ge_max,8
+Cryotrap,LN2NE TT05_CL_MIDMID: cryotrap plant from -100 (DMS),VAC_LN2NE_TT05_CL_MIDMID,ge_max,-100
+Cryotrap,LN2NE TT06_CL_TOPMID: cryotrap plant from -100 (DMS),VAC_LN2NE_TT06_CL_TOPMID,ge_max,-100
+Cryotrap,LN2NE TT07_HEATER_OUT: cryotrap plant below -30 (DMS),VAC_LN2NE_TT07_HEATER_OUT,lt_min,-30
+Cryotrap,LN2NI LT01_PS_LEVEL: cryotrap plant below 40 (DMS),VAC_LN2NI_LT01_PS_LEVEL,lt_min,40
+Cryotrap,LN2NI LT01_PS_LEVEL: cryotrap plant from 60 (DMS),VAC_LN2NI_LT01_PS_LEVEL,ge_max,60
+Cryotrap,LN2NI PT01_GAS_OUTLET: cryotrap plant from 10 (DMS),VAC_LN2NI_PT01_GAS_OUTLET,ge_max,10
+Cryotrap,LN2NI PT02_CL_LEVEL: cryotrap plant below 70 (DMS),VAC_LN2NI_PT02_CL_LEVEL,lt_min,70
+Cryotrap,LN2NI PT03_PR_AIR: cryotrap plant from 8 (DMS),VAC_LN2NI_PT03_PR_AIR,ge_max,8
+Cryotrap,LN2NI TT05_CL_MIDMID: cryotrap plant from -100 (DMS),VAC_LN2NI_TT05_CL_MIDMID,ge_max,-100
+Cryotrap,LN2NI TT06_CL_TOPMID: cryotrap plant from -100 (DMS),VAC_LN2NI_TT06_CL_TOPMID,ge_max,-100
+Cryotrap,LN2NI TT07_HEATER_OUT: cryotrap plant below -40 (DMS),VAC_LN2NI_TT07_HEATER_OUT,lt_min,-40
+Cryotrap,LN2NI TT07_HEATER_OUT: cryotrap plant from 38 (DMS),VAC_LN2NI_TT07_HEATER_OUT,ge_max,38
+Cryotrap,LN2WE LT01_PS_LEVEL: cryotrap plant below 40 (DMS),VAC_LN2WE_LT01_PS_LEVEL,lt_min,40
+Cryotrap,LN2WE LT01_PS_LEVEL: cryotrap plant from 60 (DMS),VAC_LN2WE_LT01_PS_LEVEL,ge_max,60
+Cryotrap,LN2WE PT01_GAS_OUTLET: cryotrap plant from 5 (DMS),VAC_LN2WE_PT01_GAS_OUTLET,ge_max,5
+Cryotrap,LN2WE PT02_CL_LEVEL: cryotrap plant below 70 (DMS),VAC_LN2WE_PT02_CL_LEVEL,lt_min,70
+Cryotrap,LN2WE PT03_PR_AIR: cryotrap plant from 8 (DMS),VAC_LN2WE_PT03_PR_AIR,ge_max,8
+Cryotrap,LN2WE TT05_CL_MIDMID: cryotrap plant from -100 (DMS),VAC_LN2WE_TT05_CL_MIDMID,ge_max,-100
+Cryotrap,LN2WE TT06_CL_TOPMID: cryotrap plant from -100 (DMS),VAC_LN2WE_TT06_CL_TOPMID,ge_max,-100
+Cryotrap,LN2WE TT07_HEATER_OUT: cryotrap plant below -60 (DMS),VAC_LN2WE_TT07_HEATER_OUT,lt_min,-60
+Cryotrap,LN2WI LT01_PS_LEVEL: cryotrap plant below 40 (DMS),VAC_LN2WI_LT01_PS_LEVEL,lt_min,40
+Cryotrap,LN2WI LT01_PS_LEVEL: cryotrap plant from 60 (DMS),VAC_LN2WI_LT01_PS_LEVEL,ge_max,60
+Cryotrap,LN2WI PT01_GAS_OUTLET: cryotrap plant from 10 (DMS),VAC_LN2WI_PT01_GAS_OUTLET,ge_max,10
+Cryotrap,LN2WI PT02_CL_LEVEL: cryotrap plant below 70 (DMS),VAC_LN2WI_PT02_CL_LEVEL,lt_min,70
+Cryotrap,LN2WI PT03_PR_AIR: cryotrap plant from 8 (DMS),VAC_LN2WI_PT03_PR_AIR,ge_max,8
+Cryotrap,LN2WI TT05_CL_MIDMID: cryotrap plant from -100 (DMS),VAC_LN2WI_TT05_CL_MIDMID,ge_max,-100
+Cryotrap,LN2WI TT06_CL_TOPMID: cryotrap plant from -100 (DMS),VAC_LN2WI_TT06_CL_TOPMID,ge_max,-100
+Cryotrap,LN2WI TT07_HEATER_OUT: cryotrap plant below -100 (DMS),VAC_LN2WI_TT07_HEATER_OUT,lt_min,-100
+Tank,NE1 LN2 tank pressure (bar) from 2 (DMS),VAC_NE1_LN2_BAR,ge_max,2
+Tank,NE1 LN2 tank level below 4 (DMS),VAC_NE1_LN2_LEVEL,lt_min,4
+Pressure,SQZ100N PR6: pressure from 5e-05 (DMS),VAC_SQZ100N_PR6,ge_max,5e-05
+TurboSpeed,SQZDET1 P21_SPEED: turbo speed below 500 (DMS),VAC_SQZDET1_P21_SPEED,lt_min,500
+TurboSpeed,SQZDET2 P21_SPEED: turbo speed below 500 (DMS),VAC_SQZDET2_P21_SPEED,lt_min,500
+TurboSpeed,TILTMETER P21_SPEED: turbo speed below 900 (DMS),VAC_TILTMETER_P21_SPEED,lt_min,900
+Pressure,TOWERBS RGAGd4_018: pressure from 1e-08 (DMS),VAC_TOWERBS_RGAGd4_018,ge_max,1e-08
+Pressure,TOWERBS RGAGd4_028: pressure from 1e-07 (DMS),VAC_TOWERBS_RGAGd4_028,ge_max,1e-07
+Pressure,TOWERBS RGAGd4_055: pressure from 2e-09 (DMS),VAC_TOWERBS_RGAGd4_055,ge_max,2e-09
+Pressure,TOWERBS RGAGd4_099: pressure from 2e-09 (DMS),VAC_TOWERBS_RGAGd4_099,ge_max,2e-09
+Pressure,TOWERDET MG1_CH4: pressure from 1e-06 (DMS),VAC_TOWERDET_MG1_CH4,ge_max,1e-06
+Pressure,TOWERIB MG1_CH4: pressure from 1e-05 (DMS),VAC_TOWERIB_MG1_CH4,ge_max,1e-05
+Pressure,TOWERMC GC3: pressure from 1e-05 (DMS),VAC_TOWERMC_GC3,ge_max,1e-05
+Pressure,TOWERNE MG2_CH2: pressure from 1e-06 (DMS),VAC_TOWERNE_MG2_CH2,ge_max,1e-06
+Pressure,TOWERWE MG2_CH2: pressure from 1e-06 (DMS),VAC_TOWERWE_MG2_CH2,ge_max,1e-06
+Pressure,TUBE1200N RGAGa5_002: pressure from 1e-07 (DMS),VAC_TUBE1200N_RGAGa5_002,ge_max,1e-07
+Pressure,TUBE1200N RGAGa5_018: pressure from 1e-07 (DMS),VAC_TUBE1200N_RGAGa5_018,ge_max,1e-07
+Pressure,TUBE1200N RGAGa5_028: pressure from 1e-07 (DMS),VAC_TUBE1200N_RGAGa5_028,ge_max,1e-07
+Pressure,TUBE1200W RGAGa5_002: pressure from 1e-07 (DMS),VAC_TUBE1200W_RGAGa5_002,ge_max,1e-07
+Pressure,TUBE1200W RGAGa5_018: pressure from 1e-07 (DMS),VAC_TUBE1200W_RGAGa5_018,ge_max,1e-07
+Pressure,TUBE1200W RGAGa5_028: pressure from 1e-07 (DMS),VAC_TUBE1200W_RGAGa5_028,ge_max,1e-07
+Pressure,TUBELAL1200N MG1_CH1: pressure from 1e-07 (DMS),VAC_TUBELAL1200N_MG1_CH1,ge_max,1e-07
+TurboSpeed,TUBELAL1200N P21_SPEED: turbo speed below 590 (DMS),VAC_TUBELAL1200N_P21_SPEED,lt_min,590
+Pressure,TUBELAL1200W MG1_CH1: pressure from 1e-08 (DMS),VAC_TUBELAL1200W_MG1_CH1,ge_max,1e-08
+TurboSpeed,TUBELAL1200W P21_SPEED: turbo speed below 590 (DMS),VAC_TUBELAL1200W_P21_SPEED,lt_min,590
+Pressure,TUBELAL1800N MG1_CH1: pressure from 1e-07 (DMS),VAC_TUBELAL1800N_MG1_CH1,ge_max,1e-07
+TurboSpeed,TUBELAL1800N P21_SPEED: turbo speed below 590 (DMS),VAC_TUBELAL1800N_P21_SPEED,lt_min,590
+Pressure,TUBELAL1800W MG1_CH1: pressure from 1e-07 (DMS),VAC_TUBELAL1800W_MG1_CH1,ge_max,1e-07
+TurboSpeed,TUBELAL1800W P21_SPEED: turbo speed below 590 (DMS),VAC_TUBELAL1800W_P21_SPEED,lt_min,590
+Pressure,TUBELAL2400N MG1_CH1: pressure from 1e-07 (DMS),VAC_TUBELAL2400N_MG1_CH1,ge_max,1e-07
+TurboSpeed,TUBELAL2400N P21_SPEED: turbo speed below 590 (DMS),VAC_TUBELAL2400N_P21_SPEED,lt_min,590
+Pressure,TUBELAL2400W MG1_CH1: pressure from 1e-07 (DMS),VAC_TUBELAL2400W_MG1_CH1,ge_max,1e-07
+TurboSpeed,TUBELAL2400W P21_SPEED: turbo speed below 590 (DMS),VAC_TUBELAL2400W_P21_SPEED,lt_min,590
+Pressure,TUBELAL3000N MG1_CH1: pressure from 1e-07 (DMS),VAC_TUBELAL3000N_MG1_CH1,ge_max,1e-07
+TurboSpeed,TUBELAL3000N P21_SPEED: turbo speed below 590 (DMS),VAC_TUBELAL3000N_P21_SPEED,lt_min,590
+Pressure,TUBELAL3000N P33P: pressure from 8e-07 (DMS),VAC_TUBELAL3000N_P33P,ge_max,8e-07
+Pressure,TUBELAL3000W MG1_CH1: pressure from 1e-07 (DMS),VAC_TUBELAL3000W_MG1_CH1,ge_max,1e-07
+TurboSpeed,TUBELAL3000W P21_SPEED: turbo speed below 590 (DMS),VAC_TUBELAL3000W_P21_SPEED,lt_min,590
+Pressure,TUBELAL600N MG1_CH1: pressure from 1e-07 (DMS),VAC_TUBELAL600N_MG1_CH1,ge_max,1e-07
+TurboSpeed,TUBELAL600N P21_SPEED: turbo speed below 590 (DMS),VAC_TUBELAL600N_P21_SPEED,lt_min,590
+Pressure,TUBELAL600W MG1_CH1: pressure from 1e-07 (DMS),VAC_TUBELAL600W_MG1_CH1,ge_max,1e-07
+TurboSpeed,TUBELAL600W P21_SPEED: turbo speed below 550 (DMS),VAC_TUBELAL600W_P21_SPEED,lt_min,550
+TurboSpeed,TUBELAL600W P21_SPEED: turbo speed from 821 (DMS),VAC_TUBELAL600W_P21_SPEED,ge_max,821
+TurboSpeed,TUBEMC P21_SPEED: turbo speed below 800 (DMS),VAC_TUBEMC_P21_SPEED,lt_min,800
+Pressure,TUBEMC PR2: pressure from 1e-06 (DMS),VAC_TUBEMC_PR2,ge_max,1e-06
+Cryotrap,VALVEBIGNE CRYO_TEMP: cryotrap plant below -120 (DMS),VAC_VALVEBIGNE_CRYO_TEMP,lt_min,-120
+Cryotrap,VALVEBIGNI CRYO_TEMP: cryotrap plant below -120 (DMS),VAC_VALVEBIGNI_CRYO_TEMP,lt_min,-120
+Cryotrap,VALVEBIGWE CRYO_TEMP: cryotrap plant below -120 (DMS),VAC_VALVEBIGWE_CRYO_TEMP,lt_min,-120
+Cryotrap,VALVEBIGWI CRYO_TEMP: cryotrap plant below -120 (DMS),VAC_VALVEBIGWI_CRYO_TEMP,lt_min,-120
+Tank,WE1 LN2 tank pressure (bar) below 0.5 (DMS),VAC_WE1_LN2_BAR,lt_min,0.5
+Tank,WE1 LN2 tank pressure (bar) from 2.5 (DMS),VAC_WE1_LN2_BAR,ge_max,2.5
+Tank,WE1 LN2 tank level below 5 (DMS),VAC_WE1_LN2_LEVEL,lt_min,5

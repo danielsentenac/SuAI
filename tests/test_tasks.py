@@ -684,9 +684,9 @@ def test_hvac_plant_mail(tmp_path):
     t = 1480467000 + 315964800 - 18                                     # 4 Dec 2026 23:30 UTC
     ok = {"INF_TB_HEATER_CEB_OUT_TE": "66.0", "INF_DER_TE": "22.8", "ENV_EER_TE": "20.4"}
     tr.update(t - 600, pick, ok)
-    tr.update(t, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="51.6"))      # the TB boiler has stopped
+    tr.update(t, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="49.6"))      # the TB boiler has stopped (DMS limit 50)
     tr.update(t + 300, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="0"))   # a monitoring gap: neither a fault nor an end
-    tr.update(t + 600, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="50.9", INF_DER_TE="28.4"))
+    tr.update(t + 600, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="48.9", INF_DER_TE="28.4"))
     assert tr.hvac_due(t + 600) == []                                   # boilers wait 15 min
     assert len(tr.events()) == 2                                        # the gap left the boiler event as it was
     tr.update(t + 1500, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="49.6", INF_DER_TE="29.5"))
@@ -694,7 +694,7 @@ def test_hvac_plant_mail(tmp_path):
     assert sorted(k[0] for _, k, _ in due) == ["INF_DER_TE", "INF_TB_HEATER_CEB_OUT_TE"]   # the room comes along
     subject, text = statuswatch.hvac_mail(due, pick, {"INF_TB_HEATER_CEB_OUT_TE": "49.6", "INF_DER_TE": "29.5"})
     assert subject.startswith("[SuAI] HVAC: 2 problems: TB heating supply to CEB 49.6")
-    assert "below 52 (limit)" in text and "above 28 (limit)" in text
+    assert "below 50 (limit)" in text and "above 27 (limit)" in text            # the DMS limits
     assert alertlog.task_of(subject) == "AIR CONDITIONING (HVAC)"
     tr.mark_mailed([i for i, _, _ in due], t + 1500)
     assert tr.hvac_due(t + 3600) == []                                  # mailed once

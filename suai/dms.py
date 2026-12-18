@@ -1,0 +1,302 @@
+"""The limits of the DMS (Detector Monitoring System), the monitoring the operators on shift look at.
+
+config/dms_limits.csv is a copy of the conditions of the VACUUM and INFRASTRUCTURES rows of the DMS, read from its web
+page (refresh it the same way when the DMS changes). A condition is the OK state of a channel; the DMS flag turns red
+when it is false. They are a reference set by people: SuAI shows them next to its own limits, to the language model,
+on the knowledge page and in the report, and its own rules were aligned on them (18 Dec 2026).
+
+limits(channel) gives the plain ones: dict(lo, hi, eq, func, window, flag, sub_flag, mail_s, comment, shelved), lo and
+hi being the OK range (None when open), func '' for the reading itself or mean/max/rms over `window` seconds.
+"""
+import argparse
+import functools
+import html as htmlmod
+import json
+import os
+import pathlib
+import re
+import time
+import urllib.parse
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROWS = ("VACUUM", "INFRASTRUCTURES")              # rows of the DMS page whose flags are copied
+HEADER = ["# Limits of the DMS (Detector Monitoring System), VACUUM and INFRASTRUCTURES rows, read %s.",
+          "# condition = the OK state of the channel (the flag turns red when it is false); delays in s before a mail and an SMS (empty: none).",
+          "row;flag;sub_flag;mail_s;sms_s;condition;comment;shelved;muted"]
+
+
+def data_copy():
+    """The copy refreshed every day on the supervisor computer (the one in config/ is the starting point)."""
+    return pathlib.Path(os.environ.get("SUAI_DATA", "/var/lib/suai")) / "dms_limits.csv"
+
+
+def default_path():
+    p = data_copy()
+    return p if p.exists() else ROOT / "config" / "dms_limits.csv"
+NUM = r"(-?\d+(?:\.\d+)?(?:e[-+]?\d+)?)"
+CH = r"((?:[a-z]+\()?[A-Za-z0-9_.]+(?:,\d+)?\)?)"
+
+
+def channel_of(term):
+    """('mean', 60, 'VAC_X_Y') from 'mean(VAC_X..Y,60)'; ('', None, name) for a bare channel."""
+    m = re.fullmatch(r"([a-z]+)\(([A-Za-z0-9_.]+)(?:,(\d+))?\)", term)
+    func, name, win = (m.group(1), m.group(2), int(m.group(3)) if m.group(3) else None) if m else ("", term, None)
+    return func, win, name.replace("..", "_")
+
+
+def parse(cond):
+    """dict(channel, func, window, lo, hi, eq) of a condition, or None for the forms that are not a plain limit
+    (delta, exist, dynamics, brms...)."""
+    c = cond.strip()
+    for pat, kind in ((r"%s\s*<\s*%s\s*<\s*%s" % (NUM, CH, NUM), "lo<x<hi"), (r"%s\s*>\s*%s\s*>\s*%s" % (NUM, CH, NUM), "hi>x>lo"),
+                      (r"%s\s*(<=?)\s*%s" % (CH, NUM), "x<hi"), (r"%s\s*(>=?)\s*%s" % (CH, NUM), "x>lo"), (r"%s\s*=\s*%s" % (CH, NUM), "x=v")):
+        m = re.fullmatch(pat, c)
+        if not m:
+            continue
+        g = m.groups()
+        if kind == "lo<x<hi":
+            term, lo, hi, eq = g[1], float(g[0]), float(g[2]), None
+        elif kind == "hi>x>lo":
+            term, lo, hi, eq = g[1], float(g[2]), float(g[0]), None
+        elif kind == "x<hi":
+            term, lo, hi, eq = g[0], None, float(g[2]), None
+        elif kind == "x>lo":
+            term, lo, hi, eq = g[0], float(g[2]), None, None
+        else:
+            term, lo, hi, eq = g[0], None, None, float(g[1])
+        func, win, name = channel_of(term)
+        if func not in ("", "mean", "max", "rms"):
+            return None
+        return dict(channel=name, func=func, window=win, lo=lo, hi=hi, eq=eq)
+    return None
+
+
+def load(path=None):
+    """{channel: [limit, ...]} from the copy of the DMS conditions; {} when the file is missing. Read again when the
+    file changes."""
+    p = pathlib.Path(path or default_path())
+    return _load(str(p), p.stat().st_mtime if p.exists() else 0)
+
+
+@functools.lru_cache(maxsize=4)
+def _load(path, mtime):
+    p = pathlib.Path(path)
+    out = {}
+    if not p.exists():
+        return out
+    cols = None
+    for line in p.read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        f = line.split(";")
+        if cols is None:
+            cols = f
+            continue
+        r = dict(zip(cols, f))
+        lim = parse(r["condition"])
+        if lim:
+            lim.update(flag=r["flag"], sub_flag=r["sub_flag"], mail_s=int(r["mail_s"]) if r["mail_s"] else None,
+                       comment=r["comment"], shelved=r["shelved"] == "1", condition=r["condition"])
+            out.setdefault(lim["channel"], []).append(lim)
+    return out
+
+
+def limits(channel, path=None):
+    return load(path).get(channel, [])
+
+
+def text(lim):
+    """'OK when 21.1 < mean 60 s < 21.9 (flag ACS_MCB, mail after 600 s)'."""
+    x = "%s %d s" % (lim["func"], lim["window"]) if lim["func"] and lim["window"] else lim["func"] or "value"
+    if lim["eq"] is not None:
+        ok = "%s = %g" % (x, lim["eq"])
+    elif lim["lo"] is not None and lim["hi"] is not None:
+        ok = "%g < %s < %g" % (lim["lo"], x, lim["hi"])
+    elif lim["lo"] is not None:
+        ok = "%s > %g" % (x, lim["lo"])
+    else:
+        ok = "%s < %g" % (x, lim["hi"])
+    if lim["flag"] in SANITY:
+        return "sensor range %s (DMS flag %s)" % (ok.replace("value", "reading"), lim["flag"])
+    return "OK when %s (DMS flag %s%s%s)" % (ok, lim["flag"], ", mail after %d s" % lim["mail_s"] if lim["mail_s"] else ", no mail",
+                                            ", shelved" if lim["shelved"] else "")
+
+
+def summary(channel, path=None):
+    """The DMS limits of a channel in one phrase, '' when the DMS has none."""
+    return "; ".join(text(l) for l in limits(channel, path))
+
+
+def compare(rule, path=None):
+    """How a SuAI status rule with a numeric limit stands against the DMS: '' when the DMS has no plain limit on the
+    channel or agrees, else a phrase. rule: dict(channel, rule, limit)."""
+    try:
+        v = float(rule.get("limit", ""))
+    except ValueError:
+        return ""
+    low = rule["rule"] in ("below", "lt_min")                       # SuAI alerts below v, the DMS wants x > lo
+    ref = bound(rule["channel"], "lo" if low else "hi", path)
+    if ref is None or abs(ref - v) <= 1e-9 * max(1.0, abs(ref)):
+        return ""
+    return "SuAI alerts %s %g, the DMS %s %g" % ("below" if low else "from", v, "below" if low else "above", ref)
+
+
+SANITY = ("Sensors",)          # flags that only check that a sensor reads within its physical range
+
+
+def bound(channel, side, path=None):
+    """The strictest DMS alarm bound of a channel on one side ('lo' or 'hi'), the sensor-range flags left out."""
+    vals = [l[side] for l in limits(channel, path) if l["flag"] not in SANITY and l[side] is not None]
+    if not vals:
+        return None
+    return max(vals) if side == "lo" else min(vals)
+
+
+# ---------------------------------------------------------------- daily refresh from the DMS web service (read only)
+
+def _get(url, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": "suai-readonly"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def flags_of_rows(grid, rows=ROWS):
+    """{row: [flag, ...]} from the grid HTML of the DMS page."""
+    out, row = {}, None
+    for kind, text in re.findall(r'<div class="(slabel[^"]*|cell[^"]*)">([^<]*)</div>', grid):
+        text = htmlmod.unescape(text).strip()
+        if kind.startswith("slabel"):
+            row = text.upper()
+        elif row in rows:
+            out.setdefault(row, []).append(text)
+    return out
+
+
+def fetch(base, get=_get):
+    """The lines of dms_limits.csv, read now from the DMS (base: its address). Recipients are left out on purpose."""
+    q = lambda x: str(x if x is not None else "").replace(";", " ").replace("\n", " ")
+    lines = [HEADER[0] % time.strftime("%Y-%m-%d", time.gmtime())] + HEADER[1:]
+    page = get(base.rstrip("/") + "/ajax/ajax_DMSpage.php")
+    for row, flags in flags_of_rows(page.get("grid", "")).items():
+        for f in flags:
+            j = get(base.rstrip("/") + "/ajax/ajax_flag_details.php?f=" + urllib.parse.quote(f))
+            delay = {}
+            for sf in j.get("sub_flags") or []:
+                a = sf.get("alarms") or []
+                pick = lambda t: next((x.get("persistence_s") for x in a if x.get("type") == t), "")
+                delay[sf.get("name")] = (pick("mail"), pick("sms"))
+            for c in j.get("condition_flags") or []:
+                d = delay.get(c.get("sub_flag"), ("", ""))
+                lines.append(";".join(map(q, (row, f, c.get("sub_flag"), d[0], d[1], c.get("threshold"), c.get("comment") or "",
+                                              1 if c.get("shelved") else 0, 1 if c.get("muted") else 0))))
+    return lines
+
+
+def _rows(lines):
+    """{(sub_flag, condition shape): line} where the shape is the condition with its numbers taken out."""
+    out = {}
+    for l in lines:
+        if l.startswith(("#", "row;")) or not l.strip():
+            continue
+        f = l.split(";")
+        out[(f[2], re.sub(NUM, "#", f[5]))] = f
+    return out
+
+
+def changes(old, new):
+    """Lines saying what changed between two copies: changed, new and removed conditions, shelved or not."""
+    a, b = _rows(old), _rows(new)
+    out = []
+    for k in sorted(set(a) | set(b)):
+        if k not in a:
+            out.append("new condition, flag %s: %s" % (b[k][1], b[k][5]))
+        elif k not in b:
+            out.append("removed condition, flag %s: %s" % (a[k][1], a[k][5]))
+        else:
+            x, y = a[k], b[k]
+            if x[5] != y[5]:
+                out.append("changed, flag %s: %s  ->  %s" % (y[1], x[5], y[5]))
+            if x[7] != y[7]:
+                out.append("%s, flag %s: %s" % ("shelved" if y[7] == "1" else "no longer shelved", y[1], y[5]))
+            if (x[3], x[4]) != (y[3], y[4]):
+                out.append("delays changed, flag %s %s: mail %s -> %s s, SMS %s -> %s s" % (y[1], y[2], x[3] or "-", y[3] or "-", x[4] or "-", y[4] or "-"))
+    return out
+
+
+def update(data, base, get=_get, now=None):
+    """Refresh the copy in the data folder; the differences are added to dms_changes.log. Returns the changes."""
+    data = pathlib.Path(data)
+    dest, log = data / "dms_limits.csv", data / "dms_changes.log"
+    new = fetch(base, get)
+    if len(new) < 4:
+        raise SystemExit("the DMS gave no condition: copy kept")
+    old = dest.read_text().splitlines() if dest.exists() else (ROOT / "config" / "dms_limits.csv").read_text().splitlines()
+    found = changes(old, new)
+    tmp = dest.with_suffix(".new")
+    tmp.write_text("\n".join(new) + "\n")
+    tmp.replace(dest)
+    if found:
+        stamp = time.strftime("%Y-%m-%d %H:%M", time.gmtime(now or time.time()))
+        with open(log, "a") as f:
+            f.writelines("%s  %s\n" % (stamp, c) for c in found)
+    return found
+
+
+def recent_changes(data, days=7, now=None):
+    """The lines of dms_changes.log of the last days: [(time text, change)]."""
+    log = pathlib.Path(data) / "dms_changes.log"
+    if not log.exists():
+        return []
+    t0 = (now or time.time()) - days * 86400
+    out = []
+    for line in log.read_text().splitlines():
+        stamp, _, what = line.partition("  ")
+        try:
+            t = time.mktime(time.strptime(stamp, "%Y-%m-%d %H:%M")) - time.timezone
+        except ValueError:
+            continue
+        if t >= t0:
+            out.append((stamp, what))
+    return out
+
+
+def chapter(data, rules, days=7, now=None):
+    """Lines for the KNOWLEDGE chapter: the DMS copy, its changes, and SuAI limits that differ from it."""
+    p = default_path()
+    head = p.read_text().splitlines()[0] if p.exists() else ""
+    m = re.search(r"read (\d{4}-\d\d-\d\d)", head)
+    out = ["", "LIMITS OF THE DMS (reference set by the operators; SuAI's numeric limits follow them; copy read %s, %d channels)" % (
+        m.group(1) if m else "?", len(load()))]
+    ch = recent_changes(data, days, now)
+    out += ["  changes of the last %d days:" % days] + ["    %s  %s" % c for c in ch] if ch else ["  no change in the last %d days" % days]
+    diff = [(r, compare(r)) for r in rules]
+    diff = [(r, d) for r, d in diff if d]
+    if diff:
+        out.append("  SuAI limits different from the DMS (changed on the knowledge page):")
+        out += ["    %s %s: %s" % (r["channel"], r["label"], d) for r, d in diff]
+    return "\n".join(out) + "\n"
+
+
+def main():
+    p = argparse.ArgumentParser(prog="suai.dms")
+    p.add_argument("cmd", choices=("update", "show"))
+    p.add_argument("channels", nargs="*")
+    p.add_argument("--data", default="/var/lib/suai")
+    a = p.parse_args()
+    if a.cmd == "update":
+        from . import site
+        base = site.get("SUAI_DMS_URL")
+        if not base:
+            raise SystemExit("SUAI_DMS_URL is not set in site.conf")
+        found = update(a.data, base)
+        print("DMS limits refreshed: %d change%s" % (len(found), "" if len(found) == 1 else "s"))
+        for c in found:
+            print("  " + c)
+    else:
+        for c in a.channels:
+            print(c, "|", summary(c) or "no DMS limit")
+
+
+if __name__ == "__main__":
+    main()

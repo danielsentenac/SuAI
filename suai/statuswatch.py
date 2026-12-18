@@ -656,15 +656,17 @@ def run(args):
     first = True
     skip = 2  # like the app: do not trust the very first cycles after start
     from . import tuning
-    tuned, tuned_check = tuning.version(root), 0.0
+    from . import dms
+    dms_mtime = lambda: dms.default_path().stat().st_mtime if dms.default_path().exists() else 0
+    tuned, tuned_check = (tuning.version(root), dms_mtime()), 0.0
     while True:
         t0 = time.time()
         if t0 - tuned_check >= 60:                              # a limit accepted or reverted on the knowledge page
             tuned_check = t0
-            v = tuning.version(root)
+            v = (tuning.version(root), dms_mtime())
             if v != tuned:
                 tuned, rules = v, load_rules(args.rules)
-                log.info("limits changed on the knowledge page: rules reloaded")
+                log.info("limits changed (knowledge page or DMS copy): rules reloaded")
         try:
             vals, _gps = jchv.fetch(names, timeout=20)
             if skip:
@@ -904,11 +906,13 @@ TASKS = (
     ("VACUUM", (("Valves", ("Valve",)),
                 ("Instrument statuses", ("TurboBox", "TurboBoxTemp", "TurboPower", "TurboTemp", "Ionic", "Golden",
                                          "Heating (SICEM)", "Compressor", "Compress Air", "RGA")),
+                ("Pressures, RGA peaks and turbo speeds against the DMS limits", ("Pressure", "TurboSpeed")),
+                ("Cryotraps: liquid-nitrogen plant against the DMS limits", ("Cryotrap",)),
                 ("Communication statuses", ("Instrument com", "Rack")),
                 ("Safety actions: changes of state", ("Safety action",)))),
     ("CLEAN ROOMS", (("Differential-pressure statuses", ("Clean-room delta P",)),)),
     ("O2 SENSORS", (("Alarm channels", ("O2 Sensor",)),)),
-    ("NITROGEN TANKS", ()),
+    ("NITROGEN TANKS", (("Tank level and pressure against the DMS limits", ("Tank",)),)),
     ("POWER SUPPLIES (UPS)", (("Mains and UPS output: interruptions; ENEL voltage high; changeover switch; other boards", ("Mains", "Grid", "Switch", "Board")), ("UPS statuses", ("UPS",)))),
     ("AIR CONDITIONING (HVAC)", (("Plant: boilers, chilled water, compressed air; rooms", HVAC_CATEGORIES),)),
 )
@@ -1033,7 +1037,9 @@ def report(args):
             model, "\n".join("  " + l for l in synth.split("\n") if l.strip())) + rest
     from . import tuning
     tdb = tuning.open_db(args.data)
-    text += _bar("KNOWLEDGE (what the supervisor has learned)") + knowledge.chapter(kdb, new_ids) + tuning.chapter(tdb)
+    from . import dms
+    text += (_bar("KNOWLEDGE (what the supervisor has learned)") + knowledge.chapter(kdb, new_ids) + tuning.chapter(tdb)
+             + dms.chapter(args.data, load_rules(args.rules), days, now))
     tdb.close()
 
     from . import site
@@ -1079,6 +1085,7 @@ def main():
     q.add_argument("--model", action="store_true", help="ask the local language model even for a plain print")
     q.add_argument("--save", action="store_true", help="store the report in the database of reports without mailing it")
     q.add_argument("--channels", default="config/channels.txt", help="buffer channel list (for the UPS section)")
+    q.add_argument("--rules", default="config/status_rules.csv", help="status rules (for the comparison with the DMS limits)")
     q.set_defaults(func=report)
     a = p.parse_args()
     a.func(a)
