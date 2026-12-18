@@ -131,6 +131,13 @@ def republish(data):
                         "--out", str(pathlib.Path(data) / "site"), "--knowledge-only"], cwd=str(ROOT), capture_output=True)
 
 
+def back_url(f, anchor):
+    """The page a decision came from (a page of the same site), else the knowledge page."""
+    back = f.get("back", "")
+    base = page_url().rsplit("/", 1)[0]
+    return (base + "/" + back if back and "/" not in back and back.endswith(".html") else page_url()) + anchor
+
+
 def form_page(title, body, back=None):
     css = ("body{font:15px/1.5 'IBM Plex Sans','Segoe UI',sans-serif;background:#f4f6f8;color:#18222d;margin:0}"
            "main{max-width:900px;margin:0 auto;padding:24px 20px;display:flex;flex-direction:column;gap:16px}"
@@ -298,7 +305,31 @@ class Handler(BaseHTTPRequestHandler):
                 if done:
                     self.record(who, "limit change %d %s: %s" % (i, state, tuning.describe(r)))
                     republish(self.data)
-                return self.send(303, "", where=page_url() + "#change%d" % i)
+                return self.send(303, "", where=back_url(f, "#change%d" % i))
+            if path == "/tune-set":                              # a person sets a threshold on the Email rules page
+                file, key, field = f.get("file", ""), f.get("key", ""), f.get("field", "")
+                reason = " ".join(f.get("reason", "").split())[:300]
+                if not reason:
+                    return self.send(400, form_page("A reason is needed", "<p class='card'>Say in a few words why the threshold changes "
+                                                    "(a season, a plant change, an alert sent too often...): it is kept with the change.</p>"))
+                tdb = tuning.open_db(self.data)
+                try:
+                    cat = tuning.catalogue()
+                    why = tuning.check(cat, file, key, field, tuning._num(f.get("value", "")))
+                    if why:
+                        return self.send(400, form_page("Threshold not changed", "<p class='card'>%s: %s.</p>" % (esc(key), esc(why))))
+                    i = tuning.propose(tdb, file, key, field, f.get("value", ""), "set by %s: %s" % (who, reason), source="person", cat=cat)
+                    if i is None:                                # the same value was proposed before: take that one
+                        row = tdb.execute("SELECT id FROM tunings WHERE file=? AND key=? AND field=? AND new=?",
+                                          (file, key, field, tuning._num(f.get("value", "")))).fetchone()
+                        i = row[0] if row else None
+                    done = i is not None and tuning.decide(tdb, i, "active", who)
+                finally:
+                    tdb.close()
+                if done:
+                    self.record(who, "threshold set: %s %s = %s (%s)" % (file, key, f.get("value", ""), reason))
+                    republish(self.data)
+                return self.send(303, "", where=back_url(f, "#t-%s" % key))
             if path == "/add":
                 task, item, text = f.get("task", ""), f.get("item", "").strip() or "general", f.get("text", "")
                 if task not in TASKS or not text:

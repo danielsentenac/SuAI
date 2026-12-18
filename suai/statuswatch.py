@@ -683,6 +683,7 @@ def run(args):
     from . import cycles
     from .store import Store
     smoother, learned_at = cycles.Smoother(), 0.0                     # chillers: judged over their learned cycle
+    suggested_day = None                                              # thresholds suggested from the readings, daily
     previous = {}
     root = pathlib.Path(args.data)
     root.mkdir(parents=True, exist_ok=True)
@@ -722,6 +723,15 @@ def run(args):
                         log.warning("cycles not learned: %s", exc)
                 for c in smoother.cycles:
                     values[c] = smoother.value(c, t0, values.get(c))
+                if int(t0 // 86400) != suggested_day and time.gmtime(t0).tm_hour >= 4:   # once a day, after the DMS refresh
+                    suggested_day = int(t0 // 86400)
+                    try:
+                        from . import mailrules
+                        made = mailrules.suggest(args.data, t0)
+                        if made:
+                            log.info("thresholds suggested from the readings: %d (Email rules page)", len(made))
+                    except Exception as exc:
+                        log.warning("no threshold suggestion: %s", exc)
                 for c in held:                  # a board is without power only if two readings in a row say so
                     now_v, before = values.get(c), previous.get(c)
                     previous[c] = now_v

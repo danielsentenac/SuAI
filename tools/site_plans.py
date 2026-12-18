@@ -1275,13 +1275,14 @@ def plant_card(args, now, days):
             state = "none" if b is None else "bad" if b else "ok"
             mark = '<svg width="16" height="16" viewBox="0 0 16 16">%s</svg>' % loop_chip(1, 8, {"label": ""}, {"state": state, "text": "", "tip": ""})
             n = lambda x: "–" if x is None else "%.1f" % x
-            trs += "<tr><td>%s</td><td>%s%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td><td class=n>%s %s</td></tr>" % (
-                mark, esc(r["label"]), note, r["channel"], n(v), n(lo), n(hi), "below" if r["rule"] == "below" else "above", r["limit"])
+            trs += "<tr><td>%s</td><td>%s%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
+                mark, esc(r["label"]), note, r["channel"], n(v), n(lo), n(hi))
         out += '<h3>%s</h3><div class="scroll"><table class="list"><thead><tr><th></th><th>Reading</th><th>Channel</th><th class=n>Now</th><th class=n>Lowest</th>' \
-               '<th class=n>Highest</th><th class=n>Mail when</th></tr></thead><tbody>%s</tbody></table></div>' % (esc(cat), trs)
+               '<th class=n>Highest</th></tr></thead><tbody>%s</tbody></table></div>' % (esc(cat), trs)
     return '<section class="card" id="plant"><h2>Plant: boilers, chilled water, compressed air, rooms</h2>%s<p class="small">Read from the infrastructure monitoring ' \
-           '(INF_ and ENV_ channels). A mail is sent when a reading stays beyond its limit for 15 min (boilers, chilled water), 10 min (compressed air) or 20 min (rooms); ' \
-           'limits checked against the faults of the 2026 logbook. An exact 0 is a gap of the monitoring. The supervisor only reads.</p></section>' % out
+           '(INF_ and ENV_ channels). The mark is red when the reading is beyond the limit that sends a mail; the limits, how long a reading must stay ' \
+           'beyond them, their earlier values and SuAI\'s suggestions are on the <a href="../../email_rules.html#hvac">Email rules</a> page. ' \
+           'An exact 0 is a gap of the monitoring. The supervisor only reads.</p></section>' % out
 
 
 def hvac(args):

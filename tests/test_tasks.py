@@ -985,3 +985,21 @@ def test_a_chiller_sawtooth_is_judged_over_its_cycle():
     assert float(sm.value("C", 7210.0, "18.5")) == 18.5    # beyond its usual top: the compressor did not start
     flat = cycles.learn(t, np.full(len(t), 14.8), np.full(len(t), 14.7), np.full(len(t), 14.9))
     assert flat is None                                   # a channel that does not cycle is judged as before
+
+
+def test_email_rules_list_every_threshold_with_its_source(tmp_path, monkeypatch):
+    """The Email rules page: every numeric threshold of a task, where its value comes from, and a person's change."""
+    from suai import mailrules, tuning
+    monkeypatch.setenv("SUAI_DATA", str(tmp_path))
+    th = mailrules.thresholds(str(tmp_path))
+    hv = {r["channel"]: r for r in th["AIR CONDITIONING (HVAC)"]}
+    assert "INF_MCB_CHILLER_OUT_TE" in hv and hv["INF_MCB_CHILLER_OUT_TE"]["delay"] == "15 min"
+    assert set(mailrules.TASK_ORDER) >= set(th)
+    db = tuning.open_db(str(tmp_path))
+    base = tuning.catalogue()[("status_rules.csv", "INF_MCB_CHILLER_OUT_TE", "limit")]["value"]
+    i = tuning.propose(db, "status_rules.csv", "INF_MCB_CHILLER_OUT_TE", "limit", base + 1, "set by A. Person: winter", source="person")
+    tuning.decide(db, i, "active", "A. Person")
+    db.close()
+    r = {x["channel"]: x for x in mailrules.thresholds(str(tmp_path))["AIR CONDITIONING (HVAC)"]}["INF_MCB_CHILLER_OUT_TE"]
+    assert r["now"] == tuning.fmt(base + 1) and r["source"].startswith("set by A. Person")
+    assert mailrules.state_groups()["VACUUM"] and mailrules.fixed_conditions()["O2 SENSORS"]

@@ -197,6 +197,8 @@ def alerts_card(data, name, t0, now):
         "" if status.startswith("sent") else ' <span class="small">(%s)</span>' % esc(status) if status.startswith(("not resent", "kept"))
         else ' <b>NOT DELIVERED</b> (%s)' % esc(status), state.get(i, "&ndash;")) for i, (t, subject, status) in enumerate(rows))
     note = ('<p class="small">Alerts are kept since %s; earlier ones are not listed.</p>' % stamp(first)) if first > t0 else ""
+    note += '<p class="small">What sends a mail for this task, and its thresholds: <a href="../../email_rules.html#%s">Email rules</a>.</p>' % (
+        {"vacuum": "vacuum", "cleanrooms": "cleanrooms", "safety": "safety", "power": "power", "hvac": "hvac"}.get(name, ""))
     return '<section class="card" id="alerts"><h2>Alerts sent by mail, %s to %s</h2>%s%s</section>\n' % (
         stamp(t0, "%d %b"), stamp(now, "%d %b %Y"),
         '<table class="list">%s</table>' % body if rows else "<p>None.</p>", note)
@@ -421,6 +423,105 @@ def limits_section(data, know, day):
             'at most %.0f %%, a tolerance or a trained size by at most a factor %g.</p>%s</section>') % (100 * tuning.MAX_STATUS, tuning.MAX_FACTOR, body)
 
 
+TASK_TITLES = {"VACUUM": ("vacuum", "Vacuum"), "CLEAN ROOMS": ("cleanrooms", "Clean rooms"), "O2 SENSORS": ("safety", "O2 sensors"),
+               "NITROGEN TANKS": ("safety", "Nitrogen tanks"), "POWER SUPPLIES (UPS)": ("power", "Power supplies (UPS)"),
+               "AIR CONDITIONING (HVAC)": ("hvac", "Air conditioning (HVAC)")}
+RULES_CSS = """
+.rules td.v{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
+.rules td.h{font-size:12.5px;color:var(--muted);min-width:160px}
+.rules form.set{display:flex;gap:4px;align-items:center;margin:0}
+.rules form.set input[name=value]{width:70px;padding:3px} .rules form.set input[name=reason]{width:150px;padding:3px}
+.rules form.set button{padding:3px 8px;margin:0}
+.rules .prop{background:rgba(200,140,0,.12);border-radius:4px;padding:4px 6px;display:block}
+nav.tasks-nav{display:flex;flex-wrap:wrap;gap:8px} nav.tasks-nav a{padding:4px 10px;border:1px solid var(--line);border-radius:14px;text-decoration:none}
+"""
+
+
+def email_rules_page(out, data, now):
+    """Every condition that sends a mail, per task: the thresholds (now, where from, earlier values, a suggestion of SuAI
+    waiting), which a person can change; the status rules by group; the conditions written in the code."""
+    from suai import mailrules, tuning
+    know = site.get("SUAI_KNOW_URL").rstrip("/")
+    th, groups, fixed = mailrules.thresholds(data), mailrules.state_groups(), mailrules.fixed_conditions()
+    sizes = mailrules.cleanroom_sizes(data)
+    hidden = lambda: '<input type="hidden" name="who"><input type="hidden" name="back" value="email_rules.html">'
+
+    def decide(c, *acts):
+        if not know or not c:
+            return ""
+        return '<form class="know" method="post" action="%s/%s">%s<input type="hidden" name="id" value="%d">%s</form>' % (
+            esc(know), acts[0][0], hidden(), c["id"], "".join('<button class="%s" formaction="%s/%s">%s</button>' % (k, esc(know), a, l) for a, l, k in acts))
+
+    def setter(file, key, field, value):
+        if not know:
+            return ""
+        return ('<form class="know set" method="post" action="%s/tune-set">%s<input type="hidden" name="file" value="%s"><input type="hidden" name="key" value="%s">'
+                '<input type="hidden" name="field" value="%s"><input name="value" required inputmode="decimal" placeholder="%s"><input name="reason" required placeholder="why">'
+                '<button data-wait="Saving...">Set</button></form>') % (esc(know), hidden(), esc(file), esc(key), esc(field), esc(value))
+
+    def proposal(c):
+        if not c:
+            return "&ndash;"
+        return '<span class="prop"><b>%s</b> (%s, %s)<br><span class="small">%s</span>%s</span>' % (
+            tuning.fmt(c["new"]), "SuAI, learned from the readings" if c["source"] == "learned" else "the language model" if c["source"] == "thor" else c["source"],
+            stamp(c["created"], "%d %b"), esc(c["basis"] or ""), decide(c, ("tune-accept", "Accept", "yes"), ("tune-refuse", "Refuse", "no")))
+
+    nav = "".join('<a href="#%s">%s</a>' % (TASK_TITLES[t][0] + ("-tanks" if t == "NITROGEN TANKS" else ""), TASK_TITLES[t][1]) for t in mailrules.TASK_ORDER)
+    body = '<section class="card"><nav class="tasks-nav">%s<a href="#all">Every task</a></nav></section>' % nav
+    if know:
+        body += ('<section class="card teach"><label for="who">Your name (required: every change says who made it; filled in by itself once you are '
+                 'registered on the <a href="settings.html">settings page</a>)</label><input id="who" required autocomplete="name" placeholder="First and last name" list="people">%s'
+                 '<p class="small">A value set here is in force at once for the watch, the pages and the reports, in place of the DMS or the '
+                 'configuration file, which are not touched; it can be reverted. A threshold moves by at most %.0f %% of its base value at a time. '
+                 'Buttons work from the Virgo network only.</p></section>') % (people_list(data), 100 * tuning.MAX_STATUS)
+    for t in mailrules.TASK_ORDER:
+        anchor, title = TASK_TITLES[t][0] + ("-tanks" if t == "NITROGEN TANKS" else ""), TASK_TITLES[t][1]
+        rows = th.get(t, [])
+        trs = ""
+        for r in rows:
+            hist = "<br>".join("%s: %s%s" % (esc(w), "<b>%s</b> " % esc(v) if v else "", esc(x)) for w, v, x in r["history"]) or "&ndash;"
+            undo = decide(r["active"], ("tune-revert", "Back to %s" % r["base"], "no")) if r["active"] else ""
+            trs += ('<tr id="t-%s"><td>%s<br><span class="small">%s</span></td><td><code>%s</code></td><td>%s<br><span class="small">after %s</span></td>'
+                    '<td class="v">%s</td><td class="small">%s%s</td><td class="h">%s</td><td>%s</td><td>%s</td></tr>') % (
+                esc(r["channel"]), esc(r["label"]), esc(r["category"]), esc(r["channel"]), mailrules.condition(r["rule"], r["now"]), esc(r["delay"]),
+                esc(r["now"]), esc(r["source"]), undo, hist, proposal(r["proposal"]), setter("status_rules.csv", r["channel"], "limit", r["now"]))
+        sec = '<h3>Thresholds: %d</h3>' % len(rows) if rows else ""
+        if rows:
+            sec += ('<div class="scroll"><table class="list rules"><thead><tr><th>Reading</th><th>Channel</th><th>Mail when</th><th>Threshold now</th>'
+                    '<th>Set by</th><th>Earlier thresholds</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (
+                "Change" if know else "", trs)
+        if t == "CLEAN ROOMS" and sizes:
+            trs = "".join('<tr id="t-%s"><td><code>%s</code></td><td>%s</td><td class="v">%s Pa</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
+                esc(k), esc(k), "pressure dip that counts" if f == "dip_pa" else "pressure peak that counts", esc(v),
+                "set by %s, %s" % (a["who"] or "a person", stamp(a["decided"], "%d %b %Y")) if a else "trained on the readings (file %s Pa)" % esc(fv),
+                decide(a, ("tune-revert", "Back to %s" % fv, "no")) if a else "", proposal(p), setter("cleanroom_thresholds.csv", k, f, v)) for k, f, v, fv, a, p in sizes)
+            sec += ('<h3>Clean-room pressure sizes: %d</h3><div class="scroll"><table class="list rules"><thead><tr><th>Sensor</th><th>Size</th><th>Now</th><th>Set by</th>'
+                    '<th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (len(sizes), "Change" if know else "", trs)
+        g = groups.get(t, [])
+        if g:
+            sec += '<h3>Status rules: %d</h3><div class="scroll"><table class="list"><thead><tr><th>Kind</th><th>Mail when</th><th class=n>Rules</th><th>After</th></tr></thead><tbody>%s</tbody></table></div>' % (
+                sum(n for _c, _w, n, _d in g), "".join("<tr><td>%s</td><td>%s</td><td class=n>%d</td><td>%s</td></tr>" % (esc(c), esc(w), n, esc(d)) for c, w, n, d in g))
+        f = fixed.get(t, [])
+        if f:
+            sec += '<h3>Written in the code</h3><div class="scroll"><table class="list"><thead><tr><th>Mail when</th><th>Value</th><th>Set in</th></tr></thead><tbody>%s</tbody></table></div>' % (
+                "".join("<tr><td>%s</td><td>%s</td><td><code>%s</code></td></tr>" % (esc(a), esc(b), esc(c)) for a, b, c in f))
+        body += '<section class="card" id="%s"><h2>%s</h2>%s<p class="small">Mails of this task go to the people registered for its alert level on the <a href="settings.html">settings page</a>; ' \
+                'the anomalies are on the <a href="tasks/%s/index.html">task page</a>.</p></section>' % (anchor, esc(title), sec or "<p>No mail condition.</p>", TASK_TITLES[t][0])
+    body += '<section class="card" id="all"><h2>Every task</h2><div class="scroll"><table class="list"><tbody>%s</tbody></table></div></section>' % "".join(
+        "<tr><td>%s</td><td>%s</td><td><code>%s</code></td></tr>" % (esc(a), esc(b), esc(c)) for a, b, c in fixed["ALL"])
+    n = sum(len(v) for v in th.values())
+    waiting = sum(1 for v in th.values() for r in v if r["proposal"]) + sum(1 for x in sizes if x[5])
+    lead = ("What sends a mail, task by task: %d thresholds (with their earlier values and SuAI's suggestions), the status rules, and the "
+            "conditions written in the code. SuAI looks every day at the thresholds that broke on several days of the last two weeks and "
+            "suggests a value from the readings (a season, a plant that changed); a person accepts it, or sets a value. Page built on %s.") % (n, stamp(now))
+    page = shell("SuAI: Email rules", lead, body, "")
+    page = page.replace("</style>", RULES_CSS + "</style>", 1)
+    if know:
+        page = page.replace("</style>", TEACH_CSS + "</style>", 1).replace("</body>", TEACH_JS + "</body>", 1)
+    (out / "email_rules.html").write_text(page)
+    return n, waiting
+
+
 def people_list(data):
     """<datalist> of the names registered on the settings page."""
     from suai import people
@@ -564,8 +665,10 @@ GEAR = ('<a class="gear" href="settings.html" title="Settings: who receives the 
         '-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1'
         'a7.4 7.4 0 0 0 1.7 1L11 21h4l.3-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" '
         'transform="translate(-1 0)"/></svg><span>Settings</span></a>')
-def landing(out, made, rows, now, known=None, registered=None):
+def landing(out, made, rows, now, known=None, registered=None, mailrules=None):
     docs = cards(made, only="docs")
+    if mailrules is not None:
+        docs += '<a href="email_rules.html"><b>Email rules</b><span>What sends a mail, per task: %d thresholds now and before, %d suggestions of SuAI waiting</span></a>' % mailrules
     if registered is not None:
         docs += '<a href="settings.html"><b>Settings</b><span>Who receives the mails, at which alert level (HIGH, MEDIUM, LOW): %d registered</span></a>' % registered
     if known is not None:
@@ -607,6 +710,7 @@ def main():
     if a.knowledge_only:
         knowledge_page(out, a.data, now)
         settings_page(out, a.data, now)
+        email_rules_page(out, a.data, now)
         publish(out)
         return
     if a.no_pages:
@@ -615,7 +719,7 @@ def main():
     else:
         made = task_pages(out, a.data, now)
     rows = report_pages(out, reportdb.open_db(a.data), a.data)
-    landing(out, made, rows, now, knowledge_page(out, a.data, now), settings_page(out, a.data, now))
+    landing(out, made, rows, now, knowledge_page(out, a.data, now), settings_page(out, a.data, now), email_rules_page(out, a.data, now))
     print("site written to %s: %d task pages, %d reports" % (out, sum(v is not None for v in made.values()), len(rows)))
     publish(out)
     if FAILED:
