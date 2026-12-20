@@ -436,6 +436,9 @@ RULES_CSS = """
 .rules form.set button{padding:3px 8px;margin:0}
 .rules .prop{background:rgba(200,140,0,.12);border-radius:4px;padding:4px 6px;display:block}
 nav.tasks-nav{display:flex;flex-wrap:wrap;gap:8px} nav.tasks-nav a{padding:4px 10px;border:1px solid var(--line);border-radius:14px;text-decoration:none}
+nav.tasks-nav a.up{margin-left:auto}
+section.navbar{position:sticky;top:0;z-index:20;padding:8px 12px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+section.card[id]{scroll-margin-top:64px}
 """
 
 
@@ -444,6 +447,7 @@ def email_rules_page(out, data, now):
     waiting), which a person can change; the status rules by group; the conditions written in the code."""
     from suai import mailrules, tuning
     know = site.get("SUAI_KNOW_URL").rstrip("/")
+    codes = mailrules.code_settings(data)                  # laid over the constants first: the mails below show the values in force
     th, groups, mails = mailrules.thresholds(data), mailrules.state_groups(), mailrules.mails()
     sizes, tols = mailrules.cleanroom_sizes(data), mailrules.cleanroom_sizes(data, "hvac.csv")
     hidden = lambda: '<input type="hidden" name="who"><input type="hidden" name="back" value="email_rules.html">'
@@ -469,7 +473,7 @@ def email_rules_page(out, data, now):
             stamp(c["created"], "%d %b"), esc(c["basis"] or ""), decide(c, ("tune-accept", "Accept", "yes"), ("tune-refuse", "Refuse", "no")))
 
     nav = "".join('<a href="#%s">%s</a>' % (TASK_TITLES[t][0] + ("-tanks" if t == "NITROGEN TANKS" else ""), TASK_TITLES[t][1]) for t in mailrules.TASK_ORDER)
-    body = '<section class="card"><nav class="tasks-nav">%s<a href="#all">Every task</a></nav></section>' % nav
+    body = '<section class="card navbar"><nav class="tasks-nav">%s<a href="#all">Every task</a><a href="#" class="up">Top</a></nav></section>' % nav
     if know:
         body += ('<section class="card teach"><label for="who">Your name (required: every change says who made it; chosen among the people '
                  'registered on the <a href="settings.html">settings page</a>)</label>%s'
@@ -493,6 +497,19 @@ def email_rules_page(out, data, now):
                '<th>Threshold</th><th>After</th><th>Level</th><th>Checked by</th><th>Set in</th></tr></thead><tbody>%s</tbody></table></div>') % (
             len(ms), "".join('<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s</td><td>%s<br><span class="small">%s</span></td><td class="small">%s</td><td><code>%s</code></td></tr>' % (
                 esc(x["subject"]), esc(x["when"]), esc(x["value"]), esc(x["after"]), esc(x["level"]), esc(x["once"]), esc(x["watch"]), esc(x["where"])) for x in ms))
+        cs = codes.get(t, [])
+        if cs:
+            trs = "".join(('<tr id="t-%s"><td><b>%s</b></td><td>%s<br><code class=small>%s</code></td><td class="v">%s %s</td><td class="small">%s%s</td>'
+                           '<td class="h">%s</td><td>%s</td><td>%s</td></tr>') % (
+                esc(c["key"]), esc(c["mail"]), esc(c["label"]), esc(c["key"]), esc(c["now"]), esc(c["unit"]),
+                ("set by %s, %s%s" % (c["active"]["who"] or "a person", stamp(c["active"]["decided"], "%d %b %Y"),
+                                      (": " + c["active"]["basis"]) if c["active"]["basis"] else "")) if c["active"] else "written in the code",
+                decide(c["active"], ("tune-revert", "Back to %s" % c["code"], "no")) if c["active"] else "",
+                "<br>".join("%s: <b>%s</b> %s" % (esc(w), esc(v), esc(x)) for w, v, x in c["history"]) or "&ndash;",
+                proposal(c["proposal"]), setter("settings", c["key"], "value", c["now"])) for c in cs)
+            sec += ('<h3>Thresholds of these mails: %d</h3><div class="scroll"><table class="list rules"><thead><tr><th>Mail</th><th>Threshold</th><th>Now</th>'
+                    '<th>Set by</th><th>Earlier values</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (
+                len(cs), "Change" if know else "", trs)
         if t == "O2 SENSORS":
             sec += ('<p class="small"><b>No mail on the oxygen readings themselves:</b> a reading below %g %%, a drift or a sensor near its end of life are on the '
                     'task page and in the weekly report only. The O2 safety system of the site raises its own alarms.</p>') % __import__("suai.o2watch", fromlist=["x"]).LOW

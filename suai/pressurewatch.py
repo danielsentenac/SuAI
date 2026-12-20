@@ -457,6 +457,8 @@ def report_section(data, now, days, full):
 
 
 def run(args):
+    from . import tuning
+    tuning.apply_settings(args.data)                # thresholds changed on the Email rules page
     gauges, valves = load_config(args.config)
     names = channels(gauges, valves)
     now = time.time()

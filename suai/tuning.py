@@ -86,7 +86,70 @@ def catalogue(config=None):
                 if v is not None:
                     out[("cleanroom_thresholds.csv", r["sensor"], field)] = dict(
                         value=v, label="%s: size from which a pressure %s counts, %g Pa" % (r["sensor"], what, v), less="higher", kind="size")
+    for task, key, label, unit, less in SETTINGS:
+        try:
+            v = float(_default(key))
+        except Exception:
+            continue
+        out[("settings", key, "value")] = dict(value=v, label="%s: %s %g %s" % (task.capitalize(), label, v, unit), less=less, kind="size",
+                                               task=task, unit=unit, text=label, integer=isinstance(_default(key), int))
     return out
+
+
+# Thresholds written in the code of the watches that can be changed like the limits of the files (file "settings",
+# key "module.NAME" or "module.NAME.key" for a dict, field "value"): (task, key, label, unit, less sensitive when).
+# Each watch lays the values in force over its constants when it starts (apply_settings); the status watch also when a
+# decision is taken.
+SETTINGS = (
+    ("VACUUM", "statuswatch.COMM_SILENT_AFTER", "a rack or an instrument silent this long before the mail", "s", "higher"),
+    ("VACUUM", "pressurewatch.RATIO", "pressure watch: a gauge this many times above its usual level", "x", "higher"),
+    ("VACUUM", "pressurewatch.HOLD", "pressure watch: for this long", "min", "higher"),
+    ("VACUUM", "pressurewatch.UHV", "pressure watch: gauges followed when their usual reading is below", "mbar", "lower"),
+    ("VACUUM", "pressurewatch.VALVE_BEFORE", "pressure watch: a valve moved this long before explains the rise", "s", "higher"),
+    ("VACUUM", "leak.Z_RATIO", "air-leak watch: air ratio (28 or 32 over 18) this many sigmas above its baseline", "sigma", "higher"),
+    ("VACUUM", "leak.Z_PEAK", "air-leak watch: and the air peak this many sigmas above", "sigma", "higher"),
+    ("VACUUM", "leak.N_START", "air-leak watch: high on this many days in a row before the mail", "days", "higher"),
+    ("VACUUM", "ventwatch.VENT_ON", "tower venting: a venting is an airflow above", "L/s", "higher"),
+    ("VACUUM", "ventwatch.MIN_VENT", "tower venting: for this long", "min", "higher"),
+    ("VACUUM", "ventwatch.MARGIN", "venting air: a move this many times its usual size", "x", "higher"),
+    ("VACUUM", "ventwatch.FLOOR.hum", "venting air: and at least this much humidity", "%RH", "higher"),
+    ("VACUUM", "ventwatch.FLOOR.temp", "venting air: and at least this much temperature", "°C", "higher"),
+)
+_ORIG = {}              # values written in the code, kept when a change is laid over them
+
+
+def _get(key):
+    import importlib
+    mod, name, *sub = key.split(".")
+    v = getattr(importlib.import_module("suai." + mod), name)
+    return v[sub[0]] if sub else v
+
+
+def _default(key):
+    return _ORIG.get(key, _get(key))
+
+
+def apply_settings(data=None):
+    """Lay the code thresholds changed on the Email rules page over the constants of the watches (a change reverted
+    puts the value of the code back). Returns [(key, value now)] of the settings changed."""
+    import importlib
+    over = {k: n for (k, _f), (n, _o) in overlay("settings", data).items()}
+    done = []
+    for _t, key, *_ in SETTINGS:
+        if key not in over and key not in _ORIG:
+            continue
+        mod, name, *sub = key.split(".")
+        m = importlib.import_module("suai." + mod)
+        _ORIG.setdefault(key, _get(key))
+        orig = _ORIG[key]
+        val = (type(orig)(over[key]) if isinstance(orig, (int, float)) else over[key]) if key in over else orig
+        if sub:
+            getattr(m, name)[sub[0]] = val
+        else:
+            setattr(m, name, val)
+        if key in over:
+            done.append((key, val))
+    return done
 
 
 def dms_text(channel):
@@ -102,6 +165,8 @@ def check(cat, file, key, field, new):
     if new is None:
         return "not a number"
     old = c["value"]
+    if c.get("integer") and new != int(new):
+        return "a whole number is needed"
     if new == old:
         return "same value as the file"
     if c["kind"] == "status":

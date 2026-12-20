@@ -191,6 +191,8 @@ def open_db(data):
 
 
 def run(args):
+    from . import tuning
+    tuning.apply_settings(args.data)                # thresholds changed on the Email rules page
     now = time.time()
     items, learned = analyse(Store(args.data), now)
     con = open_db(args.data)

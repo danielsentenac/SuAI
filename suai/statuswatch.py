@@ -820,6 +820,7 @@ def run(args):
     from . import dms
     dms_mtime = lambda: dms.default_path().stat().st_mtime if dms.default_path().exists() else 0
     tuned, tuned_check = (tuning.version(root), dms_mtime()), 0.0
+    tuning.apply_settings(root)                                 # thresholds changed on the Email rules page
     while True:
         t0 = time.time()
         if t0 - tuned_check >= 60:                              # a limit accepted or reverted on the knowledge page
@@ -827,6 +828,7 @@ def run(args):
             v = (tuning.version(root), dms_mtime())
             if v != tuned:
                 tuned, rules = v, load_rules(args.rules)
+                tuning.apply_settings(root)
                 log.info("limits changed (knowledge page or DMS copy): rules reloaded")
         try:
             vals, _gps = jchv.latest(names)                    # the buffer's reading: one servlet session for SuAI

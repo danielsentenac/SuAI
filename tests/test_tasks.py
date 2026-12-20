@@ -1093,3 +1093,26 @@ def test_a_loop_already_wrong_at_the_first_check_is_not_mailed(tmp_path):
                limit=1.0, setpoint="SP", alarm=0, now=82.5, sp=250.0, output=100.0)
     due, still = tr.loop_check([row], 1.8e9)
     assert due == [] and len(still) == 1 and still[0][4]
+
+
+def test_a_threshold_of_the_code_is_changed_and_reverted_on_the_page(tmp_path, monkeypatch):
+    from suai import mailrules, pressurewatch, tuning
+    monkeypatch.setenv("SUAI_DATA", str(tmp_path))
+    db = tuning.open_db(str(tmp_path))
+    assert tuning.propose(db, "settings", "pressurewatch.HOLD", "value", 12.5, "x", source="person") is None   # minutes: whole
+    assert tuning.propose(db, "settings", "pressurewatch.HOLD", "value", 40, "x", source="person") is None     # beyond a factor 2
+    i = tuning.propose(db, "settings", "pressurewatch.HOLD", "value", 15, "set by A. Person: too many episodes", source="person")
+    tuning.decide(db, i, "active", "A. Person")
+    try:
+        tuning.apply_settings(str(tmp_path))
+        assert pressurewatch.HOLD == 15 and isinstance(pressurewatch.HOLD, int)
+        row = {r["key"]: r for r in mailrules.code_settings(str(tmp_path))["VACUUM"]}["pressurewatch.HOLD"]
+        assert row["now"] == "15" and row["code"] == "10" and row["mail"] == "Pressure watch"
+        assert "for 15 min" in next(m["value"] for m in mailrules.mails()["VACUUM"] if m["subject"].startswith("Pressure watch"))
+        tuning.decide(db, i, "reverted", "A. Person")
+        tuning.apply_settings(str(tmp_path))
+        assert pressurewatch.HOLD == 10
+        assert {r["key"]: r for r in mailrules.code_settings(str(tmp_path))["VACUUM"]}["pressurewatch.HOLD"]["history"]
+    finally:
+        db.close()
+        pressurewatch.HOLD = 10

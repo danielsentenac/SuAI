@@ -312,6 +312,8 @@ def seed(args):
 
 
 def daily(args):
+    from . import tuning
+    tuning.apply_settings(args.data)                # thresholds changed on the Email rules page
     now = time.time()
     last_day = day_of(now) - 1                      # yesterday (UTC), the last complete day
     first_day = last_day - args.days + 1

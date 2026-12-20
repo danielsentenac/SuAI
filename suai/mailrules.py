@@ -168,7 +168,7 @@ def mails():
     """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
     value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
     (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
-    from . import buffer, cleanwatch, hvac, people, pressurewatch, statuswatch, tanks, ups, ventwatch
+    from . import buffer, cleanwatch, hvac, leak, people, pressurewatch, statuswatch, tanks, ups, ventwatch
     comm = statuswatch.COMM_SILENT_AFTER // 60
     nod = statuswatch.NODATA_AFTER // 60
     live = "status watch, every 10 s"
@@ -188,13 +188,15 @@ def mails():
         "VACUUM": [m("SAFETY ACTION TRIGGERED: ...", "a safety action of the vacuum (Global Safety, LN2 tank safety) becomes TRIGGERED",
                      "state 2", "at once", live, "config/safe_actions.csv"),
                    m("Pressure watch: N new items", "a UHV gauge above its usual level, not explained by a valve moved or the logbook",
-                     "gauges usually below %g mbar; a valve moved up to %d h before explains it" % (pressurewatch.UHV, pressurewatch.VALVE_BEFORE // 3600),
+                     "%g x its usual level for %d min; gauges usually below %g mbar; a valve moved up to %g h before explains it" % (
+                         pressurewatch.RATIO, pressurewatch.HOLD, pressurewatch.UHV, pressurewatch.VALVE_BEFORE / 3600),
                      "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
-                   m("Air-leak watch: possible air leak: ...", "a rise of the air masses (28, 32, 18) of a residual-gas analyser", "learned from %d days" % 150,
+                   m("Air-leak watch: possible air leak: ...", "a rise of the air masses (28, 32, 18) of a residual-gas analyser", "air ratio %g sigma and air peak %g sigma above the baseline, %d days in a row" % (
+                     leak.Z_RATIO, leak.Z_PEAK, leak.N_START),
                      "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
                    m("Air-leak watch: RGA without spectrum: ...", "an analyser reads masses 28, 32 and 18 alike or zero (filament?): an instrument fault",
                      "1 day of the last 21", "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
-                   m("Tower venting: venting change", "the venting airflow of a tower starts or stops", "%g L/s" % ventwatch.VENT_ON,
+                   m("Tower venting: venting change", "the venting airflow of a tower starts or stops", "%g L/s for %d min" % (ventwatch.VENT_ON, ventwatch.MIN_VENT),
                      "%d min" % ventwatch.MIN_VENT, "venting watch, every 10 min", "suai/ventwatch.py"),
                    m("Tower venting: ...", "humidity or temperature of the venting air moves more than usual",
                      "%g times the usual move, at least %g %%RH or %g °C" % (ventwatch.MARGIN, ventwatch.FLOOR["hum"], ventwatch.FLOOR["temp"]),
@@ -252,6 +254,39 @@ def cleanroom_sizes(data=None, file="cleanroom_thresholds.csv"):
         act = next((r for r in ch if r["key"] == key and r["field"] == field and r["state"] == "active"), None)
         prop = next((r for r in ch if r["key"] == key and r["field"] == field and r["state"] == "proposed"), None)
         out.append((key, field, tuning.fmt(act["new"]) if act else tuning.fmt(c["value"]), tuning.fmt(c["value"]), act, prop, c["label"]))
+    return out
+
+
+MAIL_OF = {"statuswatch": "Vacuum: not communicating", "pressurewatch": "Pressure watch", "leak": "Air-leak watch: possible air leak",
+           "ventwatch": "Tower venting"}
+
+
+def code_settings(data=None):
+    """{task: [row]} of the thresholds written in the code of the watches (suai.tuning.SETTINGS), with their value now,
+    who set it, their earlier values and a suggestion waiting. A row: key, mail, label, unit, now, code, active, proposal,
+    history [(date text, value, what)]."""
+    from . import tuning
+    tuning.apply_settings(data)
+    cat = tuning.catalogue()
+    db = tuning.open_db(data)
+    try:
+        ch = [r for r in tuning.rows(db) if r["file"] == "settings"]
+    finally:
+        db.close()
+    out = collections.defaultdict(list)
+    for task, key, label, unit, _less in tuning.SETTINGS:
+        c = cat.get(("settings", key, "value"))
+        if not c:
+            continue
+        mine = [r for r in ch if r["key"] == key]
+        act = next((r for r in mine if r["state"] == "active"), None)
+        prop = next((r for r in sorted(mine, key=lambda r: -r["created"]) if r["state"] == "proposed"), None)
+        hist = [(_day(r["decided"] or r["created"]), tuning.fmt(r["new"]), "in force until then (%s), reverted%s" % (
+                    "set by a person" if r["source"] == "person" else "suggested by SuAI", " by %s" % r["who"] if r["who"] else ""))
+                for r in sorted(mine, key=lambda r: r["decided"] or r["created"]) if r["state"] == "reverted"]
+        out[task].append(dict(key=key, mail=MAIL_OF.get(key.split(".")[0], ""), label=label, unit=unit,
+                              now=tuning.fmt(act["new"]) if act else tuning.fmt(c["value"]), code=tuning.fmt(c["value"]),
+                              active=act, proposal=prop, history=hist))
     return out
 
 
