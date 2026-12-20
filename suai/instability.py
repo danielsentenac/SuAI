@@ -20,6 +20,7 @@ CLASSES = ((1, 1, "1 drop", "#84b9f3"), (2, 3, "2-3 drops", "#338ced"), (4, 9, "
 GREY = "#a3a3a3"
 
 HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Room", "Fuel")
+LOOP_CATEGORY = "HVAC loop"      # the readings of a regulation loop, watched for their data only (rule "data")
 POWER_CATEGORIES = ("Mains", "Board", "Grid", "Switch", "UPS")
 
 
@@ -42,6 +43,8 @@ def unit_of(channel):
         return "ELE_QGBT"
     if channel.startswith("INF_ELE_CBE_PV"):                  # the photovoltaic plant
         return "ELE_PHV"
+    if channel.startswith(("HVAC_FCIB_", "HVAC_FCEB_")):     # air conditioning of the squeezing input and end benches
+        return "EurothermServer2"
     m = re.match(r"INF_(ELE_[A-Z0-9]+)_", channel)            # the process of an electrical board (ELE_NAB, ...)
     if m:
         return m.group(1)
@@ -57,7 +60,7 @@ def task_of(channel, category):
         return "NITROGEN TANKS"
     if channel.startswith("INF_") and "UPS" in channel or category in POWER_CATEGORIES:
         return "POWER SUPPLIES (UPS)"
-    if category in HVAC_CATEGORIES:
+    if category in HVAC_CATEGORIES or category == LOOP_CATEGORY:
         return "AIR CONDITIONING (HVAC)"
     if channel.startswith("VAC_"):
         return "VACUUM"

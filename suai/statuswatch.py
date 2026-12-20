@@ -515,7 +515,7 @@ def comm_task(channel, category, kind):
         return "O2 SENSORS"
     if category == "Tank":
         return "NITROGEN TANKS"
-    if category in HVAC_CATEGORIES:
+    if category in HVAC_CATEGORIES or category == "HVAC loop":
         return "AIR CONDITIONING (HVAC)"
     if category in POWER_CATEGORIES:
         return "POWER SUPPLIES (UPS)"

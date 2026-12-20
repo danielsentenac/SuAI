@@ -1447,3 +1447,17 @@ Cryotrap,VALVEBIGWI CRYO_TEMP: cryotrap plant below -120 (DMS),VAC_VALVEBIGWI_CR
 Tank,WE1 LN2 tank pressure (bar) below 0.5 (DMS),VAC_WE1_LN2_BAR,lt_min,0.5
 Tank,WE1 LN2 tank pressure (bar) from 2.5 (DMS),VAC_WE1_LN2_BAR,ge_max,2.5
 Tank,WE1 LN2 tank level below 5 (DMS),VAC_WE1_LN2_LEVEL,lt_min,5
+HVAC loop,Squeezing end bench (FCEB) room temperature without data,HVAC_FCEB_TE,data,
+HVAC loop,Squeezing end bench (FCEB) saturation temp. without data,HVAC_FCEB_SAT_TE,data,
+HVAC loop,Squeezing end bench (FCEB) humidity without data,HVAC_FCEB_HU,data,
+HVAC loop,Squeezing end bench (FCEB) air speed without data,HVAC_FCEB_AHU_VEL,data,
+HVAC loop,Squeezing end bench (FCEB) filter g4 without data,HVAC_FCEB_G4_PRES,data,
+HVAC loop,Squeezing end bench (FCEB) filter g9 without data,HVAC_FCEB_G9_PRES,data,
+HVAC loop,Squeezing end bench (FCEB) filter h14c without data,HVAC_FCEB_H14C_PRES,data,
+HVAC loop,Squeezing input bench (FCIB) room temperature without data,HVAC_FCIB_TE,data,
+HVAC loop,Squeezing input bench (FCIB) saturation temp. without data,HVAC_FCIB_SAT_TE,data,
+HVAC loop,Squeezing input bench (FCIB) humidity without data,HVAC_FCIB_HU,data,
+HVAC loop,Squeezing input bench (FCIB) air speed without data,HVAC_FCIB_AHU_VEL,data,
+HVAC loop,Squeezing input bench (FCIB) filter g4 without data,HVAC_FCIB_G4_PRES,data,
+HVAC loop,Squeezing input bench (FCIB) filter g9 without data,HVAC_FCIB_G9_PRES,data,
+HVAC loop,Squeezing input bench (FCIB) filter h14c without data,HVAC_FCIB_H14C_PRES,data,

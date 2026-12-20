@@ -1138,3 +1138,20 @@ def test_the_hvac_delay_of_a_kind_and_a_share_are_changed_on_the_page(tmp_path, 
     finally:
         db.close()
         statuswatch.HVAC_AFTER["Chilled water"], tanks.LOW = 900, 0.15
+
+
+def test_a_squeezing_bench_without_data_is_an_hvac_loss_named_by_its_process(tmp_path):
+    from suai import instability, statuswatch as sw
+    rules = [r for r in sw.load_rules("config/status_rules.csv") if r["channel"].startswith(("HVAC_FCIB_", "HVAC_FCEB_"))]
+    assert len(rules) == 14 and {r["rule"] for r in rules} == {"data"}
+    r = next(r for r in rules if r["channel"] == "HVAC_FCIB_TE")
+    assert sw.comm_task(r["channel"], r["category"], "nodata") == "AIR CONDITIONING (HVAC)"
+    assert instability.task_of(r["channel"], r["category"]) == "AIR CONDITIONING (HVAC)"
+    assert instability.unit_of("HVAC_FCIB_TE") == "EurothermServer2"
+    tr, t0 = sw.Tracker(tmp_path / "s.sqlite"), 1.8e9
+    tr.update(t0, [r], {"HVAC_FCIB_TE": "21.0"})
+    for t in range(10, sw.NODATA_AFTER + 20, 10):
+        tr.update(t0 + t, [r], {"HVAC_FCIB_TE": "NaN"})
+    due = tr.comm_silent(t0 + sw.NODATA_AFTER + 20)
+    subject, body = sw.comm_mail("AIR CONDITIONING (HVAC)", *due["AIR CONDITIONING (HVAC)"], [r], {"HVAC_FCIB_TE": "NaN"})
+    assert subject == "[SuAI] HVAC: no data: Squeezing input bench (FCIB) room temperature, process EurothermServer2"

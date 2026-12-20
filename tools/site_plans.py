@@ -1380,7 +1380,7 @@ def hvac(args):
     g += box(14, 780, 350, "INJ", 2, sub="BACnet") + box(374, 780, 350, "DET", 2, sub="BACnet")
     g += box(734, 892, 190, "OPT", sub="Eurotherm") + box(934, 892, 250, "COB", sub="Eurotherm")
     g += '<line x1="380" y1="%d" x2="380" y2="%d" stroke="var(--line)" stroke-width="1.4"/>' % (AY - 66, AY) + box(220, AY - 330, 300, "WAB", 2, sub="BACnet 2")
-    g = g.replace(">1500 W building (clean rooms)<", ">1500 W clean rooms<").replace(">Filter cavity end building<", ">Filter cavity end<").replace(">Filter cavity input building<", ">Filter cavity input<").replace(">Mode Cleaner building<", ">Mode Cleaner<")
+    g = g.replace(">1500 W building (clean rooms)<", ">1500 W clean rooms<").replace(">Squeezing end bench (FCEB)<", ">SQZ end bench<").replace(">Squeezing input bench (FCIB)<", ">SQZ input bench<").replace(">Mode Cleaner building<", ">Mode Cleaner<")
     figure = '<figure><h2>Air conditioning on the site</h2>%s<figcaption>Schematic, not to scale. One mark per regulation loop: measured value / setpoint, then the output of its regulator in per cent. ' \
              'A line without setpoint is a value that is only read. The injection and detection laboratories are in the Central Building. State on %s UTC.</figcaption></figure>' % (
                  svg(W, H, "Air conditioning loops on the Virgo site", g), stamp(now))

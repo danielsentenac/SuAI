@@ -13,8 +13,8 @@ import numpy as np
 from .buffer import Store
 
 PLACE = {"NEB": "North End building", "WEB": "West End building", "CEB": "Central Building", "MCB": "Mode Cleaner building",
-         "INJ": "Injection laboratory", "DET": "Detection laboratory", "FCEB": "Filter cavity end building",
-         "FCIB": "Filter cavity input building", "OPT": "Optics laboratory", "COB": "Control Building",
+         "INJ": "Injection laboratory", "DET": "Detection laboratory", "FCEB": "Squeezing end bench (FCEB)",
+         "FCIB": "Squeezing input bench (FCIB)", "OPT": "Optics laboratory", "COB": "Control Building",
          "WAB": "1500 W building (clean rooms)"}
 UNIT = {"degC": "°C", "rH%": "%RH", "Pa": "Pa", "m/s": "m/s", "%": "%", "": ""}
 LIMIT, SHARE = 99.0, 0.05       # output (%) counted as at its limit; share of the period outside tolerance worth a line
