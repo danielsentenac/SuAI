@@ -550,16 +550,23 @@ def email_rules_page(out, data, now):
             sec += ('<p class="small"><b>No mail on the oxygen readings themselves:</b> a reading below %g %%, a drift or a sensor near its end of life are on the '
                     'task page and in the weekly report only. The O2 safety system of the site raises its own alarms.</p>') % __import__("suai.o2watch", fromlist=["x"]).LOW
         sec += codes_table(codes.get(t, []))
+        if t == "AIR CONDITIONING (HVAC)" and tols:              # the loop tolerances: a limit around a setpoint, same table
+            from suai import hvac as hvac_mod
+            lp = {u["value"]: u for u in hvac_mod.load(str(ROOT / "config" / "hvac.csv"))}
+            for k, f, v, fv, a, p, lab in tols:
+                u = lp.get(k, {})
+                unit = hvac_mod.UNIT.get(u.get("unit", ""), "")
+                trs_mail += ('<tr id="t-%s"><td>%s<br><span class="small">regulation loop</span></td><td><code>%s</code></td><td><b>mail &laquo;HVAC loops&raquo;</b>'
+                             '<br><span class="small">%.0f %% of the last %g h</span></td><td class="v">&plusmn; %s %s<br><span class="small">around its setpoint</span></td>'
+                             '<td class="small">%s</td><td class="h">&ndash;</td><td>%s</td><td>%s</td></tr>') % (
+                    esc(k), esc("%s, %s" % (hvac_mod.PLACE.get(u.get("place", ""), u.get("place", "")), u.get("label", ""))), esc(k),
+                    100 * hvac_mod.LOOP_BAD, hvac_mod.LOOP_WINDOW / 3600, esc(v), esc(unit),
+                    who_cell(a, fv) if a else "configuration file", proposal(p), setter("hvac.csv", k, f, v))
         if trs_mail:
-            sec += ('<h3>Alert Mails Thresholds per channel: %d</h3><p class="small">One limit on each sensor channel, for example the MCB chiller '
-                    'water out (<code>INF_MCB_CHILLER_OUT_TE</code>) mails above 16 °C. The table above holds what applies to a whole mail '
-                    '(delays, re-mail).</p>%s%s</tbody></table></div>') % (trs_mail.count("<tr "), head, trs_mail)
-        if t == "AIR CONDITIONING (HVAC)" and tols:
-            trs = "".join('<tr id="t-%s"><td>%s<br><code class=small>%s</code></td><td class="v">%s</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
-                esc(k), esc(lab.split(":")[0]), esc(k), esc(v),
-                who_cell(a, fv) if a else "configuration file", "", proposal(p), setter("hvac.csv", k, f, v)) for k, f, v, fv, a, p, lab in tols)
-            sec += ('<h3>Alert Mails Thresholds, regulation loops: %d tolerances (mail "HVAC loops")</h3><div class="scroll"><table class="list rules"><thead><tr><th>Loop</th><th>Tolerance now</th>'
-                    '<th>Set by</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (len(tols), "Change" if know else "", trs)
+            sec += ('<h3>Alert Mails Thresholds per channel: %d</h3><p class="small">One limit on each sensor channel: a fixed value (the MCB chiller '
+                    'water out, <code>INF_MCB_CHILLER_OUT_TE</code>, mails above 16 °C) or, for a regulation loop, a distance around its setpoint (the value '
+                    'follows the setpoint when it is changed). The table above holds what applies to a whole mail (delays, re-mail).</p>%s%s</tbody></table></div>') % (
+                trs_mail.count("<tr "), head, trs_mail)
         sec += status_table("Alert Mails Status rules", [x for x in g if mailing(x)])
         # Weekly Reports: what marks the task page and the weekly report, without a mail
         week = ""
