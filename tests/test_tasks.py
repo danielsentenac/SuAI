@@ -1165,3 +1165,10 @@ def test_a_person_may_set_the_venting_flow_three_times_lower(tmp_path, monkeypat
     assert tuning.check(cat, "settings", "ventwatch.VENT_ON", "value", 0.1) != ""                  # not as a suggestion of SuAI
     assert tuning.check(cat, "settings", "ventwatch.VENT_ON", "value", -0.1, person=True) == "a positive value is needed"
     assert tuning.check(cat, "settings", "pressurewatch.HOLD", "value", 2.5, person=True) == "a whole number is needed"
+
+
+def test_a_status_rule_says_its_values_in_words():
+    from suai import mailrules
+    assert mailrules.meaning("Valve", "0|3|4|5|6|7".split("|")) == "moving (0), communication error (3), in fault (4, 5, 6, 7)"
+    assert mailrules.meaning("Safety action", ["1", "2", "-1"]) == "OFF, not armed (1); TRIGGERED (2); a channel is missing (-1)"
+    assert mailrules.meaning("UPS", ["1"]) == ""

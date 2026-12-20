@@ -137,6 +137,24 @@ def safe_channels():
             r.get("channel", "") for r in csv.DictReader((l for l in open(p) if not l.startswith("#")))} - {"", None}
 
 
+def meaning(category, values):
+    """The values of a status rule in words, from the meanings SuAI knows (suai.status.VALUES): for a valve
+    ["0", "3", "4", ...] -> "moving (0), communication error (3), in fault (4, 5, 6, 7)". '' when one value is unknown."""
+    from . import status
+    known = status.VALUES.get(category, {})
+    if not values or any(v not in known for v in values):
+        return ""
+    fault = [v for v in values if known[v].endswith(", in fault")]
+    plain = [v for v in values if v not in fault]
+    groups = {}
+    for v in plain:
+        groups.setdefault(re.sub(r" \((.*)\)$", r", \1", known[v]), []).append(v)
+    parts = ["%s (%s)" % (w, ", ".join(vs)) for w, vs in groups.items()]
+    if fault:
+        parts.append("in fault (%s)" % ", ".join(fault))
+    return "; ".join(parts) if len(parts) > 1 and any(";" in p or "," in p.split(" (")[0] for p in parts) else ", ".join(parts)
+
+
 def state_rules(rules_path=None):
     """{task: [dict(category, label, channel, condition, effect, nodata)]}: every status rule without a number to tune,
     one by one."""
@@ -152,7 +170,7 @@ def state_rules(rules_path=None):
         kind = r["rule"].split(":")[0]
         cond = words.get(kind, r["rule"])
         if kind == "in":
-            cond = cond % r["rule"][3:].replace("|", ", ")
+            cond = meaning(r["category"], r["rule"][3:].split("|")) or cond % r["rule"][3:].replace("|", ", ")
         brk, nod = mailed(r["channel"], r["category"], r["rule"])
         out[task].append(dict(category=r["category"], label=r["label"], channel=r["channel"], condition=cond,
                               effect="" if kind == "data" else brk, nodata=nod))

@@ -428,11 +428,11 @@ TASK_TITLES = {"VACUUM": ("vacuum", "Vacuum"), "CLEAN ROOMS": ("cleanrooms", "Cl
                "NITROGEN TANKS": ("safety", "Nitrogen tanks"), "POWER SUPPLIES (UPS)": ("power", "Power supplies (UPS)"),
                "AIR CONDITIONING (HVAC)": ("hvac", "Air conditioning (HVAC)")}
 RULES_CSS = """
-.rules td.v{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
-.rules td{vertical-align:top} .rules td:nth-child(3){white-space:nowrap} .rules td:last-child{min-width:170px;max-width:200px}
-.rules td.h{font-size:12.5px;color:var(--muted);min-width:90px}
+.rules td.v{white-space:normal;min-width:90px;max-width:260px;font-variant-numeric:tabular-nums;font-weight:600}
+.rules td{vertical-align:top} .rules td:nth-child(3){white-space:normal;min-width:120px} .rules td:first-child{min-width:130px;max-width:220px;overflow-wrap:anywhere} .rules th{white-space:normal} .rules td:last-child{min-width:150px;max-width:170px}
+.rules td.h{font-size:12.5px;color:var(--muted);min-width:70px}
 .rules form.set{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0}
-.rules form.set input[name=value]{width:56px;padding:3px} .rules form.set input[name=reason]{flex:1;min-width:80px;padding:3px}
+.rules form.set input[name=value]{width:50px;padding:3px} .rules form.set input[name=reason]{flex:1 1 60px;min-width:0;width:60px;padding:3px}
 .rules form.set button{padding:3px 8px;margin:0}
 .rules .prop{background:rgba(200,140,0,.12);border-radius:4px;padding:4px 6px;display:block}
 nav.tasks-nav{display:flex;flex-wrap:nowrap;align-items:center;gap:6px} nav.tasks-nav a{padding:3px 9px;border:1px solid var(--line);border-radius:14px;text-decoration:none;white-space:nowrap;font-size:14px}
@@ -441,6 +441,8 @@ h3.part{font-size:17px;margin-top:22px;padding-top:10px;border-top:2px solid var
 h3.part:first-of-type{border-top:0;margin-top:4px;padding-top:0}
 section.navbar{position:sticky;top:0;z-index:20;padding:8px 12px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
 section.card[id], .rules tr[id]{scroll-margin-top:64px}
+main{max-width:min(1600px,98vw)}
+table.list.rules{width:100%} .rules td:nth-child(2){min-width:200px} .rules td:nth-child(2) code{overflow-wrap:anywhere}
 .rules .setby{min-width:210px;display:flex;flex-direction:column;gap:2px}
 .rules .setby q{font-size:12.5px;color:var(--muted);font-style:italic}
 .rules .setby form.know{display:block;margin-top:4px}
