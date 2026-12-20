@@ -435,12 +435,12 @@ RULES_CSS = """
 .rules form.set input[name=value]{width:56px;padding:3px} .rules form.set input[name=reason]{flex:1;min-width:80px;padding:3px}
 .rules form.set button{padding:3px 8px;margin:0}
 .rules .prop{background:rgba(200,140,0,.12);border-radius:4px;padding:4px 6px;display:block}
-nav.tasks-nav{display:flex;flex-wrap:wrap;gap:8px} nav.tasks-nav a{padding:4px 10px;border:1px solid var(--line);border-radius:14px;text-decoration:none}
-nav.tasks-nav a.up{margin-left:0} nav.tasks-nav input#find{margin-left:auto;padding:3px 8px;width:170px;font:inherit;font-size:13px}
+nav.tasks-nav{display:flex;flex-wrap:nowrap;align-items:center;gap:6px} nav.tasks-nav a{padding:3px 9px;border:1px solid var(--line);border-radius:14px;text-decoration:none;white-space:nowrap;font-size:14px}
+nav.tasks-nav a.up{margin-left:0} nav.tasks-nav input#find{margin-left:auto;padding:3px 8px;flex:0 1 190px;min-width:90px;font:inherit;font-size:13px}
 h3.part{font-size:17px;margin-top:22px;padding-top:10px;border-top:2px solid var(--line)}
 h3.part:first-of-type{border-top:0;margin-top:4px;padding-top:0}
 section.navbar{position:sticky;top:0;z-index:20;padding:8px 12px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
-section.card[id], .rules tr[id]{scroll-margin-top:110px}
+section.card[id], .rules tr[id]{scroll-margin-top:64px}
 .rules .setby{min-width:210px;display:flex;flex-direction:column;gap:2px}
 .rules .setby q{font-size:12.5px;color:var(--muted);font-style:italic}
 .rules .setby form.know{display:block;margin-top:4px}
@@ -513,8 +513,11 @@ def email_rules_page(out, data, now):
                 '<th>Set by</th><th>Earlier values</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (
             len(cs), "Change" if know else "", trs)
 
-    nav = "".join('<a href="#%s">%s</a>' % (TASK_TITLES[t][0] + ("-tanks" if t == "NITROGEN TANKS" else ""), TASK_TITLES[t][1]) for t in mailrules.TASK_ORDER)
-    body = '<section class="card navbar"><nav class="tasks-nav">%s<a href="#all">Every task</a><input id="find" type="search" placeholder="Find a channel..." aria-label="Find a channel or a name"><a href="#" class="up">Top</a></nav></section>' % nav
+    short = {"VACUUM": "Vacuum", "CLEAN ROOMS": "Clean rooms", "O2 SENSORS": "O2", "NITROGEN TANKS": "N2 tanks",
+             "POWER SUPPLIES (UPS)": "Power (UPS)", "AIR CONDITIONING (HVAC)": "HVAC"}       # one line: full names in the tooltips
+    nav = "".join('<a href="#%s" title="%s">%s</a>' % (TASK_TITLES[t][0] + ("-tanks" if t == "NITROGEN TANKS" else ""), TASK_TITLES[t][1], short[t])
+                  for t in mailrules.TASK_ORDER)
+    body = '<section class="card navbar"><nav class="tasks-nav">%s<a href="#all" title="Every task">All tasks</a><input id="find" type="search" placeholder="Find a channel..." aria-label="Find a channel or a name"><a href="#" class="up">Top</a></nav></section>' % nav
     if know:
         body += ('<section class="card teach"><label for="who">Your name (required: every change says who made it; chosen among the people '
                  'registered on the <a href="settings.html">settings page</a>)</label>%s'
