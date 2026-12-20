@@ -496,7 +496,8 @@ def email_rules_page(out, data, now):
             who_cell(c["active"], c["code"]) if c["active"] else "written in the code", "",
             "<br>".join("%s: <b>%s</b> %s" % (esc(w), esc(v), esc(x)) for w, v, x in c["history"]) or "&ndash;",
             proposal(c["proposal"]), setter("settings", c["key"], "value", c["now"])) for c in cs)
-        return ('<h3>Alert Mails Thresholds: %d</h3><div class="scroll"><table class="list rules"><thead><tr><th>Mail</th><th>Threshold</th><th>Now</th>'
+        return ('<h3>Alert Mails Thresholds: %d</h3><p class="small">What applies to a whole mail: how long before it is sent, '
+                'when it is sent again, the size of a change that counts.</p><div class="scroll"><table class="list rules"><thead><tr><th>Mail</th><th>Threshold</th><th>Now</th>'
                 '<th>Set by</th><th>Earlier values</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (
             len(cs), "Change" if know else "", trs)
 
@@ -550,7 +551,9 @@ def email_rules_page(out, data, now):
                     'task page and in the weekly report only. The O2 safety system of the site raises its own alarms.</p>') % __import__("suai.o2watch", fromlist=["x"]).LOW
         sec += codes_table(codes.get(t, []))
         if trs_mail:
-            sec += '<h3>Alert Mails Thresholds, per reading: %d</h3>%s%s</tbody></table></div>' % (trs_mail.count("<tr "), head, trs_mail)
+            sec += ('<h3>Alert Mails Thresholds per channel: %d</h3><p class="small">One limit on each sensor channel, for example the MCB chiller '
+                    'water out (<code>INF_MCB_CHILLER_OUT_TE</code>) mails above 16 °C. The table above holds what applies to a whole mail '
+                    '(delays, re-mail).</p>%s%s</tbody></table></div>') % (trs_mail.count("<tr "), head, trs_mail)
         if t == "AIR CONDITIONING (HVAC)" and tols:
             trs = "".join('<tr id="t-%s"><td>%s<br><code class=small>%s</code></td><td class="v">%s</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
                 esc(k), esc(lab.split(":")[0]), esc(k), esc(v),
@@ -561,7 +564,8 @@ def email_rules_page(out, data, now):
         # Weekly Reports: what marks the task page and the weekly report, without a mail
         week = ""
         if trs_week:
-            week += '<h3>Weekly Reports Thresholds: %d</h3>%s%s</tbody></table></div>' % (trs_week.count("<tr "), head, trs_week)
+            week += ('<h3>Weekly Reports Thresholds: %d</h3><p class="small">One limit on each sensor channel.</p>%s%s</tbody></table></div>') % (
+                trs_week.count("<tr "), head, trs_week)
         if t == "CLEAN ROOMS" and sizes:
             trs = "".join('<tr id="t-%s"><td><code>%s</code></td><td>%s</td><td class="v">%s Pa</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
                 esc(k), esc(k), "pressure dip that counts" if f == "dip_pa" else "pressure peak that counts", esc(v),
