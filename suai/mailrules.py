@@ -180,7 +180,8 @@ def mails():
 
     def com(task, what):
         s = statuswatch.COMM_SUBJECT[task]
-        return [m("%s: not communicating: ..." % s, what, "rack status -1 or -2, instrument com 1", "%d min" % comm, live, "config/status_rules.csv"),
+        return [m("%s: not communicating: ..." % s, (what or "a rack or an instrument does not communicate") + "; the instruments of a rack already "
+                  "mailed do not mail again", "rack status -1 or -2, instrument com 1", "%d min" % comm, live, "config/status_rules.csv"),
                 m("%s: no data: ..." % s, "a channel of the task without data", "no new value", "%d min" % nod, live, "suai/statuswatch.py")]
     hv = statuswatch.HVAC_AFTER
     return {
@@ -189,20 +190,22 @@ def mails():
                    m("Pressure watch: N new items", "a UHV gauge above its usual level, not explained by a valve moved or the logbook",
                      "gauges usually below %g mbar; a valve moved up to %d h before explains it" % (pressurewatch.UHV, pressurewatch.VALVE_BEFORE // 3600),
                      "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
-                   m("Air-leak watch: ...", "a rise of the air masses (28, 32, 18) of a residual-gas analyser", "learned from %d days" % 150,
+                   m("Air-leak watch: possible air leak: ...", "a rise of the air masses (28, 32, 18) of a residual-gas analyser", "learned from %d days" % 150,
                      "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
+                   m("Air-leak watch: RGA without spectrum: ...", "an analyser reads masses 28, 32 and 18 alike or zero (filament?): an instrument fault",
+                     "1 day of the last 21", "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
                    m("Tower venting: venting change", "the venting airflow of a tower starts or stops", "%g L/s" % ventwatch.VENT_ON,
                      "%d min" % ventwatch.MIN_VENT, "venting watch, every 10 min", "suai/ventwatch.py"),
                    m("Tower venting: ...", "humidity or temperature of the venting air moves more than usual",
                      "%g times the usual move, at least %g %%RH or %g °C" % (ventwatch.MARGIN, ventwatch.FLOOR["hum"], ventwatch.FLOOR["temp"]),
-                     "1 h window", "venting watch, every 10 min", "suai/ventwatch.py")] + com("VACUUM", "a vacuum rack or instrument does not communicate")[:1],
+                     "1 h window", "venting watch, every 10 min", "suai/ventwatch.py")] + com("VACUUM", "")[:1],
         "CLEAN ROOMS": [m("Clean room ...: NO OVERPRESSURE against the Main Hall", "the daily level of a clean room above the Main Hall falls below",
                           "%g Pa" % cleanwatch.MIN_LEVEL, "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py"),
                         m("Central Building Main Hall BELOW outside pressure", "the Main Hall below outside for more than half of the last day",
                           "50 % of the day", "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py"),
                         m("Particle counter ...: FLOW ERROR", "a particle counter in an error state (flow, laser...)", "any error state",
                           "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py")] + com("CLEAN ROOMS", ""),
-        "O2 SENSORS": com("O2 SENSORS", "an O2 rack does not communicate"),
+        "O2 SENSORS": com("O2 SENSORS", ""),
         "NITROGEN TANKS": [m("Nitrogen tank ...: LEVEL LOW", "the level of a tank below a fraction of the highest level seen",
                              "%.0f %%" % (100 * tanks.LOW), "next daily run", "tank watch, every day at 03:30", "suai/tanks.py")] + com("NITROGEN TANKS", "")[1:],
         "POWER SUPPLIES (UPS)": [m("UPS on battery: ...", "a UPS runs on its battery", "battery work status on", "%d min" % (ups.ON_BATTERY_AFTER // 60), live, "suai/ups.py"),
@@ -218,7 +221,10 @@ def mails():
                                       "per reading, below", "boilers and chilled water %d min, compressed air %d min, rooms %d min, fuel %d min" % (
                                           hv["Boiler"] // 60, hv["Air compressor"] // 60, hv["Room"] // 60, hv["Fuel"] // 60),
                                       live + "; a reading mailed is not mailed again within %d h" % (statuswatch.REMAIL_AFTER // 3600), "config/status_rules.csv")] + com("AIR CONDITIONING (HVAC)", "")[1:],
-        "ALL": [m("Channel servlet frozen: no new data for N min", "SuAI receives no new data at all", "no new value", "%d min" % (buffer.STALE // 60),
+        "ALL": [m("Lost at once at HH:MM UTC: ...", "units of several tasks stop within one minute (one cause: network or power of an area): "
+                  "one mail for all, in place of one per task; the losses of that minute are not mailed again",
+                  "%d s apart at most" % statuswatch.LOST_TOGETHER, "%d min" % comm, live, "suai/statuswatch.py"),
+                m("Channel servlet frozen: no new data for N min", "SuAI receives no new data at all", "no new value", "%d min" % (buffer.STALE // 60),
                   "buffer, continuously", "suai/buffer.py"),
                 m("Channel servlet back", "data come again", "", "at once", "buffer, continuously", "suai/buffer.py")],
     }

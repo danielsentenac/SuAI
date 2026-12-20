@@ -13,7 +13,10 @@ O2 sensors: no data: *;LOW;yes;O2 channels without data: the process publishing 
 O2 sensors: not communicating*;LOW;yes;an O2 rack not communicating, as the other racks
 Nitrogen tank*;HIGH;yes;level or pressure of an LN2 tank
 O2*;HIGH;yes;oxygen sensors
+Air-leak watch: RGA without spectrum*;LOW;no;an analyser that gives no spectrum (filament?): an instrument fault, not a leak
+Air-leak watch: alarm ended*;LOW;no;
 Air-leak watch*;HIGH;no;each leak mailed once by the leak watch
+Lost at once*;MEDIUM;yes;units of several tasks lost in the same minute: one cause (network or power of an area)
 Channel servlet frozen*;HIGH;yes;SuAI blind: no new data
 Pressure watch*;MEDIUM;no;each episode mailed once by the pressure watch
 Tower venting:*venting change*;MEDIUM;no;venting started or stopped: tower may be in air

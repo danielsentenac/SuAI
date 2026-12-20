@@ -329,10 +329,28 @@ def daily(args):
     print(text, end="")
     if news and args.mail:
         from . import mailer
-        body = "".join("%s: %s\n" % x for x in news) + "\n" + text
-        subject = "[SuAI] Air-leak watch: " + "; ".join(sorted({x[0] for x in news}))
-        refused = mailer.send(mailer.load(args.mail), subject, body)
-        print("mail accepted by the server" if not refused else "refused: %r" % (refused,))
+        for subject, items in mail_groups(news):
+            body = "".join("%s: %s\n" % x for x in items) + "\n" + text
+            refused = mailer.send(mailer.load(args.mail), subject, body)
+            print("mail accepted by the server" if not refused else "refused: %r" % (refused,))
+
+
+def mail_groups(news):
+    """The changes in one mail per kind, so that their levels differ (config/alert_levels.csv): a possible leak (HIGH),
+    the end of a leak alarm, an analyser that gives no spectrum (an instrument fault, not a leak: LOW)."""
+    kinds = (("possible air leak", lambda m: m.startswith("possible air leak")),
+             ("alarm ended", lambda m: m.startswith("air-leak alarm ended")),
+             ("RGA without spectrum", lambda m: m.startswith("NO SPECTRUM")))
+    out, done = [], set()
+    for name, test in kinds:
+        items = [x for x in news if test(x[1])]
+        done |= set(items)
+        if items:
+            out.append(("[SuAI] Air-leak watch: %s: %s" % (name, "; ".join(sorted({x[0] for x in items}))), items))
+    rest = [x for x in news if x not in done]
+    if rest:
+        out.append(("[SuAI] Air-leak watch: " + "; ".join(sorted({x[0] for x in rest})), rest))
+    return out
 
 
 def status(args):

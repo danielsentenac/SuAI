@@ -1013,3 +1013,55 @@ def test_o2_and_tank_data_losses_are_low_alerts():
     assert people.level_of("[SuAI] O2 sensors: no data: CB O2 sensor 1")[0] == "LOW"
     assert people.level_of("[SuAI] O2 sensors: not communicating: O2 rack CB")[0] == "LOW"
     assert people.level_of("[SuAI] Nitrogen tank Central Building: LEVEL LOW: 1.0 m3")[0] == "HIGH"
+
+
+def test_units_lost_in_the_same_minute_make_one_mail_and_no_repeat(tmp_path, monkeypatch):
+    """20 Dec 2026, 04:42 UTC: the SQZ0N rack, the 65N UPS and the FCB compressed air stopped together; four mails went
+    out. Now: one mail at 10 min naming all three, then nothing for the instruments of the rack or the FCB data."""
+    from suai import statuswatch as sw
+    monkeypatch.setattr(sw, "comm_task", sw.comm_task)
+    rules = [dict(category="Rack", label="SQZ0N", channel="VAC_SQZ0N_RackStatus", rule="in:-1|-2", limit=""),
+             dict(category="Instrument com", label="SQZ0N_M1", channel="VAC_SQZ0N_M1_COMST", rule="in:1", limit=""),
+             dict(category="Rack", label="65N UPS", channel="INF_N65_UPS_COM_ST", rule="in:-1|-2", limit=""),
+             dict(category="Air compressor", label="FCB compressed air", channel="INF_FCB_COMP_PRES", rule="below", limit="6")]
+    tr, t0 = sw.Tracker(tmp_path / "s.sqlite"), 1.8e9
+    ok = {"VAC_SQZ0N_RackStatus": "0", "VAC_SQZ0N_M1_COMST": "0", "INF_N65_UPS_COM_ST": "0", "INF_FCB_COMP_PRES": "7.3"}
+    lost = {"VAC_SQZ0N_RackStatus": "-1", "VAC_SQZ0N_M1_COMST": "NOTEXIST", "INF_N65_UPS_COM_ST": "-1", "INF_FCB_COMP_PRES": "NOTEXIST"}
+    tr.update(t0, rules, ok)
+    for t in range(10, 640, 10):
+        tr.update(t0 + t, rules, lost)
+    now = t0 + 640
+    quiet, comm = tr.ups_silent(now), tr.comm_silent(now)
+    assert [u for _, u, _ in quiet] == ["N65_UPS"] and list(comm) == ["VACUUM"]
+    s0, more = tr.lost_together(quiet, comm, rules)
+    assert s0 == t0 + 10 and [m[0] for m in more] == ["INF_FCB_COMP_PRES"]          # the rack's own instrument is not added
+    parts = [sw.ups_silent_mail(quiet, 20, {}, lost), sw.comm_mail("VACUUM", *comm["VACUUM"], rules, lost)]
+    subject, body = sw.together_mail(s0, parts, more)
+    assert subject.startswith("[SuAI] Lost at once at ") and "N65_UPS" in subject and "rack SQZ0N" in subject and "FCB compressed air" in subject
+    tr.mark_mailed([i for i, _, _ in quiet] + [e[0] for d, _ in comm.values() for e in d], now)
+    tr.announce([(ch, start) for ch, _, _, start in more])
+    for t in range(650, 2000, 10):                                   # the data losses pass 30 min: no new mail
+        tr.update(t0 + t, rules, lost)
+    assert tr.comm_silent(t0 + 2000) == {} and tr.ups_silent(t0 + 2000) == []
+    from suai import people
+    assert people.level_of(subject)[0] == "MEDIUM"
+
+
+def test_a_lone_task_keeps_its_own_mail(tmp_path):
+    from suai import statuswatch as sw
+    rules = [dict(category="Rack", label="SQZ0N", channel="VAC_SQZ0N_RackStatus", rule="in:-1|-2", limit="")]
+    tr, t0 = sw.Tracker(tmp_path / "s.sqlite"), 1.8e9
+    tr.update(t0, rules, {"VAC_SQZ0N_RackStatus": "0"})
+    for t in range(10, 640, 10):
+        tr.update(t0 + t, rules, {"VAC_SQZ0N_RackStatus": "-1"})
+    assert tr.lost_together([], tr.comm_silent(t0 + 640), rules) is None
+
+
+def test_an_rga_without_spectrum_is_a_low_mail_apart_from_a_leak():
+    from suai import leakwatch, people
+    news = [("North arm 1500 m (Gc4)", "NO SPECTRUM: masses 28, 32 and 18 read alike or zero on 1 of the last 21 days (filament?)"),
+            ("West arm 1500 m (Ge4)", "possible air leak: masses 28 and 32 up")]
+    got = dict(leakwatch.mail_groups(news))
+    assert set(got) == {"[SuAI] Air-leak watch: RGA without spectrum: North arm 1500 m (Gc4)",
+                        "[SuAI] Air-leak watch: possible air leak: West arm 1500 m (Ge4)"}
+    assert {s.split(": ")[1]: people.level_of(s)[0] for s in got} == {"RGA without spectrum": "LOW", "possible air leak": "HIGH"}

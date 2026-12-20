@@ -271,13 +271,49 @@ class Tracker:
         due = {}
         every = self._comm_open()
         mailed = self._mailed_ids()
+        racks = {rack_of(e[1]) for e in every if e[1].endswith("RackStatus") and (e[7] is not None or e[0] in mailed)}
         for e in every:
             i, ch, cat, label, kind, first, pre, told, task = e
             if told is not None or i in mailed:
                 continue
+            if kind == "nodata" and self.announced(ch, first):    # mailed with the units lost in the same minute
+                self.mark_mailed([i], now)
+                continue
+            if rack_of(ch) in racks and not ch.endswith("RackStatus"):
+                continue                  # its rack is announced: listed in the next mail, no mail of its own
             if not pre and (kind == "nodata" or now - first >= COMM_SILENT_AFTER):
                 due.setdefault(task, []).append(e)
         return {task: (d, [e for e in every if e[8] == task]) for task, d in due.items()}
+
+    def announce(self, rows):
+        """Data losses mailed before they last NODATA_AFTER (with units lost in the same minute): [(channel, start)]."""
+        self.db.executemany("INSERT OR REPLACE INTO meta VALUES (?, ?)", [("told:" + ch, repr(start)) for ch, start in rows])
+        self.db.commit()
+
+    def announced(self, channel, start):
+        row = self.db.execute("SELECT value FROM meta WHERE key=?", ("told:" + channel,)).fetchone()
+        return row is not None and abs(float(row[0]) - start) < 1
+
+    def lost_together(self, quiet, comm, rules):
+        """When units of several tasks stop in the same minute: (start, the losses of that minute not due yet
+        [(channel, label, task, start)]); None otherwise. quiet: Tracker.ups_silent; comm: Tracker.comm_silent."""
+        starts = [(s, "POWER SUPPLIES (UPS)") for _, _, s in quiet] + [(e[5], t) for t, (d, _) in comm.items() for e in d]
+        if not starts:
+            return None
+        s0 = min(s for s, _ in starts)
+        tasks = {t for s, t in starts if s - s0 <= LOST_TOGETHER}
+        cat = {r["channel"]: (r["category"], r["label"]) for r in rules}
+        due = {e[1] for d, _ in comm.values() for e in d}
+        more = []
+        for ch, start in self.db.execute("SELECT channel, start FROM gaps WHERE end IS NULL AND preexisting=0 AND start BETWEEN ? AND ?",
+                                          (s0 - LOST_TOGETHER, s0 + LOST_TOGETHER)):
+            if ch in due or ch not in cat:
+                continue
+            task = comm_task(ch, cat[ch][0], "nodata")
+            if task and not self.announced(ch, start) and not (rack_of(ch) and any(rack_of(c) == rack_of(ch) for c in due)):
+                more.append((ch, cat[ch][1], task, start))
+                tasks.add(task)
+        return (s0, more) if len(tasks) > 1 else None
 
     def _mailed_ids(self):
         return {i for (i,) in self.db.execute("SELECT event_id FROM mailed")}
@@ -548,6 +584,32 @@ def comm_mail(task, due, every, rules, values):
     return subject, "\n".join(lines) + "\n"
 
 
+def together_mail(s0, parts, more):
+    """One mail for units of several tasks lost in the same minute. parts: [(subject, body)] of the mails each task
+    would have sent; more: [(channel, label, task, start)] lost in that minute, before their NODATA_AFTER."""
+    from . import instability
+    hm = lambda t: time.strftime("%H:%M:%S", time.gmtime(t))
+    names = []
+    for subject, _ in parts:
+        tail = subject.split(": ", 1)[1]
+        tail = tail.split(": ", 1)[1] if tail.startswith(("not communicating", "no data")) else tail
+        names.append(re.sub(r" \(\d+ in all\)$|; already silent: .*$", "", tail))
+    names += [lab.split(" without")[0] for _, lab, _, _ in more]
+    lines = ["These stopped within one minute of %s UTC (%s): one cause is likely, the network or the power" % (
+                 hm(s0), time.strftime("%d %b %Y", time.gmtime(s0))),
+             "of the place they share. Each task follows; nothing of this loss will be mailed again.", ""]
+    for subject, body in parts:
+        lines += ["=" * 8 + " " + subject.replace("[SuAI] ", "", 1), body.rstrip(), ""]
+    if more:
+        lines += ["=" * 8 + " Also without data since the same minute (counted as lost after %d min; announced now):" % (NODATA_AFTER // 60)]
+        for ch, lab, task, start in sorted(more, key=lambda x: (x[2], x[0])):
+            unit = instability.unit_of(ch)
+            lines.append("  %s: %s (%s%s) since %s UTC" % (COMM_SUBJECT.get(task, task), lab.split(" without")[0], ch,
+                                                          ", process %s" % unit if unit and unit != ch else "", hm(start)))
+    shown = ", ".join(names[:5]) + (" and %d more" % (len(names) - 5) if len(names) > 5 else "")
+    return "[SuAI] Lost at once at %s UTC: %s" % (time.strftime("%H:%M", time.gmtime(s0)), shown), "\n".join(lines) + "\n"
+
+
 def ups_silent_mail(units, total, desc, values, others=()):
     """Mail sent when UPS units stop communicating with the UPS server. units: [(event id, name, start)] newly silent;
     others: [(event id, name, start, preexisting, announced at)] of the units already silent, listed too so that the
@@ -758,7 +820,20 @@ def run(args):
                 # a UPS stops communicating: its charge is unknown and its 20 % switch-off cannot act; mail after 10 min,
                 # once per episode (kept in the database, so a restart does not mail again)
                 if args.mail and t0 >= ups_retry:
-                    quiet = tracker.ups_silent(t0)
+                    quiet, comm = tracker.ups_silent(t0), tracker.comm_silent(t0)
+                    together = tracker.lost_together(quiet, comm, rules)
+                    if together:                 # units of several tasks lost in the same minute: one mail for all
+                        try:
+                            from . import mailer
+                            parts = ([ups_silent_mail(quiet, ups_total, ups_desc, values, tracker.ups_silent_all())] if quiet else []) + [
+                                comm_mail(task, due, every, rules, values) for task, (due, every) in comm.items()]
+                            mailer.send(mailer.load(args.mail), *together_mail(together[0], parts, together[1]))
+                            tracker.mark_mailed([i for i, _, _ in quiet] + [e[0] for due, _ in comm.values() for e in due], t0)
+                            tracker.announce([(ch, start) for ch, _, _, start in together[1]])
+                        except Exception as exc:
+                            ups_retry = t0 + 600
+                            log.warning("lost-at-once mail failed: %s", str(exc)[:200])
+                        quiet, comm = [], {}
                     if quiet:
                         try:
                             from . import mailer
@@ -769,7 +844,7 @@ def run(args):
                             log.warning("UPS mail failed: %s", str(exc)[:200])
                 # units of every task that stop communicating (racks, instruments, plant data): mail once per silence
                 if args.mail and t0 >= ups_retry:
-                    for task, (due, every) in tracker.comm_silent(t0).items():
+                    for task, (due, every) in (comm if args.mail else {}).items():
                         try:
                             from . import mailer
                             mailer.send(mailer.load(args.mail), *comm_mail(task, due, every, rules, values))
@@ -962,6 +1037,7 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
 HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Room", "Fuel")
 HVAC_AFTER = {"Boiler": 900, "Chilled water": 900, "Air compressor": 600, "Room": 1200, "Fuel": 60}
 REMAIL_AFTER = 6 * 3600
+LOST_TOGETHER = 60  # s: units of several tasks lost within this of each other share one mail (one cause)
 COMM_SILENT_AFTER = 600  # s a rack or an instrument may stay without communication before a mail
 GAPS_KEEP = 400 * 86400  # s of gap history kept (the weekly statistics look back one year)
 NODATA_AFTER = 1800  # s without data before it counts as a change (a producer restart is shorter)
