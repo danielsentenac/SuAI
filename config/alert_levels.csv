@@ -8,6 +8,9 @@ SAFETY ACTION TRIGGERED*;HIGH;yes;Global Safety or LN2 Tank Safety acted
 POWER:*on batteries*;HIGH;yes;a building on batteries, no generator
 POWER:*changeover switch*;HIGH;yes;Technical Building switch did not transfer
 UPS on battery*;HIGH;yes;
+Nitrogen tanks: no data: *;LOW;yes;tank channels without data: the process publishing them may have stopped
+O2 sensors: no data: *;LOW;yes;O2 channels without data: the process publishing them may have stopped
+O2 sensors: not communicating*;LOW;yes;an O2 rack not communicating, as the other racks
 Nitrogen tank*;HIGH;yes;level or pressure of an LN2 tank
 O2*;HIGH;yes;oxygen sensors
 Air-leak watch*;HIGH;no;each leak mailed once by the leak watch

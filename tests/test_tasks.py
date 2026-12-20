@@ -1005,3 +1005,11 @@ def test_email_rules_list_every_threshold_with_its_source(tmp_path, monkeypatch)
     assert mailrules.state_groups()["VACUUM"] and mailrules.mails()["O2 SENSORS"]
     assert r["effect"] == "mail after 15 min"
     assert {x["effect"] for x in mailrules.thresholds(str(tmp_path))["VACUUM"]} == {mailrules.PAGE}
+
+
+def test_o2_and_tank_data_losses_are_low_alerts():
+    from suai import people
+    assert people.level_of("[SuAI] Nitrogen tanks: no data: NE1 liquid-nitrogen tank level")[0] == "LOW"
+    assert people.level_of("[SuAI] O2 sensors: no data: CB O2 sensor 1")[0] == "LOW"
+    assert people.level_of("[SuAI] O2 sensors: not communicating: O2 rack CB")[0] == "LOW"
+    assert people.level_of("[SuAI] Nitrogen tank Central Building: LEVEL LOW: 1.0 m3")[0] == "HIGH"
