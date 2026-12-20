@@ -179,8 +179,9 @@ def dms_text(channel):
     return dms.summary(channel)
 
 
-def check(cat, file, key, field, new):
-    """Why a proposed value is not allowed ('' when it is)."""
+def check(cat, file, key, field, new, person=False):
+    """Why a proposed value is not allowed ('' when it is). The bounds on the move (MAX_STATUS, MAX_FACTOR) hold for the
+    suggestions of SuAI; a registered person may set any valid value (kept with the name and the reason, revertible)."""
     c = cat.get((file, key, field))
     if c is None:
         return "not a limit that can change"
@@ -193,6 +194,10 @@ def check(cat, file, key, field, new):
         return "a share between 0 and 1 is needed"
     if new == old:
         return "same value as the file"
+    if c["kind"] != "status" and new <= 0:
+        return "a positive value is needed"
+    if person:
+        return ""
     if c["kind"] == "status":
         if old == 0 or abs(new - old) > MAX_STATUS * abs(old):
             return "moves by more than %.0f %% of the value of the file" % (100 * MAX_STATUS)
@@ -210,7 +215,7 @@ def propose(db, file, key, field, new, basis="", source="thor", now=None, cat=No
     """Store a proposal; None when it is not allowed or already made (whatever was decided)."""
     cat = cat if cat is not None else catalogue()
     new = _num(new)
-    if check(cat, file, key, field, new):
+    if check(cat, file, key, field, new, person=source == "person"):
         return None
     if db.execute("SELECT 1 FROM tunings WHERE file=? AND key=? AND field=? AND new=?", (file, key, field, new)).fetchone():
         return None

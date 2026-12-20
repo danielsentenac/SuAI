@@ -493,7 +493,8 @@ def email_rules_page(out, data, now):
         body += ('<section class="card teach"><label for="who">Your name (required: every change says who made it; chosen among the people '
                  'registered on the <a href="settings.html">settings page</a>)</label>%s'
                  '<p class="small">A value set here is in force at once for the watch, the pages and the reports, in place of the DMS or the '
-                 'configuration file, which are not touched; it can be reverted. A threshold moves by at most %.0f %% of its base value at a time. '
+                 'configuration file, which are not touched; it can be reverted. Any valid value may be set here; SuAI\'s own suggestions move a limit by at most %.0f %% '
+                 'of its base value, a delay or a size by at most a factor 2. '
                  'Buttons work from the Virgo network only.</p></section>') % (who_select(data), 100 * tuning.MAX_STATUS)
     for t in mailrules.TASK_ORDER:
         anchor, title = TASK_TITLES[t][0] + ("-tanks" if t == "NITROGEN TANKS" else ""), TASK_TITLES[t][1]

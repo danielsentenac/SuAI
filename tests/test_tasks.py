@@ -1100,7 +1100,7 @@ def test_a_threshold_of_the_code_is_changed_and_reverted_on_the_page(tmp_path, m
     monkeypatch.setenv("SUAI_DATA", str(tmp_path))
     db = tuning.open_db(str(tmp_path))
     assert tuning.propose(db, "settings", "pressurewatch.HOLD", "value", 12.5, "x", source="person") is None   # minutes: whole
-    assert tuning.propose(db, "settings", "pressurewatch.HOLD", "value", 40, "x", source="person") is None     # beyond a factor 2
+    assert tuning.propose(db, "settings", "pressurewatch.HOLD", "value", 40, "x", source="learned") is None    # SuAI: a factor 2 at most
     i = tuning.propose(db, "settings", "pressurewatch.HOLD", "value", 15, "set by A. Person: too many episodes", source="person")
     tuning.decide(db, i, "active", "A. Person")
     try:
@@ -1155,3 +1155,13 @@ def test_a_squeezing_bench_without_data_is_an_hvac_loss_named_by_its_process(tmp
     due = tr.comm_silent(t0 + sw.NODATA_AFTER + 20)
     subject, body = sw.comm_mail("AIR CONDITIONING (HVAC)", *due["AIR CONDITIONING (HVAC)"], [r], {"HVAC_FCIB_TE": "NaN"})
     assert subject == "[SuAI] HVAC: no data: Squeezing input bench (FCIB) room temperature, process EurothermServer2"
+
+
+def test_a_person_may_set_the_venting_flow_three_times_lower(tmp_path, monkeypatch):
+    from suai import tuning
+    monkeypatch.setenv("SUAI_DATA", str(tmp_path))
+    cat = tuning.catalogue()
+    assert tuning.check(cat, "settings", "ventwatch.VENT_ON", "value", 0.1, person=True) == ""
+    assert tuning.check(cat, "settings", "ventwatch.VENT_ON", "value", 0.1) != ""                  # not as a suggestion of SuAI
+    assert tuning.check(cat, "settings", "ventwatch.VENT_ON", "value", -0.1, person=True) == "a positive value is needed"
+    assert tuning.check(cat, "settings", "pressurewatch.HOLD", "value", 2.5, person=True) == "a whole number is needed"

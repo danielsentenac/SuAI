@@ -319,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
                 tdb = tuning.open_db(self.data)
                 try:
                     cat = tuning.catalogue()
-                    why = tuning.check(cat, file, key, field, tuning._num(f.get("value", "")))
+                    why = tuning.check(cat, file, key, field, tuning._num(f.get("value", "")), person=True)
                     if why:
                         return self.send(400, form_page("Threshold not changed", "<p class='card'>%s: %s.</p>" % (esc(key), esc(why))))
                     i = tuning.propose(tdb, file, key, field, f.get("value", ""), "set by %s: %s" % (who, reason), source="person", cat=cat)
