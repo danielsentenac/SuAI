@@ -429,16 +429,19 @@ TASK_TITLES = {"VACUUM": ("vacuum", "Vacuum"), "CLEAN ROOMS": ("cleanrooms", "Cl
                "AIR CONDITIONING (HVAC)": ("hvac", "Air conditioning (HVAC)")}
 RULES_CSS = """
 .rules td.v{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
-.rules td{vertical-align:top} .rules td:nth-child(3){white-space:nowrap} .rules td:last-child{min-width:230px}
-.rules td.h{font-size:12.5px;color:var(--muted);min-width:160px}
-.rules form.set{display:flex;gap:4px;align-items:center;margin:0}
-.rules form.set input[name=value]{width:56px;padding:3px} .rules form.set input[name=reason]{width:110px;padding:3px}
+.rules td{vertical-align:top} .rules td:nth-child(3){white-space:nowrap} .rules td:last-child{min-width:170px;max-width:200px}
+.rules td.h{font-size:12.5px;color:var(--muted);min-width:90px}
+.rules form.set{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0}
+.rules form.set input[name=value]{width:56px;padding:3px} .rules form.set input[name=reason]{flex:1;min-width:80px;padding:3px}
 .rules form.set button{padding:3px 8px;margin:0}
 .rules .prop{background:rgba(200,140,0,.12);border-radius:4px;padding:4px 6px;display:block}
 nav.tasks-nav{display:flex;flex-wrap:wrap;gap:8px} nav.tasks-nav a{padding:4px 10px;border:1px solid var(--line);border-radius:14px;text-decoration:none}
 nav.tasks-nav a.up{margin-left:auto}
 section.navbar{position:sticky;top:0;z-index:20;padding:8px 12px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
-section.card[id]{scroll-margin-top:64px}
+section.card[id], .rules tr[id]{scroll-margin-top:64px}
+.rules .setby{min-width:210px;display:flex;flex-direction:column;gap:2px}
+.rules .setby q{font-size:12.5px;color:var(--muted);font-style:italic}
+.rules .setby form.know{display:block;margin-top:4px}
 """
 
 
@@ -472,15 +475,23 @@ def email_rules_page(out, data, now):
             tuning.fmt(c["new"]), "SuAI, learned from the readings" if c["source"] == "learned" else "the language model" if c["source"] == "thor" else c["source"],
             stamp(c["created"], "%d %b"), esc(c["basis"] or ""), decide(c, ("tune-accept", "Accept", "yes"), ("tune-refuse", "Refuse", "no")))
 
+    def who_cell(a, back):
+        """Who set a value in force, when, why, and the button back to the base value."""
+        if not a:
+            return ""
+        why = re.sub(r"^set by [^:]*: ", "", a["basis"] or "")
+        return ('<div class="setby"><b>%s</b><span class="when">%s, %s</span>%s%s</div>') % (
+            esc(a["who"] or "a person"), "set" if a["source"] == "person" else "suggested by SuAI, accepted",
+            stamp(a["decided"] or a["created"], "%d %b %Y %H:%M"), '<q>%s</q>' % esc(why) if why else "",
+            decide(a, ("tune-revert", "Back to %s" % back, "no")))
+
     def codes_table(cs):
         if not cs:
             return ""
         trs = "".join(('<tr id="t-%s"><td><b>%s</b></td><td>%s<br><code class=small>%s</code></td><td class="v">%s %s</td><td class="small">%s%s</td>'
                        '<td class="h">%s</td><td>%s</td><td>%s</td></tr>') % (
             esc(c["key"]), esc(c["mail"]), esc(c["label"]), esc(c["key"]), esc(c["now"]), esc(c["unit"]),
-            ("set by %s, %s%s" % (c["active"]["who"] or "a person", stamp(c["active"]["decided"], "%d %b %Y"),
-                                  (": " + c["active"]["basis"]) if c["active"]["basis"] else "")) if c["active"] else "written in the code",
-            decide(c["active"], ("tune-revert", "Back to %s" % c["code"], "no")) if c["active"] else "",
+            who_cell(c["active"], c["code"]) if c["active"] else "written in the code", "",
             "<br>".join("%s: <b>%s</b> %s" % (esc(w), esc(v), esc(x)) for w, v, x in c["history"]) or "&ndash;",
             proposal(c["proposal"]), setter("settings", c["key"], "value", c["now"])) for c in cs)
         return ('<h3>Thresholds of these mails: %d</h3><div class="scroll"><table class="list rules"><thead><tr><th>Mail</th><th>Threshold</th><th>Now</th>'
@@ -502,12 +513,12 @@ def email_rules_page(out, data, now):
         trs = ""
         for r in rows:
             hist = "<br>".join("%s: %s%s" % (esc(w), "<b>%s</b> " % esc(v) if v else "", esc(x)) for w, v, x in r["history"]) or "&ndash;"
-            undo = decide(r["active"], ("tune-revert", "Back to %s" % r["base"], "no")) if r["active"] else ""
+            undo = ""
             eff = '<b>%s</b>' % esc(r["effect"]) if r["effect"] != mailrules.PAGE else '<span class="small">no mail</span>'
             trs += ('<tr id="t-%s"><td>%s<br><span class="small">%s</span></td><td><code>%s</code></td><td>%s</td>'
                     '<td class="v">%s %s</td><td class="small">%s%s</td><td class="h">%s</td><td>%s</td><td>%s</td></tr>') % (
                 esc(r["channel"]), esc(r["label"]), esc(r["category"]), esc(r["channel"]), eff,
-                mailrules.condition(r["rule"], "").strip(), esc(r["now"]), esc(r["source"]), undo, hist, proposal(r["proposal"]), setter("status_rules.csv", r["channel"], "limit", r["now"]))
+                mailrules.condition(r["rule"], "").strip(), esc(r["now"]), who_cell(r["active"], r["base"]) if r["active"] else esc(r["source"]), undo, hist, proposal(r["proposal"]), setter("status_rules.csv", r["channel"], "limit", r["now"]))
         ms = mails.get(t, [])
         sec = ('<h3>Mails: %d kinds</h3><div class="scroll"><table class="list"><thead><tr><th>Mail (subject starts with)</th><th>Sent when</th>'
                '<th>Threshold</th><th>After</th><th>Level</th><th>Checked by</th><th>Set in</th></tr></thead><tbody>%s</tbody></table></div>') % (
@@ -526,15 +537,13 @@ def email_rules_page(out, data, now):
         if t == "CLEAN ROOMS" and sizes:
             trs = "".join('<tr id="t-%s"><td><code>%s</code></td><td>%s</td><td class="v">%s Pa</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
                 esc(k), esc(k), "pressure dip that counts" if f == "dip_pa" else "pressure peak that counts", esc(v),
-                "set by %s, %s" % (a["who"] or "a person", stamp(a["decided"], "%d %b %Y")) if a else "trained on the readings (file %s Pa)" % esc(fv),
-                decide(a, ("tune-revert", "Back to %s" % fv, "no")) if a else "", proposal(p), setter("cleanroom_thresholds.csv", k, f, v)) for k, f, v, fv, a, p, _l in sizes)
+                who_cell(a, fv) if a else "trained on the readings (file %s Pa)" % esc(fv), "", proposal(p), setter("cleanroom_thresholds.csv", k, f, v)) for k, f, v, fv, a, p, _l in sizes)
             sec += ('<h3>Clean-room pressure sizes: %d</h3><div class="scroll"><table class="list rules"><thead><tr><th>Sensor</th><th>Size</th><th>Now</th><th>Set by</th>'
                     '<th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (len(sizes), "Change" if know else "", trs)
         if t == "AIR CONDITIONING (HVAC)" and tols:
             trs = "".join('<tr id="t-%s"><td>%s<br><code class=small>%s</code></td><td class="v">%s</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
                 esc(k), esc(lab.split(":")[0]), esc(k), esc(v),
-                "set by %s, %s" % (a["who"] or "a person", stamp(a["decided"], "%d %b %Y")) if a else "configuration file",
-                decide(a, ("tune-revert", "Back to %s" % fv, "no")) if a else "", proposal(p), setter("hvac.csv", k, f, v)) for k, f, v, fv, a, p, lab in tols)
+                who_cell(a, fv) if a else "configuration file", "", proposal(p), setter("hvac.csv", k, f, v)) for k, f, v, fv, a, p, lab in tols)
             sec += ('<h3>Regulation loops: %d tolerances (mail "HVAC loops")</h3><div class="scroll"><table class="list rules"><thead><tr><th>Loop</th><th>Tolerance now</th>'
                     '<th>Set by</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (len(tols), "Change" if know else "", trs)
         g = groups.get(t, [])
