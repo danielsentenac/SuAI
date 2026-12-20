@@ -437,6 +437,8 @@ RULES_CSS = """
 .rules .prop{background:rgba(200,140,0,.12);border-radius:4px;padding:4px 6px;display:block}
 nav.tasks-nav{display:flex;flex-wrap:wrap;gap:8px} nav.tasks-nav a{padding:4px 10px;border:1px solid var(--line);border-radius:14px;text-decoration:none}
 nav.tasks-nav a.up{margin-left:auto}
+h3.part{font-size:17px;margin-top:22px;padding-top:10px;border-top:2px solid var(--line)}
+h3.part:first-of-type{border-top:0;margin-top:4px;padding-top:0}
 section.navbar{position:sticky;top:0;z-index:20;padding:8px 12px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
 section.card[id], .rules tr[id]{scroll-margin-top:64px}
 .rules .setby{min-width:210px;display:flex;flex-direction:column;gap:2px}
@@ -494,7 +496,7 @@ def email_rules_page(out, data, now):
             who_cell(c["active"], c["code"]) if c["active"] else "written in the code", "",
             "<br>".join("%s: <b>%s</b> %s" % (esc(w), esc(v), esc(x)) for w, v, x in c["history"]) or "&ndash;",
             proposal(c["proposal"]), setter("settings", c["key"], "value", c["now"])) for c in cs)
-        return ('<h3>Thresholds of these mails: %d</h3><div class="scroll"><table class="list rules"><thead><tr><th>Mail</th><th>Threshold</th><th>Now</th>'
+        return ('<h3>Alert Mails Thresholds: %d</h3><div class="scroll"><table class="list rules"><thead><tr><th>Mail</th><th>Threshold</th><th>Now</th>'
                 '<th>Set by</th><th>Earlier values</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (
             len(cs), "Change" if know else "", trs)
 
@@ -510,49 +512,65 @@ def email_rules_page(out, data, now):
     for t in mailrules.TASK_ORDER:
         anchor, title = TASK_TITLES[t][0] + ("-tanks" if t == "NITROGEN TANKS" else ""), TASK_TITLES[t][1]
         rows = th.get(t, [])
-        trs = ""
+        trs_mail, trs_week = "", ""
         for r in rows:
             hist = "<br>".join("%s: %s%s" % (esc(w), "<b>%s</b> " % esc(v) if v else "", esc(x)) for w, v, x in r["history"]) or "&ndash;"
             undo = ""
             eff = '<b>%s</b>' % esc(r["effect"]) if r["effect"] != mailrules.PAGE else '<span class="small">no mail</span>'
-            trs += ('<tr id="t-%s"><td>%s<br><span class="small">%s</span></td><td><code>%s</code></td><td>%s</td>'
+            tr = ('<tr id="t-%s"><td>%s<br><span class="small">%s</span></td><td><code>%s</code></td><td>%s</td>'
                     '<td class="v">%s %s</td><td class="small">%s%s</td><td class="h">%s</td><td>%s</td><td>%s</td></tr>') % (
                 esc(r["channel"]), esc(r["label"]), esc(r["category"]), esc(r["channel"]), eff,
                 mailrules.condition(r["rule"], "").strip(), esc(r["now"]), who_cell(r["active"], r["base"]) if r["active"] else esc(r["source"]), undo, hist, proposal(r["proposal"]), setter("status_rules.csv", r["channel"], "limit", r["now"]))
+            if r["effect"] == mailrules.PAGE:
+                trs_week += tr
+            else:
+                trs_mail += tr
         ms = mails.get(t, [])
-        sec = ('<h3>Mails: %d kinds</h3><div class="scroll"><table class="list"><thead><tr><th>Mail (subject starts with)</th><th>Sent when</th>'
+        head = ('<div class="scroll"><table class="list rules"><thead><tr><th>Reading</th><th>Channel</th><th>Effect</th><th>Threshold now</th>'
+                '<th>Set by</th><th>Earlier thresholds</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>' % ("Change" if know else ""))
+
+        def status_table(title, g):
+            if not g:
+                return ""
+            return ('<h3>%s: %d</h3><div class="scroll"><table class="list"><thead><tr><th>Kind</th><th>When</th><th class=n>Rules</th><th>For example</th>'
+                    '<th>Effect</th><th>Without data</th></tr></thead><tbody>%s</tbody></table></div>') % (
+                title, sum(x[2] for x in g), "".join("<tr><td>%s</td><td>%s</td><td class=n>%d</td><td class=small>%s</td><td>%s</td><td>%s</td></tr>" % (
+                    esc(c), esc(w), n, esc(ex), ("<b>%s</b>" % esc(b) if b.startswith("mail") else '<span class="small">%s</span>' % esc(b)) if b else "&ndash;",
+                    "<b>%s</b>" % esc(d) if d.startswith("mail") else '<span class="small">%s</span>' % esc(d)) for c, w, n, b, d, ex in g))
+
+        g = groups.get(t, [])
+        mailing = lambda x: x[3].startswith("mail") or x[4].startswith("mail")
+        # Alert Mails: the mails, their thresholds, and the rules that lead to them
+        sec = ('<h3 class="part">Alert Mails: %d kinds</h3><div class="scroll"><table class="list"><thead><tr><th>Mail (subject starts with)</th><th>Sent when</th>'
                '<th>Threshold</th><th>After</th><th>Level</th><th>Checked by</th><th>Set in</th></tr></thead><tbody>%s</tbody></table></div>') % (
             len(ms), "".join('<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s</td><td>%s<br><span class="small">%s</span></td><td class="small">%s</td><td><code>%s</code></td></tr>' % (
                 esc(x["subject"]), esc(x["when"]), esc(x["value"]), esc(x["after"]), esc(x["level"]), esc(x["once"]), esc(x["watch"]), esc(x["where"])) for x in ms))
-        sec += codes_table(codes.get(t, []))
         if t == "O2 SENSORS":
             sec += ('<p class="small"><b>No mail on the oxygen readings themselves:</b> a reading below %g %%, a drift or a sensor near its end of life are on the '
                     'task page and in the weekly report only. The O2 safety system of the site raises its own alarms.</p>') % __import__("suai.o2watch", fromlist=["x"]).LOW
-        nm = sum(r["effect"] != mailrules.PAGE for r in rows)
-        if rows:
-            sec += ('<h3>Thresholds: %d, %s</h3><div class="scroll"><table class="list rules"><thead><tr><th>Reading</th><th>Channel</th><th>Effect</th><th>Threshold now</th>'
-                    '<th>Set by</th><th>Earlier thresholds</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (
-                len(rows), "all send a mail" if nm == len(rows) else "none sends a mail: they mark the task page and the weekly report" if not nm else "%d send a mail" % nm,
-                "Change" if know else "", trs)
-        if t == "CLEAN ROOMS" and sizes:
-            trs = "".join('<tr id="t-%s"><td><code>%s</code></td><td>%s</td><td class="v">%s Pa</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
-                esc(k), esc(k), "pressure dip that counts" if f == "dip_pa" else "pressure peak that counts", esc(v),
-                who_cell(a, fv) if a else "trained on the readings (file %s Pa)" % esc(fv), "", proposal(p), setter("cleanroom_thresholds.csv", k, f, v)) for k, f, v, fv, a, p, _l in sizes)
-            sec += ('<h3>Clean-room pressure sizes: %d</h3><div class="scroll"><table class="list rules"><thead><tr><th>Sensor</th><th>Size</th><th>Now</th><th>Set by</th>'
-                    '<th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (len(sizes), "Change" if know else "", trs)
+        sec += codes_table(codes.get(t, []))
+        if trs_mail:
+            sec += '<h3>Alert Mails Thresholds, per reading: %d</h3>%s%s</tbody></table></div>' % (trs_mail.count("<tr "), head, trs_mail)
         if t == "AIR CONDITIONING (HVAC)" and tols:
             trs = "".join('<tr id="t-%s"><td>%s<br><code class=small>%s</code></td><td class="v">%s</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
                 esc(k), esc(lab.split(":")[0]), esc(k), esc(v),
                 who_cell(a, fv) if a else "configuration file", "", proposal(p), setter("hvac.csv", k, f, v)) for k, f, v, fv, a, p, lab in tols)
-            sec += ('<h3>Regulation loops: %d tolerances (mail "HVAC loops")</h3><div class="scroll"><table class="list rules"><thead><tr><th>Loop</th><th>Tolerance now</th>'
+            sec += ('<h3>Alert Mails Thresholds, regulation loops: %d tolerances (mail "HVAC loops")</h3><div class="scroll"><table class="list rules"><thead><tr><th>Loop</th><th>Tolerance now</th>'
                     '<th>Set by</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (len(tols), "Change" if know else "", trs)
-        g = groups.get(t, [])
-        if g:
-            sec += ('<h3>Status rules: %d</h3><div class="scroll"><table class="list"><thead><tr><th>Kind</th><th>When</th><th class=n>Rules</th><th>For example</th><th>Effect</th>'
-                    '<th>Without data</th></tr></thead><tbody>%s</tbody></table></div>') % (
-                sum(x[2] for x in g), "".join("<tr><td>%s</td><td>%s</td><td class=n>%d</td><td class=small>%s</td><td>%s</td><td>%s</td></tr>" % (
-                    esc(c), esc(w), n, esc(ex), ("<b>%s</b>" % esc(b) if b.startswith("mail") else '<span class="small">%s</span>' % esc(b)) if b else "&ndash;",
-                    "<b>%s</b>" % esc(d) if d.startswith("mail") else '<span class="small">%s</span>' % esc(d)) for c, w, n, b, d, ex in g))
+        sec += status_table("Alert Mails Status rules", [x for x in g if mailing(x)])
+        # Weekly Reports: what marks the task page and the weekly report, without a mail
+        week = ""
+        if trs_week:
+            week += '<h3>Weekly Reports Thresholds: %d</h3>%s%s</tbody></table></div>' % (trs_week.count("<tr "), head, trs_week)
+        if t == "CLEAN ROOMS" and sizes:
+            trs = "".join('<tr id="t-%s"><td><code>%s</code></td><td>%s</td><td class="v">%s Pa</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
+                esc(k), esc(k), "pressure dip that counts" if f == "dip_pa" else "pressure peak that counts", esc(v),
+                who_cell(a, fv) if a else "trained on the readings (file %s Pa)" % esc(fv), "", proposal(p), setter("cleanroom_thresholds.csv", k, f, v)) for k, f, v, fv, a, p, _l in sizes)
+            week += ('<h3>Weekly Reports Thresholds, clean-room door passages: %d pressure sizes</h3><div class="scroll"><table class="list rules"><thead><tr><th>Sensor</th><th>Size</th><th>Now</th><th>Set by</th>'
+                     '<th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (len(sizes), "Change" if know else "", trs)
+        week += status_table("Weekly Reports Status rules", [x for x in g if not mailing(x)])
+        if week:
+            sec += '<h3 class="part">Weekly Reports</h3><p class="small">These mark the task page and the weekly report; they send no mail.</p>' + week
         body += '<section class="card" id="%s"><h2>%s</h2>%s<p class="small">Mails of this task go to the people registered for its alert level on the <a href="settings.html">settings page</a>; ' \
                 'the anomalies are on the <a href="tasks/%s/index.html">task page</a>.</p></section>' % (anchor, esc(title), sec or "<p>No mail condition.</p>", TASK_TITLES[t][0])
     body += ('<section class="card" id="all"><h2>Every task</h2><div class="scroll"><table class="list"><thead><tr><th>Mail</th><th>Sent when</th><th>After</th>'
