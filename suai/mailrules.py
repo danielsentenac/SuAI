@@ -137,6 +137,28 @@ def safe_channels():
             r.get("channel", "") for r in csv.DictReader((l for l in open(p) if not l.startswith("#")))} - {"", None}
 
 
+def state_rules(rules_path=None):
+    """{task: [dict(category, label, channel, condition, effect, nodata)]}: every status rule without a number to tune,
+    one by one."""
+    from . import instability, statuswatch
+    words = {"in": "value one of %s", "ne0": "value not 0", "ne1": "value not 1", "negative": "value negative", "data": "no data"}
+    out = collections.defaultdict(list)
+    for r in statuswatch.load_rules(str(rules_path or ROOT / "config" / "status_rules.csv")):
+        if r["rule"] in NUMERIC:
+            continue
+        task = instability.task_of(r["channel"], r["category"])
+        if not task:
+            continue
+        kind = r["rule"].split(":")[0]
+        cond = words.get(kind, r["rule"])
+        if kind == "in":
+            cond = cond % r["rule"][3:].replace("|", ", ")
+        brk, nod = mailed(r["channel"], r["category"], r["rule"])
+        out[task].append(dict(category=r["category"], label=r["label"], channel=r["channel"], condition=cond,
+                              effect="" if kind == "data" else brk, nodata=nod))
+    return out
+
+
 def state_groups(rules_path=None):
     """{task: [(category, condition, number of rules, effect of a break, effect of a loss of data, a label)]} for the rules
     without a number to tune."""

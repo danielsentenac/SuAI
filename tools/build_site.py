@@ -436,15 +436,27 @@ RULES_CSS = """
 .rules form.set button{padding:3px 8px;margin:0}
 .rules .prop{background:rgba(200,140,0,.12);border-radius:4px;padding:4px 6px;display:block}
 nav.tasks-nav{display:flex;flex-wrap:wrap;gap:8px} nav.tasks-nav a{padding:4px 10px;border:1px solid var(--line);border-radius:14px;text-decoration:none}
-nav.tasks-nav a.up{margin-left:auto}
+nav.tasks-nav a.up{margin-left:0} nav.tasks-nav input#find{margin-left:auto;padding:3px 8px;width:170px;font:inherit;font-size:13px}
 h3.part{font-size:17px;margin-top:22px;padding-top:10px;border-top:2px solid var(--line)}
 h3.part:first-of-type{border-top:0;margin-top:4px;padding-top:0}
 section.navbar{position:sticky;top:0;z-index:20;padding:8px 12px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
-section.card[id], .rules tr[id]{scroll-margin-top:64px}
+section.card[id], .rules tr[id]{scroll-margin-top:110px}
 .rules .setby{min-width:210px;display:flex;flex-direction:column;gap:2px}
 .rules .setby q{font-size:12.5px;color:var(--muted);font-style:italic}
 .rules .setby form.know{display:block;margin-top:4px}
 """
+
+
+FIND_JS = """<script>
+(function () {
+  var box = document.getElementById("find"); if (!box) { return; }
+  var rows = Array.prototype.slice.call(document.querySelectorAll("table.rules tbody tr"));
+  box.addEventListener("input", function () {
+    var q = box.value.trim().toLowerCase();
+    rows.forEach(function (r) { r.style.display = !q || r.textContent.toLowerCase().indexOf(q) >= 0 ? "" : "none"; });
+  });
+})();
+</script>"""
 
 
 def email_rules_page(out, data, now):
@@ -453,7 +465,7 @@ def email_rules_page(out, data, now):
     from suai import mailrules, tuning
     know = site.get("SUAI_KNOW_URL").rstrip("/")
     codes = mailrules.code_settings(data)                  # laid over the constants first: the mails below show the values in force
-    th, groups, mails = mailrules.thresholds(data), mailrules.state_groups(), mailrules.mails()
+    th, states, mails = mailrules.thresholds(data), mailrules.state_rules(), mailrules.mails()
     sizes, tols = mailrules.cleanroom_sizes(data), mailrules.cleanroom_sizes(data, "hvac.csv")
     hidden = lambda: '<input type="hidden" name="who"><input type="hidden" name="back" value="email_rules.html">'
 
@@ -502,7 +514,7 @@ def email_rules_page(out, data, now):
             len(cs), "Change" if know else "", trs)
 
     nav = "".join('<a href="#%s">%s</a>' % (TASK_TITLES[t][0] + ("-tanks" if t == "NITROGEN TANKS" else ""), TASK_TITLES[t][1]) for t in mailrules.TASK_ORDER)
-    body = '<section class="card navbar"><nav class="tasks-nav">%s<a href="#all">Every task</a><a href="#" class="up">Top</a></nav></section>' % nav
+    body = '<section class="card navbar"><nav class="tasks-nav">%s<a href="#all">Every task</a><input id="find" type="search" placeholder="Find a channel..." aria-label="Find a channel or a name"><a href="#" class="up">Top</a></nav></section>' % nav
     if know:
         body += ('<section class="card teach"><label for="who">Your name (required: every change says who made it; chosen among the people '
                  'registered on the <a href="settings.html">settings page</a>)</label>%s'
@@ -526,21 +538,20 @@ def email_rules_page(out, data, now):
                 trs_week += tr
             else:
                 trs_mail += tr
+        for r in states.get(t, []):              # status rules: a state, not a number to tune
+            eff = lambda e: ("<b>%s</b>" % esc(e)) if e.startswith("mail") else '<span class="small">%s</span>' % esc("no mail" if e == mailrules.PAGE else e)
+            effect = ((eff(r["effect"]) + "<br>") if r["effect"] else "") + '<span class="small">without data:</span> ' + eff(r["nodata"])
+            tr = ('<tr id="t-%s"><td>%s<br><span class="small">%s, status</span></td><td><code>%s</code></td><td>%s</td><td class="v">%s</td>'
+                  '<td class="small">configuration file (a state)</td><td class="h">&ndash;</td><td>&ndash;</td><td>&ndash;</td></tr>') % (
+                esc(r["channel"]), esc(r["label"]), esc(r["category"]), esc(r["channel"]), effect, esc(r["condition"]))
+            if r["effect"].startswith("mail") or r["nodata"].startswith("mail"):
+                trs_mail += tr
+            else:
+                trs_week += tr
         ms = mails.get(t, [])
         head = ('<div class="scroll"><table class="list rules"><thead><tr><th>Reading</th><th>Channel</th><th>Effect</th><th>Threshold now</th>'
                 '<th>Set by</th><th>Earlier thresholds</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>' % ("Change" if know else ""))
 
-        def status_table(title, g):
-            if not g:
-                return ""
-            return ('<h3>%s: %d</h3><div class="scroll"><table class="list"><thead><tr><th>Kind</th><th>When</th><th class=n>Rules</th><th>For example</th>'
-                    '<th>Effect</th><th>Without data</th></tr></thead><tbody>%s</tbody></table></div>') % (
-                title, sum(x[2] for x in g), "".join("<tr><td>%s</td><td>%s</td><td class=n>%d</td><td class=small>%s</td><td>%s</td><td>%s</td></tr>" % (
-                    esc(c), esc(w), n, esc(ex), ("<b>%s</b>" % esc(b) if b.startswith("mail") else '<span class="small">%s</span>' % esc(b)) if b else "&ndash;",
-                    "<b>%s</b>" % esc(d) if d.startswith("mail") else '<span class="small">%s</span>' % esc(d)) for c, w, n, b, d, ex in g))
-
-        g = groups.get(t, [])
-        mailing = lambda x: x[3].startswith("mail") or x[4].startswith("mail")
         # Alert Mails: the mails, their thresholds, and the rules that lead to them
         sec = ('<h3 class="part">Alert Mails: %d kinds</h3><div class="scroll"><table class="list"><thead><tr><th>Mail (subject starts with)</th><th>Sent when</th>'
                '<th>Threshold</th><th>After</th><th>Level</th><th>Checked by</th><th>Set in</th></tr></thead><tbody>%s</tbody></table></div>') % (
@@ -565,13 +576,13 @@ def email_rules_page(out, data, now):
         if trs_mail:
             sec += ('<h3>Alert Mails Thresholds per channel: %d</h3><p class="small">One limit on each sensor channel: a fixed value (the MCB chiller '
                     'water out, <code>INF_MCB_CHILLER_OUT_TE</code>, mails above 16 °C) or, for a regulation loop, a distance around its setpoint (the value '
-                    'follows the setpoint when it is changed). The table above holds what applies to a whole mail (delays, re-mail).</p>%s%s</tbody></table></div>') % (
+                    'follows the setpoint when it is changed), or a state of a status channel (a rack at -1 or -2). The table above holds what applies '
+                    'to a whole mail (delays, re-mail).</p>%s%s</tbody></table></div>') % (
                 trs_mail.count("<tr "), head, trs_mail)
-        sec += status_table("Alert Mails Status rules", [x for x in g if mailing(x)])
         # Weekly Reports: what marks the task page and the weekly report, without a mail
         week = ""
         if trs_week:
-            week += ('<h3>Weekly Reports Thresholds: %d</h3><p class="small">One limit on each sensor channel.</p>%s%s</tbody></table></div>') % (
+            week += ('<h3>Weekly Reports Thresholds: %d</h3><p class="small">One limit on each sensor channel, or a state of a status channel.</p>%s%s</tbody></table></div>') % (
                 trs_week.count("<tr "), head, trs_week)
         if t == "CLEAN ROOMS" and sizes:
             trs = "".join('<tr id="t-%s"><td><code>%s</code></td><td>%s</td><td class="v">%s Pa</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
@@ -579,7 +590,6 @@ def email_rules_page(out, data, now):
                 who_cell(a, fv) if a else "trained on the readings (file %s Pa)" % esc(fv), "", proposal(p), setter("cleanroom_thresholds.csv", k, f, v)) for k, f, v, fv, a, p, _l in sizes)
             week += ('<h3>Weekly Reports Thresholds, clean-room door passages: %d pressure sizes</h3><div class="scroll"><table class="list rules"><thead><tr><th>Sensor</th><th>Size</th><th>Now</th><th>Set by</th>'
                      '<th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (len(sizes), "Change" if know else "", trs)
-        week += status_table("Weekly Reports Status rules", [x for x in g if not mailing(x)])
         if week:
             sec += '<h3 class="part">Weekly Reports</h3><p class="small">These mark the task page and the weekly report; they send no mail.</p>' + week
         body += '<section class="card" id="%s"><h2>%s</h2>%s<p class="small">Mails of this task go to the people registered for its alert level on the <a href="settings.html">settings page</a>; ' \
@@ -591,11 +601,12 @@ def email_rules_page(out, data, now):
         "<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s<br><span class=small>%s</span></td></tr>" % (esc(x["subject"]), esc(x["when"]), esc(x["after"]), esc(x["level"]), esc(x["once"])) for x in mails["ALL"]), codes_table(codes.get("ALL", [])))
     n = sum(len(v) for v in th.values())
     waiting = sum(1 for v in th.values() for r in v if r["proposal"]) + sum(1 for x in sizes + tols if x[5])
-    lead = ("What sends a mail, task by task: the mails and what triggers them, then the %d thresholds (with their earlier values and SuAI's "
-            "suggestions) and the status rules, each saying whether it sends a mail or only marks the task page and the weekly report. SuAI looks every day at the thresholds that broke on several days of the last two weeks and "
-            "suggests a value from the readings (a season, a plant that changed); a person accepts it, or sets a value. Page built on %s.") % (n, stamp(now))
+    lead = ("Task by task, what sends an alert mail and what only marks the task page and the weekly report: the mails, the thresholds that "
+            "apply to a whole mail, and the limit or state on each channel (%d numeric limits, the status rules, the loop tolerances), with who "
+            "set each value and its earlier values. SuAI looks every day at the limits that broke on several days of the last two weeks and suggests "
+            "a value from the readings (a season, a plant that changed); a registered person accepts it, or sets a value. Page built on %s.") % (n, stamp(now))
     page = shell("SuAI: Email rules", lead, body, "")
-    page = page.replace("</style>", RULES_CSS + "</style>", 1)
+    page = page.replace("</style>", RULES_CSS + "</style>", 1).replace("</body>", FIND_JS + "</body>", 1)
     if know:
         page = page.replace("</style>", TEACH_CSS + "</style>", 1).replace("</body>", TEACH_JS + "</body>", 1)
     (out / "email_rules.html").write_text(page)
