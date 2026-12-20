@@ -315,6 +315,45 @@ class Tracker:
                 tasks.add(task)
         return (s0, more) if len(tasks) > 1 else None
 
+    def loop_check(self, rows, now):
+        """Episodes of the HVAC regulation loops (suai.hvac.loop_state), kept in the meta table so that a restart does not
+        mail again. Returns (due, open): due = [(key, row, kind)] to mail now; open = [(key, row, kind, start, told)] of
+        every episode open. An episode open at the first check ever was already there: listed, never mailed on its own."""
+        from . import hvac
+        first = self.db.execute("SELECT 1 FROM meta WHERE key='loops_first'").fetchone() is None
+        if first:
+            self.db.execute("INSERT OR REPLACE INTO meta VALUES ('loops_first', ?)", (repr(now),))
+        due, still = [], []
+        for d in rows:
+            for kind in hvac.LOOP_KINDS:
+                key = "loop:%s:%s" % (d["value"], kind)
+                state = hvac.loop_state(d, kind)
+                row = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+                if row is None and state:
+                    self.db.execute("INSERT INTO meta VALUES (?, ?)", (key, "%r|%d|0" % (now, first)))
+                    row = ("%r|%d|0" % (now, first),)
+                elif row is not None and state is False:
+                    self.db.execute("DELETE FROM meta WHERE key=?", (key,))
+                    continue
+                if row is None:
+                    continue
+                start, pre, told = row[0].split("|")
+                last = self.db.execute("SELECT value FROM meta WHERE key=?", ("loopmail:" + key[5:],)).fetchone()
+                if not int(pre) and not int(told) and (last is None or now - float(last[0]) >= hvac.LOOP_REMAIL):
+                    due.append((key, d, kind))
+                still.append((key, d, kind, float(start), bool(int(told)) or bool(int(pre))))
+        self.db.commit()
+        return due, still
+
+    def loops_told(self, due, now):
+        for key, _d, _k in due:
+            row = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+            if row:
+                start, pre, _ = row[0].split("|")
+                self.db.execute("UPDATE meta SET value=? WHERE key=?", ("%s|%s|1" % (start, pre), key))
+            self.db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("loopmail:" + key[5:], repr(now)))
+        self.db.commit()
+
     def _mailed_ids(self):
         return {i for (i,) in self.db.execute("SELECT event_id FROM mailed")}
 
@@ -610,6 +649,26 @@ def together_mail(s0, parts, more):
     return "[SuAI] Lost at once at %s UTC: %s" % (time.strftime("%H:%M", time.gmtime(s0)), shown), "\n".join(lines) + "\n"
 
 
+def loops_mail(due, still, now):
+    """Mail of the HVAC regulation loops that have just gone wrong (Tracker.loop_check)."""
+    from . import hvac
+    day = lambda t: time.strftime("%d %b %H:%M", time.gmtime(t))
+    keys = {k for k, _, _ in due}
+    lines = ["HVAC regulation loops that have gone wrong (checked every %d min over the last %d h):" % (
+        hvac.LOOP_EVERY // 60, hvac.LOOP_WINDOW // 3600), ""]
+    lines += ["  " + hvac.loop_text(d, kind) for _, d, kind in due]
+    rest = [x for x in still if x[0] not in keys]
+    if rest:
+        lines += ["", "Still wrong (announced before, or already so when SuAI started watching the loops):"]
+        lines += ["  %s  [since %s UTC]" % (hvac.loop_text(d, kind), day(start)) for _, d, kind, start, _ in rest]
+    lines += ["", "A loop away from its setpoint with its regulator at 100 % cannot bring the value back: check the plant",
+              "(valve, coil, fan, humidifier) or the setpoint. A loop is not mailed again within %d h; the tolerances are on the" % (
+                  hvac.LOOP_REMAIL // 3600), "Email rules page and can be changed there."]
+    names = ["%s %s" % (d["place"], d["label"]) for _, d, _ in due]
+    subject = "[SuAI] HVAC loops: %s" % ("; ".join(names[:3]) + (" and %d more" % (len(names) - 3) if len(names) > 3 else ""))
+    return subject, "\n".join(lines) + "\n"
+
+
 def ups_silent_mail(units, total, desc, values, others=()):
     """Mail sent when UPS units stop communicating with the UPS server. units: [(event id, name, start)] newly silent;
     others: [(event id, name, start, preexisting, announced at)] of the units already silent, listed too so that the
@@ -746,6 +805,8 @@ def run(args):
     from .store import Store
     smoother, learned_at = cycles.Smoother(), 0.0                     # chillers: judged over their learned cycle
     suggested_day = None                                              # thresholds suggested from the readings, daily
+    from . import hvac
+    loops_at = 0.0                                                    # HVAC regulation loops, every LOOP_EVERY
     previous = {}
     root = pathlib.Path(args.data)
     root.mkdir(parents=True, exist_ok=True)
@@ -785,6 +846,17 @@ def run(args):
                         log.warning("cycles not learned: %s", exc)
                 for c in smoother.cycles:
                     values[c] = smoother.value(c, t0, values.get(c))
+                if t0 - loops_at >= hvac.LOOP_EVERY:  # HVAC regulation loops, over the last two hours
+                    loops_at = t0
+                    try:
+                        loops = hvac.load(str(pathlib.Path(args.rules).parent / "hvac.csv"))
+                        news, still = tracker.loop_check(hvac.measure(Store(args.data), loops, t0, hvac.LOOP_WINDOW / 86400), t0)
+                        if news and args.mail:
+                            from . import mailer
+                            mailer.send(mailer.load(args.mail), *loops_mail(news, still, t0))
+                            tracker.loops_told(news, t0)
+                    except Exception as exc:
+                        log.warning("regulation loops not checked: %s", str(exc)[:200])
                 if int(t0 // 86400) != suggested_day and time.gmtime(t0).tm_hour >= 4:   # once a day, after the DMS refresh
                     suggested_day = int(t0 // 86400)
                     try:

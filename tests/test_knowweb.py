@@ -30,6 +30,8 @@ def test_buttons_change_the_notes(tmp_path, monkeypatch):
     monkeypatch.setattr(knowweb, "republish", lambda data: published.append(data))
     monkeypatch.setattr(knowweb, "page_url", lambda: "http://site.example/knowledge.html")
     knowweb.Handler.data = tmp_path
+    from suai import people
+    people.register(tmp_path, "Ada", "ada@example.org", "LOW")          # only registered people may decide
     srv = ThreadingHTTPServer(("127.0.0.1", 0), knowweb.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = "http://127.0.0.1:%d" % srv.server_address[1]
@@ -49,6 +51,7 @@ def test_buttons_change_the_notes(tmp_path, monkeypatch):
         assert post("/accept", id=str(p))[0] == 400                          # no name, nothing changes
         code, where, _ = post("/accept", id=str(p), who="Ada")
         assert code == 303 and where.endswith("#note%d" % p)
+        assert post("/accept", id=str(p), who="Somebody Else")[0] == 403     # not registered: refused
         code, _, _ = post("/add", who="Ada", task="VACUUM", item="", text="A fact taught by hand.")
         assert code == 303 and len(published) == 2
         assert post("/add", who="Ada", task="NOPE", text="x")[0] == 400
@@ -90,6 +93,8 @@ def test_the_answer_is_shown_while_the_model_writes_it(tmp_path, monkeypatch):
     monkeypatch.setattr(llm, "available", lambda: "m")
     monkeypatch.setattr(llm, "chat", fake_chat)
     knowweb.Handler.data = tmp_path
+    from suai import people
+    people.register(tmp_path, "Ada", "ada@example.org", "LOW")          # only registered people may decide
     srv = ThreadingHTTPServer(("127.0.0.1", 0), knowweb.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:

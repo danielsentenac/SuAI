@@ -341,8 +341,9 @@ def history(rows, kind, empty):
 TEACH_JS = """<script>
 (function () {
   var who = document.getElementById("who");
-  who.value = localStorage.getItem("suai-who") || "";
-  who.addEventListener("input", function () { localStorage.setItem("suai-who", who.value.trim()); });
+  var mine = localStorage.getItem("suai-who") || "";
+  if (Array.prototype.some.call(who.options, function (o) { return o.value === mine; })) { who.value = mine; }
+  who.addEventListener("change", function () { localStorage.setItem("suai-who", who.value.trim()); });
   document.querySelectorAll("form.know").forEach(function (f) {
     f.addEventListener("submit", function (e) {
       if (!who.value.trim()) { e.preventDefault(); who.focus(); who.reportValidity(); return; }
@@ -444,7 +445,7 @@ def email_rules_page(out, data, now):
     from suai import mailrules, tuning
     know = site.get("SUAI_KNOW_URL").rstrip("/")
     th, groups, mails = mailrules.thresholds(data), mailrules.state_groups(), mailrules.mails()
-    sizes = mailrules.cleanroom_sizes(data)
+    sizes, tols = mailrules.cleanroom_sizes(data), mailrules.cleanroom_sizes(data, "hvac.csv")
     hidden = lambda: '<input type="hidden" name="who"><input type="hidden" name="back" value="email_rules.html">'
 
     def decide(c, *acts):
@@ -470,11 +471,11 @@ def email_rules_page(out, data, now):
     nav = "".join('<a href="#%s">%s</a>' % (TASK_TITLES[t][0] + ("-tanks" if t == "NITROGEN TANKS" else ""), TASK_TITLES[t][1]) for t in mailrules.TASK_ORDER)
     body = '<section class="card"><nav class="tasks-nav">%s<a href="#all">Every task</a></nav></section>' % nav
     if know:
-        body += ('<section class="card teach"><label for="who">Your name (required: every change says who made it; filled in by itself once you are '
-                 'registered on the <a href="settings.html">settings page</a>)</label><input id="who" required autocomplete="name" placeholder="First and last name" list="people">%s'
+        body += ('<section class="card teach"><label for="who">Your name (required: every change says who made it; chosen among the people '
+                 'registered on the <a href="settings.html">settings page</a>)</label>%s'
                  '<p class="small">A value set here is in force at once for the watch, the pages and the reports, in place of the DMS or the '
                  'configuration file, which are not touched; it can be reverted. A threshold moves by at most %.0f %% of its base value at a time. '
-                 'Buttons work from the Virgo network only.</p></section>') % (people_list(data), 100 * tuning.MAX_STATUS)
+                 'Buttons work from the Virgo network only.</p></section>') % (who_select(data), 100 * tuning.MAX_STATUS)
     for t in mailrules.TASK_ORDER:
         anchor, title = TASK_TITLES[t][0] + ("-tanks" if t == "NITROGEN TANKS" else ""), TASK_TITLES[t][1]
         rows = th.get(t, [])
@@ -505,9 +506,16 @@ def email_rules_page(out, data, now):
             trs = "".join('<tr id="t-%s"><td><code>%s</code></td><td>%s</td><td class="v">%s Pa</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
                 esc(k), esc(k), "pressure dip that counts" if f == "dip_pa" else "pressure peak that counts", esc(v),
                 "set by %s, %s" % (a["who"] or "a person", stamp(a["decided"], "%d %b %Y")) if a else "trained on the readings (file %s Pa)" % esc(fv),
-                decide(a, ("tune-revert", "Back to %s" % fv, "no")) if a else "", proposal(p), setter("cleanroom_thresholds.csv", k, f, v)) for k, f, v, fv, a, p in sizes)
+                decide(a, ("tune-revert", "Back to %s" % fv, "no")) if a else "", proposal(p), setter("cleanroom_thresholds.csv", k, f, v)) for k, f, v, fv, a, p, _l in sizes)
             sec += ('<h3>Clean-room pressure sizes: %d</h3><div class="scroll"><table class="list rules"><thead><tr><th>Sensor</th><th>Size</th><th>Now</th><th>Set by</th>'
                     '<th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (len(sizes), "Change" if know else "", trs)
+        if t == "AIR CONDITIONING (HVAC)" and tols:
+            trs = "".join('<tr id="t-%s"><td>%s<br><code class=small>%s</code></td><td class="v">%s</td><td class="small">%s%s</td><td>%s</td><td>%s</td></tr>' % (
+                esc(k), esc(lab.split(":")[0]), esc(k), esc(v),
+                "set by %s, %s" % (a["who"] or "a person", stamp(a["decided"], "%d %b %Y")) if a else "configuration file",
+                decide(a, ("tune-revert", "Back to %s" % fv, "no")) if a else "", proposal(p), setter("hvac.csv", k, f, v)) for k, f, v, fv, a, p, lab in tols)
+            sec += ('<h3>Regulation loops: %d tolerances (mail "HVAC loops")</h3><div class="scroll"><table class="list rules"><thead><tr><th>Loop</th><th>Tolerance now</th>'
+                    '<th>Set by</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (len(tols), "Change" if know else "", trs)
         g = groups.get(t, [])
         if g:
             sec += ('<h3>Status rules: %d</h3><div class="scroll"><table class="list"><thead><tr><th>Kind</th><th>When</th><th class=n>Rules</th><th>For example</th><th>Effect</th>'
@@ -523,7 +531,7 @@ def email_rules_page(out, data, now):
              'again with the same subject in the same week (Monday to Sunday). Every mail, sent or not, is listed in the alerts card of its task page.</p></section>') % "".join(
         "<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s<br><span class=small>%s</span></td></tr>" % (esc(x["subject"]), esc(x["when"]), esc(x["after"]), esc(x["level"]), esc(x["once"])) for x in mails["ALL"])
     n = sum(len(v) for v in th.values())
-    waiting = sum(1 for v in th.values() for r in v if r["proposal"]) + sum(1 for x in sizes if x[5])
+    waiting = sum(1 for v in th.values() for r in v if r["proposal"]) + sum(1 for x in sizes + tols if x[5])
     lead = ("What sends a mail, task by task: the mails and what triggers them, then the %d thresholds (with their earlier values and SuAI's "
             "suggestions) and the status rules, each saying whether it sends a mail or only marks the task page and the weekly report. SuAI looks every day at the thresholds that broke on several days of the last two weeks and "
             "suggests a value from the readings (a season, a plant that changed); a person accepts it, or sets a value. Page built on %s.") % (n, stamp(now))
@@ -533,6 +541,15 @@ def email_rules_page(out, data, now):
         page = page.replace("</style>", TEACH_CSS + "</style>", 1).replace("</body>", TEACH_JS + "</body>", 1)
     (out / "email_rules.html").write_text(page)
     return n, waiting
+
+
+def who_select(data):
+    """The choice of the person who decides, among the people registered on the settings page (the server refuses any other)."""
+    from suai import people
+    names = [p["name"] for p in people.everyone(data) if (p.get("name") or "").strip()]
+    return ('<select id="who" required><option value="">Choose your name</option>%s</select>' % "".join(
+        '<option>%s</option>' % esc(n) for n in names)) if names else (
+        '<select id="who" required><option value="">Nobody is registered yet: register on the settings page</option></select>')
 
 
 def people_list(data):
@@ -639,8 +656,8 @@ def knowledge_page(out, data, now):
     if know:
         tasks = "".join("<option>%s</option>" % esc(t) for t in llm.TASKS)
         body += ('<section class="card teach"><h2>Teach SuAI</h2>'
-                 '<label for="who">Your name (required: every decision and every note says who made it; filled in by itself once you are registered on the <a href="settings.html">settings page</a>)</label>'
-                 '<input id="who" required autocomplete="name" placeholder="First and last name" list="people">%s'
+                 '<label for="who">Your name (required: every decision and every note says who made it; chosen among the people registered on the <a href="settings.html">settings page</a>)</label>'
+                 '%s'
                  '<form class="know" method="post" action="%s/ask"><input type="hidden" name="who">'
                  '<label>Task</label><select name="task">%s</select>'
                  '<label>What you know (your own words, in English, French or Italian; name the channel or the equipment)</label>'
@@ -649,7 +666,7 @@ def knowledge_page(out, data, now):
                  '<button formaction="%s/add" data-wait="Saving...">Save as I wrote it</button></form>'
                  '<p class="small">The model runs on the supervisor computer; it proposes notes from what you write, and nothing is kept until you save it. '
                  'A note you write or save is accepted at once. Buttons work from the Virgo network only.</p></section>') % (
-                     people_list(data), esc(know), tasks, esc(know))
+                     who_select(data), esc(know), tasks, esc(know))
     body += '<section class="card"><h2>Known: %d notes accepted</h2>%s</section>' % (len(acc), table(acc, who, ("refuse", "Withdraw", "no")))
     body += ('<section class="card"><h2>Proposed by the Thor, waiting for a decision: %d</h2>%s<p>A proposal changes nothing in the reports until it is accepted. %s</p></section>') % (
         len(prop), table(prop, lambda n: "proposed on " + day(n["created"]), ("accept", "Accept", "yes"), ("refuse", "Refuse", "no")),

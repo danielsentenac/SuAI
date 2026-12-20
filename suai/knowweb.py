@@ -281,8 +281,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.settings(self.path.split("?")[0], f)
         who = " ".join(f.get("who", "").split())[:60]
         if not who:
-            return self.send(400, form_page("A name is needed", "<p class='card'>Write your name in the box at the top of the knowledge page, "
+            return self.send(400, form_page("A name is needed", "<p class='card'>Choose your name in the box at the top of the page, "
                                             "so that each decision says who took it.</p>"))
+        from . import people
+        if who.lower() not in {" ".join((p.get("name") or "").split()).lower() for p in people.everyone(self.data)}:
+            return self.send(403, form_page("Not registered", "<p class='card'>%s is not among the people registered on the "
+                                            "<a href='%s'>settings page</a>: register there first, then choose your name.</p>" % (esc(who), settings_url())))
         path = self.path.split("?")[0]
         db = knowledge.open_db(self.data)
         try:

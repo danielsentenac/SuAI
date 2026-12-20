@@ -168,7 +168,7 @@ def mails():
     """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
     value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
     (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
-    from . import buffer, cleanwatch, people, pressurewatch, statuswatch, tanks, ups, ventwatch
+    from . import buffer, cleanwatch, hvac, people, pressurewatch, statuswatch, tanks, ups, ventwatch
     comm = statuswatch.COMM_SILENT_AFTER // 60
     nod = statuswatch.NODATA_AFTER // 60
     live = "status watch, every 10 s"
@@ -220,7 +220,12 @@ def mails():
                                       "over one learned cycle, or on the reading itself 1 °C beyond its usual top or bottom",
                                       "per reading, below", "boilers and chilled water %d min, compressed air %d min, rooms %d min, fuel %d min" % (
                                           hv["Boiler"] // 60, hv["Air compressor"] // 60, hv["Room"] // 60, hv["Fuel"] // 60),
-                                      live + "; a reading mailed is not mailed again within %d h" % (statuswatch.REMAIL_AFTER // 3600), "config/status_rules.csv")] + com("AIR CONDITIONING (HVAC)", "")[1:],
+                                      live + "; a reading mailed is not mailed again within %d h" % (statuswatch.REMAIL_AFTER // 3600), "config/status_rules.csv"),
+                                    m("HVAC loops: ...", "a regulation loop (temperature, humidity or pressure of a building or a laboratory) further than its "
+                                      "tolerance from its setpoint (tolerances below), or its controller alarm on",
+                                      "%.0f %% of the last %d h away; alarm %d min" % (100 * hvac.LOOP_BAD, hvac.LOOP_WINDOW // 3600, hvac.LOOP_ALARM),
+                                      "%d h window" % (hvac.LOOP_WINDOW // 3600), "status watch, every %d min; a loop mailed is not mailed again within %d h" % (
+                                          hvac.LOOP_EVERY // 60, hvac.LOOP_REMAIL // 3600), "config/hvac.csv")] + com("AIR CONDITIONING (HVAC)", "")[1:],
         "ALL": [m("Lost at once at HH:MM UTC: ...", "units of several tasks stop within one minute (one cause: network or power of an area): "
                   "one mail for all, in place of one per task; the losses of that minute are not mailed again",
                   "%d s apart at most" % statuswatch.LOST_TOGETHER, "%d min" % comm, live, "suai/statuswatch.py"),
@@ -230,22 +235,23 @@ def mails():
     }
 
 
-def cleanroom_sizes(data=None):
-    """[(sensor, field, value now, file value, change in force, proposal)] of the trained clean-room sizes."""
+def cleanroom_sizes(data=None, file="cleanroom_thresholds.csv"):
+    """[(sensor, field, value now, file value, change in force, proposal, label)] of the trained clean-room sizes, or of
+    another file of suai.tuning (hvac.csv: the loop tolerances)."""
     from . import tuning
     cat = tuning.catalogue()
     tdb = tuning.open_db(data)
     try:
-        ch = [r for r in tuning.rows(tdb) if r["file"] == "cleanroom_thresholds.csv"]
+        ch = [r for r in tuning.rows(tdb) if r["file"] == file]
     finally:
         tdb.close()
     out = []
-    for (file, key, field), c in sorted(cat.items()):
-        if file != "cleanroom_thresholds.csv":
+    for (f, key, field), c in sorted(cat.items()):
+        if f != file:
             continue
         act = next((r for r in ch if r["key"] == key and r["field"] == field and r["state"] == "active"), None)
         prop = next((r for r in ch if r["key"] == key and r["field"] == field and r["state"] == "proposed"), None)
-        out.append((key, field, tuning.fmt(act["new"]) if act else tuning.fmt(c["value"]), tuning.fmt(c["value"]), act, prop))
+        out.append((key, field, tuning.fmt(act["new"]) if act else tuning.fmt(c["value"]), tuning.fmt(c["value"]), act, prop, c["label"]))
     return out
 
 

@@ -21,6 +21,43 @@ LIMIT, SHARE = 99.0, 0.05       # output (%) counted as at its limit; share of t
 AT_LIMIT = 0.5                  # share of the period at the limit from which a regulator is reported
 
 
+# A mail on a loop (suai.statuswatch, every LOOP_EVERY s, over the last LOOP_WINDOW s): a loop away from its setpoint for
+# LOOP_BAD of the window (its regulator output said: at 100 % it cannot bring it back), a controller alarm on for
+# LOOP_ALARM minutes. The episode ends below LOOP_GOOD (an alarm: off for the window), and a loop mailed is not mailed
+# again within LOOP_REMAIL, so that a loop at the edge of its tolerance does not mail every day. A regulator at its limit
+# while the value holds is no fault (the loop still holds): it stays on the page and in the report.
+LOOP_WINDOW, LOOP_EVERY, LOOP_REMAIL = 7200, 600, 86400
+LOOP_BAD, LOOP_GOOD, LOOP_ALARM = 0.9, 0.5, 15
+LOOP_KINDS = ("away", "alarm")
+
+
+def loop_state(d, kind):
+    """True: the loop is in trouble of this kind over the window; False: it is clearly not; None: in between (keep)."""
+    if not d["minutes"]:
+        return None
+    if kind == "away":
+        return None if d["out"] is None else True if d["out"] >= LOOP_BAD else False if d["out"] < LOOP_GOOD else None
+    if kind == "limit":
+        if d["limit"] is None or not d["setpoint"]:
+            return None
+        return True if d["limit"] >= LOOP_BAD else False if d["limit"] < LOOP_GOOD else None
+    return True if d["alarm"] >= LOOP_ALARM else False if not d["alarm"] else None
+
+
+def loop_text(d, kind):
+    unit = UNIT[d["unit"]]
+    now = fmt(d["now"], d["unit"]) if d["now"] is not None else "?"
+    sp = (" (setpoint %s)" % fmt(d["sp"], d["unit"])) if d["sp"] is not None else ""
+    out = (", regulator output %.0f %%" % d["output"]) if d["output"] is not None else ""
+    what = {"away": "further than %s %s from its setpoint for %.0f %% of the last %d h, up to %s %s away" % (
+                d["tol"], unit, 100 * (d["out"] or 0), LOOP_WINDOW // 3600, fmt(d["worst"], d["unit"]) if d["worst"] is not None else "?", unit),
+            "limit": "regulator output at 100 %% for %.0f %% of the last %d h: no margin left" % (100 * (d["limit"] or 0), LOOP_WINDOW // 3600),
+            "alarm": "controller alarm on for %d min of the last %d h" % (d["alarm"], LOOP_WINDOW // 3600)}[kind]
+    if kind == "away" and d["output"] is not None and abs(d["output"]) >= LIMIT:
+        what += ", its regulator at its limit (cannot bring it back)"
+    return "%s, %s: %s; now %s %s%s%s (%s)" % (PLACE.get(d["place"], d["place"]), d["label"], what, now, unit, sp, out, d["value"])
+
+
 def load(path="config/hvac.csv"):
     """The loops of the file, with the tolerances changed from what was learned (suai.tuning) laid over them."""
     import pathlib

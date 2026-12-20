@@ -1065,3 +1065,31 @@ def test_an_rga_without_spectrum_is_a_low_mail_apart_from_a_leak():
     assert set(got) == {"[SuAI] Air-leak watch: RGA without spectrum: North arm 1500 m (Gc4)",
                         "[SuAI] Air-leak watch: possible air leak: West arm 1500 m (Ge4)"}
     assert {s.split(": ")[1]: people.level_of(s)[0] for s in got} == {"RGA without spectrum": "LOW", "possible air leak": "HIGH"}
+
+
+def test_a_regulation_loop_away_from_its_setpoint_mails_once(tmp_path):
+    from suai import hvac, statuswatch as sw
+    tr = sw.Tracker(tmp_path / "s.sqlite")
+    row = lambda out, minutes=120: dict(place="OPT", label="Cold loop", value="HVAC_OPT_COLD_TE", unit="degC", tol="0.5", minutes=minutes,
+                                        out=out, worst=1.6, limit=1.0, setpoint="SP", alarm=0, now=19.4, sp=21.0, output=100.0)
+    due, still = tr.loop_check([row(0.0)], 1.8e9)                      # first check: all well
+    assert due == [] and still == []
+    due, still = tr.loop_check([row(0.95)], 1.8e9 + 600)
+    assert [k for k, _, _ in due] == ["loop:HVAC_OPT_COLD_TE:away"]
+    subject, body = sw.loops_mail(due, still, 1.8e9 + 600)
+    assert subject == "[SuAI] HVAC loops: OPT Cold loop" and "regulator at its limit (cannot bring it back)" in body
+    tr.loops_told(due, 1.8e9 + 600)
+    assert tr.loop_check([row(0.95)], 1.8e9 + 1200)[0] == []           # told: not again
+    assert tr.loop_check([row(0.7)], 1.8e9 + 1800)[0] == []            # in between: the episode stays open
+    tr.loop_check([row(0.2)], 1.8e9 + 2400)                            # back: episode closed
+    assert tr.loop_check([row(0.95)], 1.8e9 + 3000)[0] == []           # again within a day: not mailed
+    assert tr.loop_check([row(0.95)], 1.8e9 + 3000 + hvac.LOOP_REMAIL)[0]   # a day later: mailed
+
+
+def test_a_loop_already_wrong_at_the_first_check_is_not_mailed(tmp_path):
+    from suai import statuswatch as sw
+    tr = sw.Tracker(tmp_path / "s.sqlite")
+    row = dict(place="INJ", label="Supply pressure", value="HVAC_INJ_PRES_OUT", unit="Pa", tol="25", minutes=120, out=1.0, worst=168,
+               limit=1.0, setpoint="SP", alarm=0, now=82.5, sp=250.0, output=100.0)
+    due, still = tr.loop_check([row], 1.8e9)
+    assert due == [] and len(still) == 1 and still[0][4]
