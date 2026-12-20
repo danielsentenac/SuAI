@@ -436,7 +436,7 @@ RULES_CSS = """
 .rules form.set button{padding:3px 8px;margin:0}
 .rules .prop{background:rgba(200,140,0,.12);border-radius:4px;padding:4px 6px;display:block}
 nav.tasks-nav{display:flex;flex-wrap:nowrap;align-items:center;gap:6px} nav.tasks-nav a{padding:3px 9px;border:1px solid var(--line);border-radius:14px;text-decoration:none;white-space:nowrap;font-size:14px}
-nav.tasks-nav a.up{margin-left:0} nav.tasks-nav input#find{margin-left:auto;padding:3px 8px;flex:0 1 190px;min-width:90px;font:inherit;font-size:13px}
+nav.tasks-nav a.up{margin-left:0} #found{margin:6px 2px 0;font-size:13.5px} #found a{margin-right:2px} nav.tasks-nav input#find{margin-left:auto;padding:3px 8px;flex:0 1 190px;min-width:90px;font:inherit;font-size:13px}
 h3.part{font-size:17px;margin-top:22px;padding-top:10px;border-top:2px solid var(--line)}
 h3.part:first-of-type{border-top:0;margin-top:4px;padding-top:0}
 section.navbar{position:sticky;top:0;z-index:20;padding:8px 12px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
@@ -449,11 +449,54 @@ section.card[id], .rules tr[id]{scroll-margin-top:64px}
 
 FIND_JS = """<script>
 (function () {
-  var box = document.getElementById("find"); if (!box) { return; }
-  var rows = Array.prototype.slice.call(document.querySelectorAll("table.rules tbody tr"));
-  box.addEventListener("input", function () {
-    var q = box.value.trim().toLowerCase();
-    rows.forEach(function (r) { r.style.display = !q || r.textContent.toLowerCase().indexOf(q) >= 0 ? "" : "none"; });
+  var box = document.getElementById("find"), out = document.getElementById("found");
+  if (!box) { return; }
+  var cards = Array.prototype.slice.call(document.querySelectorAll("main section.card[id]"));
+  function block(div) {                          // a table with its heading and its explanation
+    var els = [div], e = div.previousElementSibling;
+    while (e && !(e.tagName === "DIV" && e.classList.contains("scroll"))) {
+      if (e.tagName === "H3" && e.classList.contains("part")) { break; }
+      els.push(e);
+      if (e.tagName === "H3") { break; }
+      e = e.previousElementSibling;
+    }
+    return els;
+  }
+  function show(els, on) { els.forEach(function (x) { x.style.display = on ? "" : "none"; }); }
+  function run() {
+    var q = box.value.trim().toLowerCase(), total = 0, where = [];
+    cards.forEach(function (c) {
+      var n = 0, h = c.querySelector("h2");
+      c.querySelectorAll("div.scroll").forEach(function (div) {
+        var k = 0;
+        div.querySelectorAll("tbody tr").forEach(function (r) {
+          var hit = !q || r.textContent.toLowerCase().indexOf(q) >= 0;
+          r.style.display = hit ? "" : "none"; if (hit) { k++; }
+        });
+        show(block(div), !q || k > 0); n += k;
+      });
+      c.querySelectorAll("h3.part").forEach(function (p) {      // a part with nothing left in it
+        var e = p.nextElementSibling, any = false;
+        while (e && !(e.tagName === "H3" && e.classList.contains("part"))) { if (e.style.display !== "none" && e.tagName === "DIV") { any = true; } e = e.nextElementSibling; }
+        p.style.display = !q || any ? "" : "none";
+        if (p.nextElementSibling && p.nextElementSibling.tagName === "P") { p.nextElementSibling.style.display = p.style.display; }
+      });
+      c.querySelectorAll(":scope > p.small").forEach(function (x) { x.style.display = q ? "none" : ""; });
+      c.style.display = !q || n > 0 ? "" : "none";
+      if (q && n > 0) { total += n; where.push('<a href="#' + c.id + '">' + (h ? h.textContent : c.id) + "</a> " + n); }
+    });
+    if (!q) { out.style.display = "none"; out.innerHTML = ""; return; }
+    out.style.display = "";
+    out.innerHTML = total ? "<b>" + total + " row" + (total > 1 ? "s" : "") + "</b> match &laquo;" + box.value.trim().replace(/[<&]/g, "") +
+                            "&raquo;: " + where.join(" &middot; ") + ' <a href="#" id="clear">show all</a>'
+                          : "Nothing matches &laquo;" + box.value.trim().replace(/[<&]/g, "") + '&raquo; <a href="#" id="clear">show all</a>';
+    var cl = document.getElementById("clear");
+    if (cl) { cl.addEventListener("click", function (e) { e.preventDefault(); box.value = ""; run(); }); }
+  }
+  var t; box.addEventListener("input", function () { clearTimeout(t); t = setTimeout(run, 150); });
+  box.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { box.value = ""; run(); }
+    if (e.key === "Enter") { e.preventDefault(); run(); var c = cards.filter(function (x) { return x.style.display !== "none"; })[0]; if (c && box.value.trim()) { c.scrollIntoView(); } }
   });
 })();
 </script>"""
@@ -517,7 +560,7 @@ def email_rules_page(out, data, now):
              "POWER SUPPLIES (UPS)": "Power (UPS)", "AIR CONDITIONING (HVAC)": "HVAC"}       # one line: full names in the tooltips
     nav = "".join('<a href="#%s" title="%s">%s</a>' % (TASK_TITLES[t][0] + ("-tanks" if t == "NITROGEN TANKS" else ""), TASK_TITLES[t][1], short[t])
                   for t in mailrules.TASK_ORDER)
-    body = '<section class="card navbar"><nav class="tasks-nav">%s<a href="#all" title="Every task">All tasks</a><input id="find" type="search" placeholder="Find a channel..." aria-label="Find a channel or a name"><a href="#" class="up">Top</a></nav></section>' % nav
+    body = '<section class="card navbar"><nav class="tasks-nav">%s<a href="#all" title="Every task">All tasks</a><input id="find" type="search" placeholder="Find a channel..." aria-label="Find a channel or a name"><a href="#" class="up">Top</a></nav><p id="found" style="display:none"></p></section>' % nav
     if know:
         body += ('<section class="card teach"><label for="who">Your name (required: every change says who made it; chosen among the people '
                  'registered on the <a href="settings.html">settings page</a>)</label>%s'
