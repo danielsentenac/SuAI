@@ -24,6 +24,7 @@ import numpy as np
 from .store import Store
 
 KPA = 1000.0                     # channels are in kPa, everything here in Pa
+HALL_SHARE = 0.5                 # share of the day the Main Hall is below outside before it is reported
 MIN_LEVEL = 20.0                 # rooms held less than this above the hall have no door signature to look for
 DROP, DROP_PA = 0.7, 15.0        # dip: overpressure below 70 % of its level and at least 15 Pa lower
 LEVEL_MIN = 60                   # level = median of the previous hour
@@ -494,7 +495,7 @@ def hall_state(days):
     """'negative' when the last judged day has the hall below outside for more than half of it."""
     if not days:
         return None
-    return "negative" if days[-1]["negative"] > 0.5 else "positive"
+    return "negative" if days[-1]["negative"] > HALL_SHARE else "positive"
 
 
 def analyse(store, rooms, t0, t1, thresholds=None):
@@ -970,6 +971,8 @@ def run(store, con, rooms, t0, t1, logbook=True, thresholds=None):
 
 
 def daily(args):
+    from . import tuning
+    tuning.apply_settings(args.data)                # thresholds changed on the Email rules page
     rooms = load_rooms(args.config)
     now = time.time()
     t0 = (now // 86400 - args.days) * 86400

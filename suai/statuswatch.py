@@ -882,7 +882,7 @@ def run(args):
                 places = mains.unsupplied(values)
                 if places:
                     supply_since = supply_since or t0
-                    if args.mail and not supply_mailed and t0 - supply_since >= 120:
+                    if args.mail and not supply_mailed and t0 - supply_since >= SUPPLY_AFTER:
                         try:
                             from . import mailer
                             mailer.send(mailer.load(args.mail), *supply_mail(supply_since, places, values))
@@ -953,7 +953,7 @@ def run(args):
                 # the changeover switch connects the buildings to nothing: mail after 2 min (a return to the grid can take 44 s)
                 if values[mains.SWITCH] == "2":
                     switch_since = switch_since or t0
-                    if args.mail and not switch_mailed and t0 - switch_since >= 120:
+                    if args.mail and not switch_mailed and t0 - switch_since >= SWITCH_AFTER:
                         try:
                             from . import mailer
                             mailer.send(mailer.load(args.mail), *switch_mail(switch_since, values))
@@ -1111,6 +1111,8 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
 HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Room", "Fuel")
 HVAC_AFTER = {"Boiler": 900, "Chilled water": 900, "Air compressor": 600, "Room": 1200, "Fuel": 60}
 REMAIL_AFTER = 6 * 3600
+SUPPLY_AFTER = 120  # s a building without its normal supply, its UPS output present, before a mail (generators: 40-60 s)
+SWITCH_AFTER = 120  # s the Technical Building changeover switch has not transferred before a mail
 LOST_TOGETHER = 60  # s: units of several tasks lost within this of each other share one mail (one cause)
 COMM_SILENT_AFTER = 600  # s a rack or an instrument may stay without communication before a mail
 GAPS_KEEP = 400 * 86400  # s of gap history kept (the weekly statistics look back one year)

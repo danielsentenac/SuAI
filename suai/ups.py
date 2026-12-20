@@ -42,16 +42,16 @@ def _units(rows, now, after, suffix):
     return out
 
 
-def on_battery(rows, now, after=ON_BATTERY_AFTER):
+def on_battery(rows, now, after=None):
     """rows: (event id, channel, start) of open "running on battery" events.
     Returns [(event id, UPS name, start)] of the units on battery for `after` seconds."""
-    return _units(rows, now, after, "_BATTERY_WORK_ST")
+    return _units(rows, now, ON_BATTERY_AFTER if after is None else after, "_BATTERY_WORK_ST")
 
 
-def silent(rows, now, after=SILENT_AFTER):
+def silent(rows, now, after=None):
     """rows: (event id, channel, start) of open events on communication statuses.
     Returns [(event id, UPS name, start)] of the UPS units that have not communicated for `after` seconds."""
-    return _units(rows, now, after, "_COM_ST")
+    return _units(rows, now, SILENT_AFTER if after is None else after, "_COM_ST")
 
 
 def devices(channels_file):

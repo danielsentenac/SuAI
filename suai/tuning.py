@@ -101,7 +101,10 @@ def catalogue(config=None):
 # Each watch lays the values in force over its constants when it starts (apply_settings); the status watch also when a
 # decision is taken.
 SETTINGS = (
-    ("VACUUM", "statuswatch.COMM_SILENT_AFTER", "a rack or an instrument silent this long before the mail", "s", "higher"),
+    ("ALL", "statuswatch.COMM_SILENT_AFTER", "a rack or an instrument silent this long before the mail", "s", "higher"),
+    ("ALL", "statuswatch.NODATA_AFTER", "a channel without data this long counts as lost (and mails where it is watched)", "s", "higher"),
+    ("ALL", "statuswatch.LOST_TOGETHER", "units of several tasks lost within this of each other share one mail", "s", "lower"),
+    ("ALL", "buffer.STALE", "the channel servlet gives no new data for this long", "s", "higher"),
     ("VACUUM", "pressurewatch.RATIO", "pressure watch: a gauge this many times above its usual level", "x", "higher"),
     ("VACUUM", "pressurewatch.HOLD", "pressure watch: for this long", "min", "higher"),
     ("VACUUM", "pressurewatch.UHV", "pressure watch: gauges followed when their usual reading is below", "mbar", "lower"),
@@ -114,13 +117,32 @@ SETTINGS = (
     ("VACUUM", "ventwatch.MARGIN", "venting air: a move this many times its usual size", "x", "higher"),
     ("VACUUM", "ventwatch.FLOOR.hum", "venting air: and at least this much humidity", "%RH", "higher"),
     ("VACUUM", "ventwatch.FLOOR.temp", "venting air: and at least this much temperature", "°C", "higher"),
+    ("CLEAN ROOMS", "cleanwatch.MIN_LEVEL", "a clean room held less than this above the Main Hall (daily level)", "Pa", "lower"),
+    ("CLEAN ROOMS", "cleanwatch.HALL_SHARE", "the Main Hall below outside for this share of the day", "", "higher"),
+    ("NITROGEN TANKS", "tanks.LOW", "a tank below this share of the highest level seen", "", "lower"),
+    ("POWER SUPPLIES (UPS)", "ups.ON_BATTERY_AFTER", "a UPS on battery this long before the mail", "s", "higher"),
+    ("POWER SUPPLIES (UPS)", "ups.SILENT_AFTER", "a UPS silent this long before the mail", "s", "higher"),
+    ("POWER SUPPLIES (UPS)", "statuswatch.SUPPLY_AFTER", "a building without its normal supply this long before the mail", "s", "higher"),
+    ("POWER SUPPLIES (UPS)", "statuswatch.SWITCH_AFTER", "the changeover switch not transferred this long before the mail", "s", "higher"),
+    ("AIR CONDITIONING (HVAC)", "statuswatch.HVAC_AFTER.Boiler", "a boiler beyond its threshold this long before the mail", "s", "higher"),
+    ("AIR CONDITIONING (HVAC)", "statuswatch.HVAC_AFTER.Chilled water", "a chiller beyond its threshold this long", "s", "higher"),
+    ("AIR CONDITIONING (HVAC)", "statuswatch.HVAC_AFTER.Air compressor", "compressed air beyond its threshold this long", "s", "higher"),
+    ("AIR CONDITIONING (HVAC)", "statuswatch.HVAC_AFTER.Room", "a room beyond its threshold this long", "s", "higher"),
+    ("AIR CONDITIONING (HVAC)", "statuswatch.HVAC_AFTER.Fuel", "the fuel beyond its threshold this long", "s", "higher"),
+    ("AIR CONDITIONING (HVAC)", "statuswatch.REMAIL_AFTER", "a reading mailed is not mailed again within", "s", "higher"),
+    ("AIR CONDITIONING (HVAC)", "cycles.MARGIN", "a cycling chiller judged on the reading itself beyond its usual top or bottom by", "°C", "higher"),
+    ("AIR CONDITIONING (HVAC)", "hvac.LOOP_WINDOW", "loops: judged over the last", "s", "higher"),
+    ("AIR CONDITIONING (HVAC)", "hvac.LOOP_BAD", "loops: away from the setpoint for this share of the window", "", "higher"),
+    ("AIR CONDITIONING (HVAC)", "hvac.LOOP_GOOD", "loops: the episode ends below this share", "", "lower"),
+    ("AIR CONDITIONING (HVAC)", "hvac.LOOP_ALARM", "loops: controller alarm on this long", "min", "higher"),
+    ("AIR CONDITIONING (HVAC)", "hvac.LOOP_REMAIL", "loops: a loop mailed is not mailed again within", "s", "higher"),
 )
 _ORIG = {}              # values written in the code, kept when a change is laid over them
 
 
 def _get(key):
     import importlib
-    mod, name, *sub = key.split(".")
+    mod, name, *sub = key.split(".", 2)
     v = getattr(importlib.import_module("suai." + mod), name)
     return v[sub[0]] if sub else v
 
@@ -138,7 +160,7 @@ def apply_settings(data=None):
     for _t, key, *_ in SETTINGS:
         if key not in over and key not in _ORIG:
             continue
-        mod, name, *sub = key.split(".")
+        mod, name, *sub = key.split(".", 2)
         m = importlib.import_module("suai." + mod)
         _ORIG.setdefault(key, _get(key))
         orig = _ORIG[key]
@@ -167,6 +189,8 @@ def check(cat, file, key, field, new):
     old = c["value"]
     if c.get("integer") and new != int(new):
         return "a whole number is needed"
+    if c.get("unit") == "" and file == "settings" and not 0 < new < 1:
+        return "a share between 0 and 1 is needed"
     if new == old:
         return "same value as the file"
     if c["kind"] == "status":

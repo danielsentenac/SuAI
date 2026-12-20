@@ -168,7 +168,7 @@ def mails():
     """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
     value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
     (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
-    from . import buffer, cleanwatch, hvac, leak, people, pressurewatch, statuswatch, tanks, ups, ventwatch
+    from . import buffer, cleanwatch, cycles, hvac, leak, people, pressurewatch, statuswatch, tanks, ups, ventwatch
     comm = statuswatch.COMM_SILENT_AFTER // 60
     nod = statuswatch.NODATA_AFTER // 60
     live = "status watch, every 10 s"
@@ -203,8 +203,8 @@ def mails():
                      "1 h window", "venting watch, every 10 min", "suai/ventwatch.py")] + com("VACUUM", "")[:1],
         "CLEAN ROOMS": [m("Clean room ...: NO OVERPRESSURE against the Main Hall", "the daily level of a clean room above the Main Hall falls below",
                           "%g Pa" % cleanwatch.MIN_LEVEL, "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py"),
-                        m("Central Building Main Hall BELOW outside pressure", "the Main Hall below outside for more than half of the last day",
-                          "50 % of the day", "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py"),
+                        m("Central Building Main Hall BELOW outside pressure", "the Main Hall below outside for more than a share of the last day",
+                          "%.0f %% of the day" % (100 * cleanwatch.HALL_SHARE), "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py"),
                         m("Particle counter ...: FLOW ERROR", "a particle counter in an error state (flow, laser...)", "any error state",
                           "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py")] + com("CLEAN ROOMS", ""),
         "O2 SENSORS": com("O2 SENSORS", ""),
@@ -212,22 +212,22 @@ def mails():
                              "%.0f %%" % (100 * tanks.LOW), "next daily run", "tank watch, every day at 03:30", "suai/tanks.py")] + com("NITROGEN TANKS", "")[1:],
         "POWER SUPPLIES (UPS)": [m("UPS on battery: ...", "a UPS runs on its battery", "battery work status on", "%d min" % (ups.ON_BATTERY_AFTER // 60), live, "suai/ups.py"),
                                  m("POWER: ... on batteries, no generator", "a building without its normal supply while its UPS output is present",
-                                   "mains below its usual level", "2 min", live, "suai/statuswatch.py"),
+                                   "mains below its usual level", "%g min" % (statuswatch.SUPPLY_AFTER / 60), live, "suai/statuswatch.py"),
                                  m("POWER: Technical Building changeover switch did not transfer", "the Technical Building changeover switch did not transfer to the generator",
-                                   "switch state 2", "2 min", live, "suai/statuswatch.py"),
+                                   "switch state 2", "%g min" % (statuswatch.SWITCH_AFTER / 60), live, "suai/statuswatch.py"),
                                  m("UPS not communicating: ...", "a UPS does not answer the UPS server", "communication status", "%d min" % (ups.SILENT_AFTER // 60), live, "suai/ups.py"),
                                  m("UPS server: N of M UPS not communicating", "several UPS do not answer at once", "communication status",
                                    "%d min" % (ups.SILENT_AFTER // 60), live, "suai/ups.py")] + com("POWER SUPPLIES (UPS)", "")[1:],
         "AIR CONDITIONING (HVAC)": [m("HVAC: ...", "a reading beyond its threshold (table below); a chiller that cycles by design is judged on its mean "
-                                      "over one learned cycle, or on the reading itself 1 °C beyond its usual top or bottom",
-                                      "per reading, below", "boilers and chilled water %d min, compressed air %d min, rooms %d min, fuel %d min" % (
-                                          hv["Boiler"] // 60, hv["Air compressor"] // 60, hv["Room"] // 60, hv["Fuel"] // 60),
-                                      live + "; a reading mailed is not mailed again within %d h" % (statuswatch.REMAIL_AFTER // 3600), "config/status_rules.csv"),
+                                      "over one learned cycle, or on the reading itself %g °C beyond its usual top or bottom" % cycles.MARGIN,
+                                      "per reading, below", "boilers %g min, chilled water %g min, compressed air %g min, rooms %g min, fuel %g min" % (
+                                          hv["Boiler"] / 60, hv["Chilled water"] / 60, hv["Air compressor"] / 60, hv["Room"] / 60, hv["Fuel"] / 60),
+                                      live + "; a reading mailed is not mailed again within %g h" % (statuswatch.REMAIL_AFTER / 3600), "config/status_rules.csv"),
                                     m("HVAC loops: ...", "a regulation loop (temperature, humidity or pressure of a building or a laboratory) further than its "
                                       "tolerance from its setpoint (tolerances below), or its controller alarm on",
-                                      "%.0f %% of the last %d h away; alarm %d min" % (100 * hvac.LOOP_BAD, hvac.LOOP_WINDOW // 3600, hvac.LOOP_ALARM),
-                                      "%d h window" % (hvac.LOOP_WINDOW // 3600), "status watch, every %d min; a loop mailed is not mailed again within %d h" % (
-                                          hvac.LOOP_EVERY // 60, hvac.LOOP_REMAIL // 3600), "config/hvac.csv")] + com("AIR CONDITIONING (HVAC)", "")[1:],
+                                      "%.0f %% of the last %g h away; alarm %d min" % (100 * hvac.LOOP_BAD, hvac.LOOP_WINDOW / 3600, hvac.LOOP_ALARM),
+                                      "%g h window" % (hvac.LOOP_WINDOW / 3600), "status watch, every %d min; a loop mailed is not mailed again within %g h" % (
+                                          hvac.LOOP_EVERY // 60, hvac.LOOP_REMAIL / 3600), "config/hvac.csv")] + com("AIR CONDITIONING (HVAC)", "")[1:],
         "ALL": [m("Lost at once at HH:MM UTC: ...", "units of several tasks stop within one minute (one cause: network or power of an area): "
                   "one mail for all, in place of one per task; the losses of that minute are not mailed again",
                   "%d s apart at most" % statuswatch.LOST_TOGETHER, "%d min" % comm, live, "suai/statuswatch.py"),
@@ -257,8 +257,22 @@ def cleanroom_sizes(data=None, file="cleanroom_thresholds.csv"):
     return out
 
 
-MAIL_OF = {"statuswatch": "Vacuum: not communicating", "pressurewatch": "Pressure watch", "leak": "Air-leak watch: possible air leak",
-           "ventwatch": "Tower venting"}
+MAIL_OF = {"pressurewatch": "Pressure watch", "leak": "Air-leak watch: possible air leak", "ventwatch": "Tower venting",
+           "cleanwatch.MIN_LEVEL": "Clean room ...: NO OVERPRESSURE", "cleanwatch.HALL_SHARE": "Central Building Main Hall BELOW outside",
+           "tanks": "Nitrogen tank ...: LEVEL LOW", "ups.ON_BATTERY_AFTER": "UPS on battery", "ups.SILENT_AFTER": "UPS not communicating",
+           "statuswatch.SUPPLY_AFTER": "POWER: ... on batteries", "statuswatch.SWITCH_AFTER": "POWER: changeover switch",
+           "statuswatch.HVAC_AFTER": "HVAC: ...", "statuswatch.REMAIL_AFTER": "HVAC: ...", "cycles": "HVAC: ...", "hvac": "HVAC loops",
+           "statuswatch.COMM_SILENT_AFTER": "...: not communicating", "statuswatch.NODATA_AFTER": "...: no data",
+           "statuswatch.LOST_TOGETHER": "Lost at once", "buffer": "Channel servlet frozen"}
+
+
+def mail_of(key):
+    """The mail a threshold of the code belongs to: the longest prefix of its key in MAIL_OF."""
+    parts = key.split(".")
+    for n in range(len(parts), 0, -1):
+        if ".".join(parts[:n]) in MAIL_OF:
+            return MAIL_OF[".".join(parts[:n])]
+    return ""
 
 
 def code_settings(data=None):
@@ -284,7 +298,7 @@ def code_settings(data=None):
         hist = [(_day(r["decided"] or r["created"]), tuning.fmt(r["new"]), "in force until then (%s), reverted%s" % (
                     "set by a person" if r["source"] == "person" else "suggested by SuAI", " by %s" % r["who"] if r["who"] else ""))
                 for r in sorted(mine, key=lambda r: r["decided"] or r["created"]) if r["state"] == "reverted"]
-        out[task].append(dict(key=key, mail=MAIL_OF.get(key.split(".")[0], ""), label=label, unit=unit,
+        out[task].append(dict(key=key, mail=mail_of(key), label=label, unit=unit,
                               now=tuning.fmt(act["new"]) if act else tuning.fmt(c["value"]), code=tuning.fmt(c["value"]),
                               active=act, proposal=prop, history=hist))
     return out

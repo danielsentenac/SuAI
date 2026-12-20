@@ -472,6 +472,21 @@ def email_rules_page(out, data, now):
             tuning.fmt(c["new"]), "SuAI, learned from the readings" if c["source"] == "learned" else "the language model" if c["source"] == "thor" else c["source"],
             stamp(c["created"], "%d %b"), esc(c["basis"] or ""), decide(c, ("tune-accept", "Accept", "yes"), ("tune-refuse", "Refuse", "no")))
 
+    def codes_table(cs):
+        if not cs:
+            return ""
+        trs = "".join(('<tr id="t-%s"><td><b>%s</b></td><td>%s<br><code class=small>%s</code></td><td class="v">%s %s</td><td class="small">%s%s</td>'
+                       '<td class="h">%s</td><td>%s</td><td>%s</td></tr>') % (
+            esc(c["key"]), esc(c["mail"]), esc(c["label"]), esc(c["key"]), esc(c["now"]), esc(c["unit"]),
+            ("set by %s, %s%s" % (c["active"]["who"] or "a person", stamp(c["active"]["decided"], "%d %b %Y"),
+                                  (": " + c["active"]["basis"]) if c["active"]["basis"] else "")) if c["active"] else "written in the code",
+            decide(c["active"], ("tune-revert", "Back to %s" % c["code"], "no")) if c["active"] else "",
+            "<br>".join("%s: <b>%s</b> %s" % (esc(w), esc(v), esc(x)) for w, v, x in c["history"]) or "&ndash;",
+            proposal(c["proposal"]), setter("settings", c["key"], "value", c["now"])) for c in cs)
+        return ('<h3>Thresholds of these mails: %d</h3><div class="scroll"><table class="list rules"><thead><tr><th>Mail</th><th>Threshold</th><th>Now</th>'
+                '<th>Set by</th><th>Earlier values</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (
+            len(cs), "Change" if know else "", trs)
+
     nav = "".join('<a href="#%s">%s</a>' % (TASK_TITLES[t][0] + ("-tanks" if t == "NITROGEN TANKS" else ""), TASK_TITLES[t][1]) for t in mailrules.TASK_ORDER)
     body = '<section class="card navbar"><nav class="tasks-nav">%s<a href="#all">Every task</a><a href="#" class="up">Top</a></nav></section>' % nav
     if know:
@@ -497,19 +512,7 @@ def email_rules_page(out, data, now):
                '<th>Threshold</th><th>After</th><th>Level</th><th>Checked by</th><th>Set in</th></tr></thead><tbody>%s</tbody></table></div>') % (
             len(ms), "".join('<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s</td><td>%s<br><span class="small">%s</span></td><td class="small">%s</td><td><code>%s</code></td></tr>' % (
                 esc(x["subject"]), esc(x["when"]), esc(x["value"]), esc(x["after"]), esc(x["level"]), esc(x["once"]), esc(x["watch"]), esc(x["where"])) for x in ms))
-        cs = codes.get(t, [])
-        if cs:
-            trs = "".join(('<tr id="t-%s"><td><b>%s</b></td><td>%s<br><code class=small>%s</code></td><td class="v">%s %s</td><td class="small">%s%s</td>'
-                           '<td class="h">%s</td><td>%s</td><td>%s</td></tr>') % (
-                esc(c["key"]), esc(c["mail"]), esc(c["label"]), esc(c["key"]), esc(c["now"]), esc(c["unit"]),
-                ("set by %s, %s%s" % (c["active"]["who"] or "a person", stamp(c["active"]["decided"], "%d %b %Y"),
-                                      (": " + c["active"]["basis"]) if c["active"]["basis"] else "")) if c["active"] else "written in the code",
-                decide(c["active"], ("tune-revert", "Back to %s" % c["code"], "no")) if c["active"] else "",
-                "<br>".join("%s: <b>%s</b> %s" % (esc(w), esc(v), esc(x)) for w, v, x in c["history"]) or "&ndash;",
-                proposal(c["proposal"]), setter("settings", c["key"], "value", c["now"])) for c in cs)
-            sec += ('<h3>Thresholds of these mails: %d</h3><div class="scroll"><table class="list rules"><thead><tr><th>Mail</th><th>Threshold</th><th>Now</th>'
-                    '<th>Set by</th><th>Earlier values</th><th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (
-                len(cs), "Change" if know else "", trs)
+        sec += codes_table(codes.get(t, []))
         if t == "O2 SENSORS":
             sec += ('<p class="small"><b>No mail on the oxygen readings themselves:</b> a reading below %g %%, a drift or a sensor near its end of life are on the '
                     'task page and in the weekly report only. The O2 safety system of the site raises its own alarms.</p>') % __import__("suai.o2watch", fromlist=["x"]).LOW
@@ -545,8 +548,8 @@ def email_rules_page(out, data, now):
     body += ('<section class="card" id="all"><h2>Every task</h2><div class="scroll"><table class="list"><thead><tr><th>Mail</th><th>Sent when</th><th>After</th>'
              '<th>Level</th></tr></thead><tbody>%s</tbody></table></div><p class="small">The level of a mail comes from its subject (<code>config/alert_levels.csv</code>): '
              'a person registered at HIGH receives only the HIGH mails, at MEDIUM the HIGH and MEDIUM ones, at LOW all of them. A mail marked "once a week" is not sent '
-             'again with the same subject in the same week (Monday to Sunday). Every mail, sent or not, is listed in the alerts card of its task page.</p></section>') % "".join(
-        "<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s<br><span class=small>%s</span></td></tr>" % (esc(x["subject"]), esc(x["when"]), esc(x["after"]), esc(x["level"]), esc(x["once"])) for x in mails["ALL"])
+             'again with the same subject in the same week (Monday to Sunday). Every mail, sent or not, is listed in the alerts card of its task page.</p>%s</section>') % ("".join(
+        "<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s<br><span class=small>%s</span></td></tr>" % (esc(x["subject"]), esc(x["when"]), esc(x["after"]), esc(x["level"]), esc(x["once"])) for x in mails["ALL"]), codes_table(codes.get("ALL", [])))
     n = sum(len(v) for v in th.values())
     waiting = sum(1 for v in th.values() for r in v if r["proposal"]) + sum(1 for x in sizes + tols if x[5])
     lead = ("What sends a mail, task by task: the mails and what triggers them, then the %d thresholds (with their earlier values and SuAI's "

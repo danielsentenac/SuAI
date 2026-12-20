@@ -72,6 +72,8 @@ class MinuteAccumulator:
 
 
 def run(args):
+    from . import tuning
+    tuning.apply_settings(args.data)                # thresholds changed on the Email rules page
     names = load_channels(args.channels)
     extra = []
     if args.rules:                                   # the status watch's channels: read here, given to it, not stored
@@ -189,7 +191,7 @@ class Watchdog:
     """Mails once when the servlet has given no new data for STALE seconds (frozen or not answering), once when it
     comes back. `send(subject, body)` does the mailing (in a thread, so the polling is never held up)."""
 
-    def __init__(self, url, send, stale=STALE, now=None):
+    def __init__(self, url, send, stale=None, now=None):
         self.url, self.send, self.stale = url, send, stale
         self.fresh = now if now is not None else time.time()
         self.gps = None
@@ -207,7 +209,7 @@ class Watchdog:
 
     def problem(self, now, why):
         self.why = why
-        if self.down is None and now - self.fresh >= self.stale:
+        if self.down is None and now - self.fresh >= (STALE if self.stale is None else self.stale):
             self.down = now
             self.send("[SuAI] Channel servlet frozen: no new data for %.0f min" % ((now - self.fresh) / 60),
                       "The channel servlet %s has given no new data since %s (%s).\n"

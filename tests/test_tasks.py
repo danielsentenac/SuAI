@@ -1116,3 +1116,25 @@ def test_a_threshold_of_the_code_is_changed_and_reverted_on_the_page(tmp_path, m
     finally:
         db.close()
         pressurewatch.HOLD = 10
+
+
+def test_the_hvac_delay_of_a_kind_and_a_share_are_changed_on_the_page(tmp_path, monkeypatch):
+    from suai import mailrules, statuswatch, tanks, tuning
+    monkeypatch.setenv("SUAI_DATA", str(tmp_path))
+    db = tuning.open_db(str(tmp_path))
+    i = tuning.propose(db, "settings", "statuswatch.HVAC_AFTER.Chilled water", "value", 1800, "x", source="person")
+    assert tuning.propose(db, "settings", "tanks.LOW", "value", 0.0, "x", source="person") is None        # a share: 0 < x < 1
+    j = tuning.propose(db, "settings", "tanks.LOW", "value", 0.2, "x", source="person")
+    tuning.decide(db, i, "active", "A. Person")
+    tuning.decide(db, j, "active", "A. Person")
+    try:
+        tuning.apply_settings(str(tmp_path))
+        assert statuswatch.HVAC_AFTER["Chilled water"] == 1800 and tanks.LOW == 0.2
+        assert "chilled water 30 min" in mailrules.mails()["AIR CONDITIONING (HVAC)"][0]["after"]
+        for k in (i, j):
+            tuning.decide(db, k, "reverted", "A. Person")
+        tuning.apply_settings(str(tmp_path))
+        assert statuswatch.HVAC_AFTER["Chilled water"] == 900 and tanks.LOW == 0.15
+    finally:
+        db.close()
+        statuswatch.HVAC_AFTER["Chilled water"], tanks.LOW = 900, 0.15

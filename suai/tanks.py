@@ -224,6 +224,8 @@ def seed(args):
 
 
 def daily(args):
+    from . import tuning
+    tuning.apply_settings(args.data)                # thresholds changed on the Email rules page
     now = time.time()
     con, names = open_db(args.data), channels()
     m = Store(args.data).read_minutes(names, now - args.days * 86400, now)
