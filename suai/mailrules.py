@@ -274,7 +274,9 @@ def mails():
                                       "%g h window" % (hvac.LOOP_WINDOW / 3600), "status watch, every %d min; a loop mailed is not mailed again within %g h" % (
                                           hvac.LOOP_EVERY // 60, hvac.LOOP_REMAIL / 3600), "config/hvac.csv")] + com("AIR CONDITIONING (HVAC)", "")[1:],
         "ALL": [m("Lost at once at HH:MM UTC: ...", "units of several tasks stop within one minute (one cause: network or power of an area): "
-                  "one mail for all, in place of one per task; the losses of that minute are not mailed again",
+                  "one mail for all, in place of one per task; the losses of that minute are not mailed again. Found when SuAI "
+                  "comes back from a time without readings, the mail is \"Found missing after SuAI's N min without readings\": "
+                  "when they stopped is unknown",
                   "%d s apart at most" % statuswatch.LOST_TOGETHER, "%d min" % comm, live, "suai/statuswatch.py"),
                 m("Channel servlet frozen: no new data for N min", "SuAI receives no new data at all", "no new value", "%d min" % (buffer.STALE // 60),
                   "buffer, continuously", "suai/buffer.py"),

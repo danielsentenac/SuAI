@@ -19,6 +19,7 @@ Air-leak watch: RGA without spectrum*;LOW;no;an analyser that gives no spectrum 
 Air-leak watch: alarm ended*;LOW;no;
 Air-leak watch*;HIGH;no;each leak mailed once by the leak watch
 Lost at once*;MEDIUM;yes;units of several tasks lost in the same minute: one cause (network or power of an area)
+Found missing after SuAI's*;MEDIUM;yes;losses found when SuAI came back from a time without readings: when they stopped is unknown
 Channel servlet frozen*;HIGH;yes;SuAI blind: no new data
 Pressure watch*;MEDIUM;no;each episode mailed once by the pressure watch
 Tower venting:*venting change*;MEDIUM;no;venting started or stopped: tower may be in air

@@ -1299,3 +1299,20 @@ def test_a_ups_on_battery_running_low_is_mailed_once_a_day(tmp_path):
     assert "on battery 2 times today, from 08:00, 08:30" in body and "that network goes down" in body
     tr.battery_low_told(["N1500_UPS1"], t0 + 2400)
     assert tr.battery_low_due(t0 + 3000, {"N1500_UPS1": 20}) == []                 # once a day
+
+
+def test_losses_found_after_suai_was_blind_are_not_dated_to_its_return(tmp_path):
+    """22 Dec 2026: SuAI offline 14:33-15:07; the RGA1500N losses were mailed "Lost at once at 15:07: one cause is likely"."""
+    from suai import statuswatch as sw
+    tr = sw.Tracker(tmp_path / "s.sqlite")
+    a, b = 1797897600.0 + 52380, 1797897600.0 + 54474               # 22 Dec 14:33:00 - 15:07:54
+    tr.note_blind(a, b)
+    assert tr.blind_at(b + 2) == (a, b) and tr.blind_at(b + 600) is None
+    parts = [sw.ups_silent_mail([(1, "RGA_N1500_UPS", b + 2)], 38, {}, {}, (), tr.blind_at(b + 2))]
+    subject, body = sw.together_mail(b + 2, parts, [("VAC_RGA1500N_M3_COMST", "RGA1500N M3", "VACUUM", b + 2)], tr.blind_at(b + 2))
+    assert str(subject).startswith("[SuAI] Found missing after SuAI's 35 min without readings: RGA_N1500_UPS")
+    assert "stopped at some time between" in body and "14:33 and 15:07 UTC" in body and "one cause is likely" not in body
+    from suai import people
+    assert people.level_of(subject)[0] == "MEDIUM"
+    subject, body = sw.together_mail(b + 2, parts, [])
+    assert str(subject).startswith("[SuAI] Lost at once at 15:07 UTC") and "one cause is likely" in body

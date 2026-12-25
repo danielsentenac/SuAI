@@ -299,6 +299,19 @@ class Tracker:
             "SELECT 1 FROM events WHERE channel LIKE 'INF_%UPS%_BATTERY_WORK_ST' AND kind='anomaly' AND start BETWEEN ? AND ?"
             " AND (end IS NULL OR end > ?) LIMIT 1", (t - CUT_NEAR, t + CUT_NEAR, now - CUT_AFTER)).fetchone() is not None
 
+    def note_blind(self, start, end):
+        """SuAI read nothing from start to end: what it finds missing at end stopped at some time in between."""
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('blind', ?)", ("%r|%r" % (start, end),))
+        self.db.commit()
+
+    def blind_at(self, t):
+        """(start, end) of the blind spell that ended within a minute of t, else None."""
+        row = self.db.execute("SELECT value FROM meta WHERE key='blind'").fetchone()
+        if not row:
+            return None
+        a, b = (float(x) for x in row[0].split("|"))
+        return (a, b) if abs(t - b) <= 60 else None
+
     def announce(self, rows):
         """Data losses mailed before they last NODATA_AFTER (with units lost in the same minute): [(channel, start)]."""
         self.db.executemany("INSERT OR REPLACE INTO meta VALUES (?, ?)", [("told:" + ch, repr(start)) for ch, start in rows])
@@ -608,7 +621,7 @@ def installed_counters(path="config/particle_counters.csv"):
     return _COUNTERS
 
 
-def comm_mail(task, due, every, rules, values):
+def comm_mail(task, due, every, rules, values, blind=None):
     """Mail of a task when some of its units stop communicating. due and every: rows of Tracker.comm_silent."""
     from . import status
     day = lambda t: time.strftime("%d %b %Y %H:%M", time.gmtime(t))
@@ -679,7 +692,7 @@ def comm_mail(task, due, every, rules, values):
                 out.append("  %s: %s" % (what(e), state(e, e[7] if told else None)))
         return out
 
-    lines += grouped(due, False)
+    lines = (blind_note(blind) if blind else []) + lines + grouped(due, False)
     if rest:
         lines += ["", "Also not communicating:"] + grouped(rest, True)
     if only_data:
@@ -727,9 +740,18 @@ def short_names(named, what):
     return res
 
 
-def together_mail(s0, parts, more):
+def blind_note(blind):
+    """Lines for a mail on losses found when SuAI came back from a blind spell (Tracker.blind_at)."""
+    a, b = blind
+    return ["Found missing when SuAI came back at %s UTC after %.0f min without readings: they stopped at some time between"
+            % (time.strftime("%H:%M:%S", time.gmtime(b)), (b - a) / 60),
+            "%s and %s UTC, not at the time given below." % (time.strftime("%H:%M", time.gmtime(a)), time.strftime("%H:%M", time.gmtime(b))), ""]
+
+
+def together_mail(s0, parts, more, blind=None):
     """One mail for units of several tasks lost in the same minute. parts: [(subject, body)] of the mails each task
-    would have sent; more: [(channel, label, task, start)] lost in that minute, before their NODATA_AFTER."""
+    would have sent; more: [(channel, label, task, start)] lost in that minute, before their NODATA_AFTER.
+    blind: (start, end) when they were found at SuAI's return from a blind spell (Tracker.blind_at)."""
     from . import instability
     hm = lambda t: time.strftime("%H:%M:%S", time.gmtime(t))
     names = []
@@ -741,9 +763,13 @@ def together_mail(s0, parts, more):
         tail = tail.split(": ", 1)[1] if tail.startswith(("not communicating", "no data")) else tail
         names.append(re.sub(r" \(\d+ in all\)$|; already silent: .*$", "", tail))
     names += [lab.split(" without")[0] for _, lab, _, _ in more]
-    lines = ["These stopped within one minute of %s UTC (%s): one cause is likely, the network or the power" % (
-                 hm(s0), time.strftime("%d %b %Y", time.gmtime(s0))),
-             "of the place they share. Each task follows; nothing of this loss will be mailed again.", ""]
+    if blind:
+        lines = blind_note(blind)[:2] + ["SuAI was blind meanwhile: whether they stopped together is unknown. Each task follows;",
+                                         "nothing of this loss will be mailed again.", ""]
+    else:
+        lines = ["These stopped within one minute of %s UTC (%s): one cause is likely, the network or the power" % (
+                     hm(s0), time.strftime("%d %b %Y", time.gmtime(s0))),
+                 "of the place they share. Each task follows; nothing of this loss will be mailed again.", ""]
     for subject, body in parts:
         lines += ["=" * 8 + " " + subject.replace("[SuAI] ", "", 1), body.rstrip(), ""]
     if more:
@@ -754,7 +780,9 @@ def together_mail(s0, parts, more):
                                                           ", process %s" % unit if unit and unit != ch else "", hm(start)))
     from .people import Subject
     shown = ", ".join(names[:5]) + (" and %d more" % (len(names) - 5) if len(names) > 5 else "")
-    return Subject("[SuAI] Lost at once at %s UTC: %s" % (time.strftime("%H:%M", time.gmtime(s0)), shown), "Lost at once", names), \
+    head = ("[SuAI] Found missing after SuAI's %.0f min without readings: %s" % ((blind[1] - blind[0]) / 60, shown) if blind
+            else "[SuAI] Lost at once at %s UTC: %s" % (time.strftime("%H:%M", time.gmtime(s0)), shown))
+    return Subject(head, "Lost at once", names), \
         "\n".join(lines) + "\n"
 
 
@@ -789,7 +817,7 @@ def loops_mail(due, still, now, recur=None):
     return Subject(subject, "HVAC loops", names), "\n".join(lines) + "\n"
 
 
-def ups_silent_mail(units, total, desc, values, others=()):
+def ups_silent_mail(units, total, desc, values, others=(), blind=None):
     """Mail sent when UPS units stop communicating with the UPS server. units: [(event id, name, start)] newly silent;
     others: [(event id, name, start, preexisting, announced at)] of the units already silent, listed too so that the
     mail gives every unit not communicating now."""
@@ -810,7 +838,7 @@ def ups_silent_mail(units, total, desc, values, others=()):
         return out
 
     many = silent >= max(3, total // 2)
-    lines = ["NEWLY NOT COMMUNICATING: these UPS units have not communicated with the UPS server (UpsServer3) for more than %d minutes:" % (
+    lines = (blind_note(blind) if blind else []) + ["NEWLY NOT COMMUNICATING: these UPS units have not communicated with the UPS server (UpsServer3) for more than %d minutes:" % (
                  ups.SILENT_AFTER // 60), ""]
     pre = {o[0] for o in others if o[3]}
     for i, u, start in units:
@@ -998,6 +1026,7 @@ def run(args):
     dms_mtime = lambda: dms.default_path().stat().st_mtime if dms.default_path().exists() else 0
     tuned, tuned_check = (tuning.version(root), dms_mtime()), 0.0
     tuning.apply_settings(root)                                 # thresholds changed on the Email rules page
+    last_ok = None                                              # time of the last reading from the buffer
     while True:
         t0 = time.time()
         if t0 - tuned_check >= 60:                              # a limit accepted or reverted on the knowledge page
@@ -1009,6 +1038,11 @@ def run(args):
                 log.info("limits changed (knowledge page or DMS copy): rules reloaded")
         try:
             vals, _gps = jchv.latest(names)                    # the buffer's reading: one servlet session for SuAI
+            if last_ok is not None and t0 - last_ok > BLIND_AFTER:
+                tracker.note_blind(last_ok, t0)
+                log.warning("no reading from %s to %s UTC: losses found now stopped in between",
+                            time.strftime("%H:%M:%S", time.gmtime(last_ok)), time.strftime("%H:%M:%S", time.gmtime(t0)))
+            last_ok = t0
             if skip:
                 skip -= 1
             else:
@@ -1094,7 +1128,7 @@ def run(args):
                             from . import mailer
                             parts = ([ups_silent_mail(quiet, ups_total, ups_desc, values, tracker.ups_silent_all())] if quiet else []) + [
                                 comm_mail(task, due, every, rules, values) for task, (due, every) in comm.items()]
-                            mailer.send(mailer.load(args.mail), *together_mail(together[0], parts, together[1]))
+                            mailer.send(mailer.load(args.mail), *together_mail(together[0], parts, together[1], tracker.blind_at(together[0])))
                             tracker.mark_mailed([i for i, _, _ in quiet] + [e[0] for due, _ in comm.values() for e in due], t0)
                             tracker.announce([(ch, start) for ch, _, _, start in together[1]])
                         except Exception as exc:
@@ -1104,7 +1138,8 @@ def run(args):
                     if quiet:
                         try:
                             from . import mailer
-                            mailer.send(mailer.load(args.mail), *ups_silent_mail(quiet, ups_total, ups_desc, values, tracker.ups_silent_all()))
+                            mailer.send(mailer.load(args.mail), *ups_silent_mail(quiet, ups_total, ups_desc, values, tracker.ups_silent_all(),
+                                                                                 tracker.blind_at(min(s for _, _, s in quiet))))
                             tracker.mark_mailed([i for i, _, _ in quiet], t0)
                         except Exception as exc:
                             ups_retry = t0 + 600
@@ -1114,7 +1149,7 @@ def run(args):
                     for task, (due, every) in (comm if args.mail else {}).items():
                         try:
                             from . import mailer
-                            mailer.send(mailer.load(args.mail), *comm_mail(task, due, every, rules, values))
+                            mailer.send(mailer.load(args.mail), *comm_mail(task, due, every, rules, values, tracker.blind_at(min(e[5] for e in due))))
                             tracker.mark_mailed([e[0] for e in due], t0)
                         except Exception as exc:
                             ups_retry = t0 + 600
@@ -1330,6 +1365,7 @@ COMM_SILENT_AFTER = 600  # s a rack or an instrument may stay without communicat
 GAPS_KEEP = 400 * 86400  # s of gap history kept (the weekly statistics look back one year)
 NODATA_AFTER = 1800  # s without data before it counts as a change (a producer restart is shorter)
 CUT_NEAR, CUT_AFTER = 180, 900  # s: a meter lost within CUT_NEAR of a UPS going on battery waits for the end of it + CUT_AFTER
+BLIND_AFTER = 120  # s without a reading from the buffer after which SuAI was blind (its network, the servlet, a restart)
 RACK_GRACE = 3600  # s: the instruments of a rack announced and back since less than this have no mail of their own
 CHAIN_GAP = 120  # s: events of a channel closer than this belong to one episode (a status flickering to NOTEXIST)
 TASKS = (
