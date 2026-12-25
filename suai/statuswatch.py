@@ -693,8 +693,14 @@ def comm_mail(task, due, every, rules, values, blind=None):
         return out
 
     lines = (blind_note(blind) if blind else []) + lines + grouped(due, False)
+    old_t = max(e[5] for e in due) - OLD_SILENCE             # older than a week before the newest loss
+    recent, old = [e for e in rest if e[5] >= old_t], [e for e in rest if e[5] < old_t]
     if rest:
-        lines += ["", "Also not communicating:"] + grouped(rest, True)
+        lines += ["", "Also not communicating:"] + grouped(recent, True)
+    if old:                                  # silent for long: one line, not the same block in every mail
+        olds = [name(e) for e in sorted(old, key=lambda e: e[5])]
+        lines.append("  and %d silent since before %s: %s (weekly report)" % (
+            len(olds), time.strftime("%d %b", time.gmtime(old_t)), ", ".join(olds[:6]) + (" and %d more" % (len(olds) - 6) if len(olds) > 6 else "")))
     if only_data:
         lines += ["", "While these channels have no data, what they measure is unknown and the alerts on them cannot fire.", "",
                   "Check that the process publishing them runs."]
@@ -1365,6 +1371,7 @@ COMM_SILENT_AFTER = 600  # s a rack or an instrument may stay without communicat
 GAPS_KEEP = 400 * 86400  # s of gap history kept (the weekly statistics look back one year)
 NODATA_AFTER = 1800  # s without data before it counts as a change (a producer restart is shorter)
 CUT_NEAR, CUT_AFTER = 180, 900  # s: a meter lost within CUT_NEAR of a UPS going on battery waits for the end of it + CUT_AFTER
+OLD_SILENCE = 7 * 86400  # s: units silent longer than this are folded into one line in the mails of new silences
 BLIND_AFTER = 120  # s without a reading from the buffer after which SuAI was blind (its network, the servlet, a restart)
 RACK_GRACE = 3600  # s: the instruments of a rack announced and back since less than this have no mail of their own
 CHAIN_GAP = 120  # s: events of a channel closer than this belong to one episode (a status flickering to NOTEXIST)

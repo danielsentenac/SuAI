@@ -1316,3 +1316,18 @@ def test_losses_found_after_suai_was_blind_are_not_dated_to_its_return(tmp_path)
     assert people.level_of(subject)[0] == "MEDIUM"
     subject, body = sw.together_mail(b + 2, parts, [])
     assert str(subject).startswith("[SuAI] Lost at once at 15:07 UTC") and "one cause is likely" in body
+
+
+def test_old_silences_are_folded_into_one_line():
+    """Each vacuum mail listed the units silent since 11-14 Dec 2026 again ("20 in all")."""
+    import time as _t
+    from suai import statuswatch as sw
+    now = _t.time()
+    row = lambda i, ch, first: (i, ch, "Instrument com", ch, "anomaly", first, 1, None, "VACUUM")
+    due = [row(1, "VAC_TUBE1500W_MG_COMST", now - 700)]
+    every = due + [row(2, "VAC_CRYO1500W_LS1_COMST", now - 14 * 86400), row(3, "VAC_CRYOLINK_MG_COMST", now - 14 * 86400),
+                   row(4, "VAC_LAB1500N_1_SICEMCOMST", now - 3 * 86400)]
+    _, body = sw.comm_mail("VACUUM", due, every, [], {})
+    assert "rack LAB1500N_1" in body and "SICEM: already silent" in body  # recent: listed in full
+    assert "and 2 silent since before" in body and "CRYO1500W LS1, CRYOLINK MG (weekly report)" in body
+    assert "CRYO1500W LS1:" not in body
