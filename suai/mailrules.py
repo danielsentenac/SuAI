@@ -208,7 +208,7 @@ def mails():
     """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
     value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
     (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
-    from . import buffer, cleanwatch, cycles, hvac, leak, mailer, people, pressurewatch, statuswatch, tanks, ups, ventwatch
+    from . import buffer, cleanwatch, cycles, hvac, leak, leakwatch, mailer, people, pressurewatch, statuswatch, tanks, ups, ventwatch
     comm = statuswatch.COMM_SILENT_AFTER // 60
     nod = statuswatch.NODATA_AFTER // 60
     live = "status watch, every 10 s"
@@ -235,7 +235,9 @@ def mails():
                      leak.Z_RATIO, leak.Z_PEAK, leak.N_START),
                      "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
                    m("Air-leak watch: RGA without spectrum: ...", "an analyser reads masses 28, 32 and 18 alike or zero (filament?): an instrument fault",
-                     "1 day of the last 21", "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
+                     "the last 2 days, or half of the last 21", "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
+                   m("Air-leak watch: RGA without usable data: ...", "an analyser gives no clean data: the leak watch is blind there (and 'RGA data back' when it is evaluated again)",
+                     "%d days without clean data" % leakwatch.STALE, "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
                    m("Tower venting: venting change", "the venting airflow of a tower starts or stops", "%g L/s for %d min" % (ventwatch.VENT_ON, ventwatch.MIN_VENT),
                      "%d min" % ventwatch.MIN_VENT, "venting watch, every 10 min", "suai/ventwatch.py"),
                    m("Tower venting: ...", "humidity or temperature of the venting air moves more than usual",

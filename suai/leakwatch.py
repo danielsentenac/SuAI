@@ -221,7 +221,8 @@ class Watch:
                 change = ("   3-week change  " + change) if change else ""
                 reasons = sorted({e["reason"] for m, e in last["ev"].items() if e["reason"] and m != 14})
                 nstuck = sum(r["stuck"] for r in rows if r["day"] > last_day - leak.WINDOW)
-                if last["stuck"] or 2 * nstuck >= leak.WINDOW:
+                lasting = last["stuck"] and len(rows) > 1 and rows[-2]["stuck"]   # one bad day (a restart) is not mailed
+                if lasting or 2 * nstuck >= leak.WINDOW:
                     res.update(status="stuck", text="NO SPECTRUM: masses 28, 32 and 18 read alike or zero on %d of the last %d days (filament?)" % (nstuck, leak.WINDOW))
                 elif last["alarm"]:
                     a = alarms[-1]
@@ -255,6 +256,10 @@ class Watch:
                 msg = "air-leak alarm ended (%s)" % r["text"]
             elif r["status"] == "stuck" and old != "stuck":
                 msg = r["text"]
+            elif r["status"] == "silent" and old not in (None, "silent"):
+                msg = "NO USABLE DATA: %s" % r["text"]       # the watch is blind on this analyser
+            elif old in ("silent", "stuck") and r["status"] in ("quiet", "rising"):
+                msg = "usable data again: %s" % r["text"]
             if msg and old is not None or (msg and r["status"] != "quiet"):
                 self.con.execute("INSERT INTO events VALUES (?,?,?)", (now, r["prefix"], msg))
                 news.append((r["label"], msg))
@@ -272,6 +277,7 @@ def summary(results, last_day, events=()):
            % (leak.WINDOW, day_text(last_day))]
     for r in results:
         out.append("  %-24s %s" % (r["label"], r["text"]))
+    out.append(coverage(results))
     if events:
         out.append("  Changes in the period:")
         for t, prefix, text in events:
@@ -337,12 +343,21 @@ def daily(args):
             print("mail accepted by the server" if not refused else "refused: %r" % (refused,))
 
 
+def coverage(results):
+    """One line: on how many analysers a leak could be seen now; a quiet watch on few of them is not a clean vacuum."""
+    seen = [r["label"] for r in results if r["status"] in ("quiet", "rising", "alarm")]
+    blind = [r["label"] for r in results if r["status"] not in ("quiet", "rising", "alarm")]
+    return "  Evaluated: %d of %d analysers%s" % (len(seen), len(results), ("; blind on " + ", ".join(blind)) if blind else "")
+
+
 def mail_groups(news):
     """The changes in one mail per kind, so that their levels differ (config/alert_levels.csv): a possible leak (HIGH),
     the end of a leak alarm, an analyser that gives no spectrum (an instrument fault, not a leak: LOW)."""
     kinds = (("possible air leak", lambda m: m.startswith("possible air leak")),
              ("alarm ended", lambda m: m.startswith("air-leak alarm ended")),
-             ("RGA without spectrum", lambda m: m.startswith("NO SPECTRUM")))
+             ("RGA without spectrum", lambda m: m.startswith("NO SPECTRUM")),
+             ("RGA without usable data", lambda m: m.startswith("NO USABLE DATA")),
+             ("RGA data back", lambda m: m.startswith("usable data again")))
     out, done = [], set()
     for name, test in kinds:
         items = [x for x in news if test(x[1])]

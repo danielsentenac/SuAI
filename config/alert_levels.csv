@@ -18,6 +18,8 @@ Nitrogen tank*;HIGH;yes;level or pressure of an LN2 tank
 O2*;HIGH;yes;oxygen sensors
 Air-leak watch: RGA without spectrum*;LOW;no;an analyser that gives no spectrum (filament?): an instrument fault, not a leak
 Air-leak watch: alarm ended*;LOW;no;
+Air-leak watch: RGA without usable data*;LOW;no;an analyser without clean data for 3 days: the leak watch is blind there
+Air-leak watch: RGA data back*;LOW;no;
 Air-leak watch*;HIGH;no;each leak mailed once by the leak watch
 Lost at once*;MEDIUM;yes;units of several tasks lost in the same minute: one cause (network or power of an area)
 Found missing after SuAI's*;MEDIUM;yes;losses found when SuAI came back from a time without readings: when they stopped is unknown

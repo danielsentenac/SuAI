@@ -1370,3 +1370,17 @@ def test_tank_level_spikes_are_smoothed():
     m = RunningMedian(600)
     out = [m.value("L", t * 60.0, v) for t, v in enumerate(["16.5", "16.4", "-6.4", "16.5", "24.3", "16.4", "NOTEXIST"])]
     assert out[2] == "16.4" and out[4] == "16.5" and out[6] == "NOTEXIST"
+
+
+def test_leak_watch_mails_blind_analysers_and_one_bad_day_is_not_no_spectrum(tmp_path):
+    from suai import leakwatch
+    w = leakwatch.Watch(tmp_path / "leak.sqlite")
+    r = lambda st, text: [{"prefix": "VAC_X", "label": "North tube 1200 m", "status": st, "text": text, "since": 0.0}]
+    assert w.transitions(r("quiet", "quiet"), 1.0) == []
+    news = w.transitions(r("silent", "no clean data since 30 Nov 2026"), 2.0)
+    assert [s for s, _ in leakwatch.mail_groups(news)] == ["[SuAI] Air-leak watch: RGA without usable data: North tube 1200 m"]
+    assert w.transitions(r("silent", "no clean data since 30 Nov 2026"), 3.0) == []
+    news = w.transitions(r("quiet", "quiet"), 4.0)
+    assert [s for s, _ in leakwatch.mail_groups(news)] == ["[SuAI] Air-leak watch: RGA data back: North tube 1200 m"]
+    line = leakwatch.coverage(r("quiet", "") + [{"label": "BS tower", "status": "stuck"}, {"label": "PR link", "status": "silent"}])
+    assert line == "  Evaluated: 1 of 3 analysers; blind on BS tower, PR link"
