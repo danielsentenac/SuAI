@@ -813,8 +813,17 @@ def section(events, rooms, days, full=False, hall=(), slots=(), levels=()):
                        "Air conditioning" if hall_room else room.split(" (")[0][:22], cite(it, 90),
                        "" if hall_room else "  ->  " + ("%d pressure dips, %d particle rises" % (len(doors), len(dirty)) if seen else "nothing seen")))
     loud = [e for e in events if e["kind"] != "particles alone" and (e["particles"] or e["kind"] == "loss of overpressure")]
-    for e in (events if full else loud):
+    for e in loud:                          # events with a consequence; the others are in the counts above
         out.append("    " + describe(e))
+    if full:                                # the month: particle rises without a pressure dip, per laboratory and day
+        alone = {}
+        for e in events:
+            if e["kind"] == "particles alone":
+                alone.setdefault((e["room"].split(" (PC6")[0], time.strftime("%d %b", time.gmtime(e["start"]))), []).append(e)
+        if alone:
+            out.append("  Particle rises without a pressure dip (no door seen), per laboratory and day:")
+            for room in dict.fromkeys(r for r, _ in alone):
+                out.append("    %-26s %s" % (room, ", ".join("%s: %d" % (d, len(v)) for (r, d), v in alone.items() if r == room)))
     return "\n".join(out) + "\n"
 
 

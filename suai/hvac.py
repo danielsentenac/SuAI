@@ -172,6 +172,10 @@ def section(rows, now, days, full=False):
     out = ["HVAC  (%d regulation loops in %d buildings and laboratories, last %d days)" % (
         len(rows), len({d["place"] for d in rows}), days)]
     quiet = silent = 0
+    late = [d["since"] for d in rows if d["since"] and d["since"] > now - days * 86400 + 3600]
+    if late:                                                    # once for the chapter, not under every loop
+        out.append("  (the supervisor has the readings of %d loops from %s only: a problem may be older)" % (
+            len(late), time.strftime("%d %b %H:%M", time.gmtime(min(late)))))
     for place in dict.fromkeys(d["place"] for d in rows):
         lines = []
         for d in (x for x in rows if x["place"] == place):
@@ -189,8 +193,6 @@ def section(rows, now, days, full=False):
                 now_text += ", output %.0f %%" % d["output"]
             lines.append("    %-28s %s = %s" % (d["label"], d["value"], now_text.strip()))
             lines += ["        -> %s" % b for b in bad]
-            if d["since"] and d["since"] > now - days * 86400 + 3600:
-                lines.append("        (the supervisor has the readings of this loop from %s only: the problem may be older)" % time.strftime("%d %b %H:%M", time.gmtime(d["since"])))
         if lines:
             out.append("  %s" % PLACE.get(place, place))
             out += lines

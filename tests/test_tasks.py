@@ -1451,3 +1451,21 @@ def test_alerts_of_a_loss_together_go_to_their_tasks_and_servlet_alerts_of_blind
     by_task, rest = alertlog.task_sections(str(tmp_path), t, t + 86400, tasks, [(t + 651, t + 3272)])
     assert "Lost at once" in by_task["VACUUM"] and "Lost at once" in by_task["POWER SUPPLIES (UPS)"]
     assert rest.count("\n") == 2 and "2 channel servlet alerts (frozen / back) during SuAI's spells without readings" in rest
+
+
+def test_monthly_report_covers_the_calendar_month():
+    from suai.statuswatch import month_period
+    jan1 = 1798761600.0                                        # 1 Jan 2027 00:00 UTC
+    assert month_period(jan1 + 6 * 3600) == (jan1, 31.0)       # the timer on the 1st: all of December
+    end, days = month_period(jan1 - 6 * 86400)                 # 26 Dec: December so far
+    assert end == jan1 - 6 * 86400 and days == 25.0
+
+
+def test_command_bursts_are_one_line():
+    from suai import proclog
+    t = 1797768000.0
+    cmds = [(t + i, "ModbusVac", "JolS135", "VAC_SAFE_", x, 0, "") for i, x in enumerate(["CENTRAL", "TOWERNE", "TOWERWE", "TUBE_WEST"])]
+    cmds += [(t + 3600, "ModbusVac", "JolS135", "VAC_CRYONE_", "P2ONOFF", 2, "")]
+    text = proclog.section({"servers": {"ModbusVac"}, "lines": 10, "commands": cmds, "starts": [], "new": [], "bursts": []})
+    assert "4 commands = 0: VAC_SAFE_CENTRAL, VAC_SAFE_TOWERNE, VAC_SAFE_TOWERWE, VAC_SAFE_TUBE_WEST" in text
+    assert text.count("\n  ") == 2

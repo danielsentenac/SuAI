@@ -1563,10 +1563,24 @@ def not_virgo(path="config/not_virgo.txt"):
     return lambda channel: bool(rx and rx.match(channel))
 
 
+def month_period(now):
+    """(end, days) of the monthly report: the calendar month (UTC). Run in the first week of a month (the timer runs on
+    the 1st), the month before; later, the month so far."""
+    import calendar
+    y, m = time.gmtime(now)[:2]
+    start = calendar.timegm((y, m, 1, 0, 0, 0))
+    if now - start < 7 * 86400:
+        py, pm = (y, m - 1) if m > 1 else (y - 1, 12)
+        return float(start), (start - calendar.timegm((py, pm, 1, 0, 0, 0))) / 86400
+    return now, (now - start) / 86400
+
+
 def report(args):
     tracker = Tracker(pathlib.Path(args.data) / "status.sqlite")
     now = tracker.last_poll or time.time()
     days = args.days or (30 if args.monthly else 7)
+    if args.monthly and not args.days:
+        now, days = month_period(now)
     from . import cleanwatch, cryovalves, hvac, leakwatch, mains, o2watch, pressurewatch, safeactions, tanks, ups, ventwatch
     sections = {
         "VACUUM": [("Leaks", leakwatch.report_section(args.data, now, days)),

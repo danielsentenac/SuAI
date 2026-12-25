@@ -190,16 +190,35 @@ def findings(db, task, t0, now):
     return out
 
 
+BURST_CMD = 60          # s: commands of one sender this close together are one line of the report
+
+
 def section(f, full=False):
     if not f["servers"]:
         return ""
     out = ["Logs of the servers %s: %d lines in the period." % (", ".join(sorted(f["servers"])), f["lines"])]
     cmds = f["commands"]
     out.append("Commands received by the servers: %d" % len(cmds))
-    for t, server, sender, device, channel, value, kind in cmds[:None if full else 40]:
-        out.append("  %s  %s%s = %s   (%s, from %s)" % (_when(t), device, channel, value, server, who(sender)))
-    if len(cmds) > 40 and not full:
-        out.append("  ... and %d more." % (len(cmds) - 40))
+    runs = []                                    # one sender's commands within a minute of each other: one line
+    for c in cmds:
+        if runs and c[2] == runs[-1][-1][2] and c[1] == runs[-1][-1][1] and c[0] - runs[-1][-1][0] <= BURST_CMD:
+            runs[-1].append(c)
+        else:
+            runs.append([c])
+    for run in runs[:None if full else 40]:
+        t, server, sender, device, channel, value, kind = run[0]
+        if len(run) < 3:
+            for t, server, sender, device, channel, value, kind in run:
+                out.append("  %s  %s%s = %s   (%s, from %s)" % (_when(t), device, channel, value, server, who(sender)))
+            continue
+        values = list(dict.fromkeys(str(c[5]) for c in run))
+        names = list(dict.fromkeys(c[3] + c[4] for c in run))
+        out.append("  %s-%s  %d commands%s: %s   (%s, from %s)" % (
+            _when(t), time.strftime("%H:%M:%S", time.gmtime(run[-1][0])), len(run),
+            " = " + values[0] if len(values) == 1 else "", ", ".join(names[:8]) + (" and %d more" % (len(names) - 8) if len(names) > 8 else ""),
+            server, who(sender)))
+    if len(runs) > 40 and not full:
+        out.append("  ... and %d more." % (len(runs) - 40))
     if f["starts"]:
         out.append("Server starts: %d" % len(f["starts"]))
         for t, server, host in f["starts"][:20]:
