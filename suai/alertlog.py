@@ -42,7 +42,8 @@ def between(data, t0, t1):
 # the task of an alert, from the start of its subject (after "[SuAI] "); the names are those of the report chapters
 TASK_OF = (("SAFETY ACTION", "VACUUM"), ("Vacuum rack", "VACUUM"), ("Vacuum:", "VACUUM"), ("Air-leak watch", "VACUUM"), ("Pressure watch", "VACUUM"),
            ("Particle counter", "CLEAN ROOMS"), ("Clean room", "CLEAN ROOMS"), ("Central Building Main Hall", "CLEAN ROOMS"),
-           ("Forecast: Nitrogen tank", "NITROGEN TANKS"), ("Forecast: HVAC", "AIR CONDITIONING (HVAC)"), ("Forecast:", "VACUUM"), ("DMS limits:", "VACUUM"),
+           ("Forecast: Nitrogen tank", "NITROGEN TANKS"), ("Unsteady reading (HVAC)", "AIR CONDITIONING (HVAC)"),
+           ("Unsteady reading (nitrogen tank)", "NITROGEN TANKS"), ("Unsteady reading", "VACUUM"), ("Forecast: HVAC", "AIR CONDITIONING (HVAC)"), ("Forecast:", "VACUUM"), ("DMS limits:", "VACUUM"),
            ("O2", "O2 SENSORS"), ("Nitrogen tank", "NITROGEN TANKS"),
            ("POWER", "POWER SUPPLIES (UPS)"), ("Power measurements", "POWER SUPPLIES (UPS)"), ("UPS", "POWER SUPPLIES (UPS)"),
            ("HVAC", "AIR CONDITIONING (HVAC)"), ("Air conditioning", "AIR CONDITIONING (HVAC)"))

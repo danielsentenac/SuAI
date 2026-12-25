@@ -1177,6 +1177,17 @@ def run(args):
                             fcon.close()
                     except Exception as exc:
                         log.warning("forecast not done: %s", str(exc)[:200])
+                    try:                                        # a reading that starts to swing, inside its DMS limits
+                        from . import mailer, swing
+                        fcon = forecast.open_db(args.data)
+                        try:
+                            for subject, body, keys in swing.alerts(Store(args.data), fcon, t0):
+                                mailer.send(mailer.load(args.mail), subject, body)
+                                forecast.remember(fcon, keys, t0)
+                        finally:
+                            fcon.close()
+                    except Exception as exc:
+                        log.warning("unsteady readings not checked: %s", str(exc)[:200])
                 if args.mail and t0 - counters_at >= 600:      # instrument errors of the fixed particle counters
                     counters_at = t0
                     try:

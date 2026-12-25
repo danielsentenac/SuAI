@@ -1004,7 +1004,7 @@ def test_email_rules_list_every_threshold_with_its_source(tmp_path, monkeypatch)
     assert r["now"] == tuning.fmt(base + 1) and r["source"].startswith("set by A. Person")
     assert mailrules.state_groups()["VACUUM"] and mailrules.mails()["O2 SENSORS"]
     assert r["effect"] == "mail after 5 min"
-    assert {x["effect"] for x in mailrules.thresholds(str(tmp_path))["VACUUM"]} <= {mailrules.PAGE, "mail (DMS limits, once a day)"}
+    assert {x["effect"] for x in mailrules.thresholds(str(tmp_path))["VACUUM"]} <= {mailrules.PAGE, "mail (DMS limits)"}
 
 
 def test_o2_and_tank_data_losses_are_low_alerts():

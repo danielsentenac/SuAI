@@ -3,8 +3,9 @@
 The conditions are those of the DMS copy (suai.dms) that send a mail there and are not shelved, on the channels of the
 status rules of CATEGORIES. A condition counts once it has been false for half the delay of the DMS, so SuAI speaks
 first; an upper limit on a pressure counts from half its value (status.PRESSURE_MARGIN), as in the status rules.
-One mail a day at most: at once for the first new break of the day, the later ones in the mail of the next morning
-(the day turns at MORNING, time of Rome). A break told is not told again until it has been away for REARM; those still
+A new break is mailed at once, MAX_A_DAY mails a day at most and GAP apart; what breaks after that comes in the mail of
+the next morning (the day turns at MORNING, time of Rome). Until 25 Dec 2026 only the first break of a day was mailed at
+once: on 15 Dec the RGA peaks of the BS tower would have been told the morning after, behind the DMS. A break told is not told again until it has been away for REARM; those still
 there are recalled in one list when a mail goes out for something new.
 """
 import pathlib
@@ -13,6 +14,8 @@ import time
 
 CATEGORIES = ("TurboPower", "TurboSpeed", "TurboBox", "Valve", "Cryotrap", "Pressure", "Tank", "Compress Air",
               "Pump state", "Temperature", "Clean-room air")
+MAX_A_DAY = 3           # mails a day
+GAP = 900               # s between two of them: what follows a first failure comes in one mail
 MORNING = 7             # h, time of Rome: what waited is mailed then
 REARM = 86400           # s back within the limits before the same condition is new again
 JOIN = 60               # s: others out for this long come in the mail of the first
@@ -60,7 +63,7 @@ class Watch:
     def __init__(self, path):
         self.db = sqlite3.connect(str(path), timeout=30)
         self.db.execute("CREATE TABLE IF NOT EXISTS breaks(key TEXT PRIMARY KEY, start REAL, seen REAL, value TEXT, told REAL)")
-        self.db.execute("CREATE TABLE IF NOT EXISTS sent(day TEXT PRIMARY KEY)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS mails(t REAL, day TEXT)")
         self.db.commit()
         self.first = None                          # first reading: a break already there started before it
         self.since, self.saved = {}, {}            # key -> start of the break going on, last write
@@ -98,7 +101,8 @@ class Watch:
         """(new breaks, those told before and still there) as [(key, start, value, still out)], or None."""
         from . import people
         new = self.db.execute("SELECT key, start, value FROM breaks WHERE told IS NULL ORDER BY key").fetchall()
-        if not new or self.db.execute("SELECT 1 FROM sent WHERE day=?", (people.period_of(now - MORNING * 3600, "day"),)).fetchone():
+        n, last = self.db.execute("SELECT count(*), max(t) FROM mails WHERE day=?", (people.period_of(now - MORNING * 3600, "day"),)).fetchone()
+        if not new or n >= MAX_A_DAY or (last is not None and now - last < GAP):
             return None
         have = {k for k, _, _ in new}
         known = {k: s for k, s in self.db.execute("SELECT key, start FROM breaks WHERE told IS NOT NULL AND seen > ?", (now - REARM,))}
@@ -111,7 +115,7 @@ class Watch:
         from . import people
         for k, s, v, _ in new:
             self.db.execute("INSERT OR REPLACE INTO breaks VALUES (?,?,?,?,?)", (k, s, now, str(v), now))
-        self.db.execute("INSERT OR REPLACE INTO sent VALUES (?)", (people.period_of(now - MORNING * 3600, "day"),))
+        self.db.execute("INSERT INTO mails VALUES (?,?)", (now, people.period_of(now - MORNING * 3600, "day")))
         self.db.commit()
 
 
@@ -135,6 +139,6 @@ def mail(new, known, conds, first=None):
         lines += ["", "A pressure is told from %g x the DMS limit." % PRESSURE_MARGIN]
     if known:
         lines += ["", "Still out, told before: " + ", ".join("%s = %s" % (short(conds[k]["channel"]), v) for k, _, v, _ in known) + "."]
-    lines += ["", "Conditions shelved in the DMS are left out (copy of last night). At most one such mail a day; what breaks later today",
-              "comes tomorrow morning. A stop decided by the operators is listed too: SuAI does not know the reason."]
+    lines += ["", "Conditions shelved in the DMS are left out (copy of last night). At most %d such mails a day; what breaks after" % MAX_A_DAY,
+              "them comes tomorrow morning. A stop decided by the operators is listed too: SuAI does not know the reason."]
     return "[SuAI] DMS limits: %s%s" % (", ".join(names[:4]), " and %d more" % (len(names) - 4) if len(names) > 4 else ""), "\n".join(lines) + "\n"

@@ -1,7 +1,9 @@
 """Forecast mails: a tank, a pressure or a temperature on its way to a limit of the DMS, told before the DMS flag.
 
-Tanks: the level now and the use per day since the refills; mailed when the DMS low limit is TANK_DAYS away or less. The
-refills of Dec 2026 came 4 to 5 days before the limit, so a tank refilled in time is never mailed.
+Tanks: the level now and the use per day since the refills; mailed when the DMS low limit is TANK_DAYS away or less,
+unless the usual refill comes before it (REFILL_MARGIN). The tanks are refilled every Tuesday morning; NE1 is then 1 to 4
+days from its limit, so without that it would have been mailed before 6 of its 10 refills of Oct-Dec 2026, and with a
+margin of one day in 4 weeks of 5. A refill that does not come is no longer waited for: the forecast is mailed.
 Pressures (on a logarithmic scale) and temperatures: the hourly medians of the last WINDOW hours. A steady trend towards
 the limit (TAU: share of the pairs of hours that agree on the direction), still going on in the last 6 hours, that has
 already covered a quarter of the way left, and that meets the limit within HORIZON hours. Replayed on 11-25 Dec 2026:
@@ -16,6 +18,7 @@ import numpy as np
 
 EVERY = 3600            # s between two checks
 TANK_DAYS = 3.0         # days before the DMS low limit
+REFILL_MARGIN = 0.0     # days the usual refill must come before the limit for the forecast to stay silent
 WINDOW = 24             # hours of the trend
 HORIZON = 24            # hours ahead
 TAU = 0.8
@@ -109,8 +112,32 @@ def trends(store, now, table=None):
     return out
 
 
+def usual_refill(tcon, code, now):
+    """Time (s) of the next usual refill of a tank, or None: the refills of the last 60 days show no weekly habit (60 % of
+    them within 12 h of the same hour of the week), or the last usual one did not come."""
+    from . import tanks
+    rows = tcon.execute("SELECT hour, level FROM hourly WHERE tank=? AND hour>=? ORDER BY hour", (code, int(now // 3600) - 60 * 24)).fetchall()
+    top = tcon.execute("SELECT max(level) FROM hourly WHERE tank=?", (code,)).fetchone()[0]
+    if len(rows) < 14 * 24 or not top:
+        return None
+    fills = np.array([f[0] for f in tanks.refills(np.array([r[0] for r in rows]), np.array([r[1] for r in rows]), tanks.REFILL * top)], float)
+    if len(fills) < 4:
+        return None
+    week = 168.0
+    usual = np.angle(np.mean(np.exp(2j * np.pi * (fills % week) / week))) % (2 * np.pi) * week / (2 * np.pi)   # hour of the week
+    near = fills[np.abs((fills % week - usual + week / 2) % week - week / 2) <= 12]
+    if len(near) < 0.6 * len(fills):
+        return None
+    h = now / 3600
+    last = h - (h - usual) % week                                # the latest usual hour, now or before
+    if near.max() >= last - 12:
+        return (last + week) * 3600                              # it came: the next one is a week later
+    return last * 3600 if h - last <= 12 else None               # due about now, or missed
+
+
 def tanks_due(store, tcon, rules, now):
-    """[(code, title, level, limit, m3 per day, days left)] of the tanks TANK_DAYS or less from their DMS low limit."""
+    """[(code, title, level, limit, m3 per day, days left, next usual refill or None)] of the tanks TANK_DAYS or less from
+    their DMS low limit, those that the usual refill reaches REFILL_MARGIN before the limit left out."""
     from . import tanks
     out = []
     for code, title in tanks.TANKS:
@@ -120,7 +147,10 @@ def tanks_due(store, tcon, rules, now):
             continue                                            # below the limit: tanks.dms_alerts
         days = (lv[0] - limit) / m["rate"]
         if days <= TANK_DAYS:
-            out.append((code, title, lv[0], limit, m["rate"], days))
+            refill = usual_refill(tcon, code, now)
+            if refill is not None and now + days * 86400 >= refill + REFILL_MARGIN * 86400:
+                continue
+            out.append((code, title, lv[0], limit, m["rate"], days, refill))
     return out
 
 
@@ -141,7 +171,7 @@ def alerts(store, tcon, con, rules, now, table=None):
     when = lambda t: time.strftime("%a %d %b %H:%M", time.gmtime(t))
     foot = "\n\nIt is a forecast: the limit is not reached yet. Mailed once; again only if it goes away for a day and comes back.\n"
     out, kept = [], []
-    for code, title, level, limit, rate, days in tanks_due(store, tcon, rules, now):
+    for code, title, level, limit, rate, days, refill in tanks_due(store, tcon, rules, now):
         key = "tank:" + code
         if not _new(con, key, now):
             kept.append(key)
@@ -149,7 +179,10 @@ def alerts(store, tcon, con, rules, now, table=None):
         out.append(("[SuAI] Forecast: Nitrogen tank %s at its DMS limit in about %.1f days" % (title, days),
                     "%s (%s): %.1f m3 of liquid nitrogen now (median of the last hour), %.2f m3 used per day.\n"
                     "At that rate it reaches the DMS low limit, %g m3, around %s UTC, if it is not refilled before.\n"
-                    "(VAC_%s_LN2_LEVEL)" % (title, code, level, rate, limit, when(now + days * 86400), code) + foot, key))
+                    "%s\n(VAC_%s_LN2_LEVEL)" % (title, code, level, rate, limit, when(now + days * 86400),
+                                                 "The usual refill (%s UTC) would come too late." % when(refill) if refill
+                                                 else "No usual refill is expected before that: the last one did not come, or the refills follow no weekly habit.",
+                                                 code) + foot, key))
     for ch, side, limit, kind, cur, old, left in trends(store, now, table):
         key = "%s:%s" % (ch, side)
         if not _new(con, key, now):

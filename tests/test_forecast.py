@@ -3,7 +3,7 @@ from suai import alertlog, forecast, people, tanks
 from suai import statuswatch as sw
 
 NOW = 1798225200.0
-LIM = lambda v, side="hi", **k: dict(dict(flag="TubePumps", shelved=False, mail_s=600, lo=None, hi=None), **{side: v}, **k)
+LIM = lambda v, side="hi", **k: dict(dict(flag="TubePumps", shelved=False, mail_s=600, lo=None, hi=None, eq=None), **{side: v}, **k)
 
 
 class Fake:
@@ -59,3 +59,49 @@ def test_an_o2_alarm_is_mailed_at_once_and_an_error_code_is_not(tmp_path):
     tr.mark_mailed([due[0][0]], NOW + 10)
     add("VAC_NE_O2_ALARM", NOW + 600, "1")                                              # off and on again
     assert tr.o2_due(NOW + 700) == []
+
+
+def test_a_tank_that_the_weekly_refill_reaches_in_time_is_not_forecast(tmp_path):
+    tcon, con = tanks.open_db(tmp_path), forecast.open_db(tmp_path)
+    rules = [{"channel": "VAC_NE1_LN2_LEVEL", "rule": "lt_min", "limit": "4"}]
+    h0 = int(NOW // 3600)
+
+    def fill(until, skip_last=False):                   # 0.25 m3 a day, refilled to 6.5 every 168 h; the last refill 5.5 days ago
+        tcon.execute("DELETE FROM hourly")
+        for h in range(h0 - 40 * 24, h0 - until):
+            since = (h - (h0 - 132)) % 168
+            if skip_last and h >= h0 - 132:
+                since = h - (h0 - 300)
+            tcon.execute("INSERT INTO hourly VALUES ('NE1',?,?,1.3)", (h, 6.5 - 0.25 * since / 24))
+    fill(0)
+    assert abs(forecast.usual_refill(tcon, "NE1", NOW) - (h0 + 36) * 3600) <= 2 * 3600            # in a day and a half
+    level = lambda v: Fake(lambda c, h: np.full(len(h), v if "LEVEL" in c else 1.3))
+    assert forecast.tanks_due(level(4.7), tcon, rules, NOW) == []          # limit in 2.8 days, the refill in 1.5: silent
+    due = forecast.tanks_due(level(4.3), tcon, rules, NOW)                 # limit in 1.2 days: before the refill
+    assert [d[0] for d in due] == ["NE1"] and "usual refill" in forecast.alerts(level(4.3), tcon, con, rules, NOW, {})[0][1]
+    fill(0, skip_last=True)                                                # the refill of 5.5 days ago did not come
+    assert forecast.usual_refill(tcon, "NE1", NOW) is None
+    (tmp_path / "x").mkdir()
+    assert "No usual refill is expected" in forecast.alerts(level(4.7), tcon, forecast.open_db(tmp_path / "x"), rules, NOW, {})[0][1]
+
+
+def test_a_reading_that_starts_to_swing_is_told_and_one_event_is_not(tmp_path):
+    from suai import swing
+    rng = np.random.default_rng(2)
+    table = {"VAC_X_PT01": [LIM(10.0)], "VAC_Y_V21ST": [LIM(1.1)], "INF_A_UPS_UBCL": [LIM(60.0, "lo")]}
+    assert sorted(swing.limits(table)) == ["VAC_X_PT01"]
+    quiet = lambda c, h: 5.4 + 0.3 * np.sin(h * 9) + rng.normal(0, 0.05, len(h))
+    wild = lambda c, h: np.where(h > -7, 6.5 + 3.3 * np.sin(h * 9), quiet(c, h))
+    event = lambda c, h: np.where((h > -3) & (h < -1.5), 9.5, quiet(c, h))        # one event of 1.5 h: a refill, a test
+    step = lambda c, h: quiet(c, h) + np.where(h > -5, 3.0, 0.0)
+    assert swing.unsteady(Fake(quiet), NOW, table) == [] and swing.unsteady(Fake(event), NOW, table) == []
+    assert swing.unsteady(Fake(step), NOW, table) == []
+    (c, lo, hi, ulo, uhi, limit, share), = swing.unsteady(Fake(wild), NOW, table)
+    assert c == "VAC_X_PT01" and hi > 9 and uhi < 6 and limit == 10 and share > 0.9
+    con = forecast.open_db(tmp_path)
+    (s, body, keys), = swing.alerts(Fake(wild), con, NOW, table)
+    assert s == "[SuAI] Unsteady reading (vacuum): X_PT01" and "usually between" in body
+    assert people.level_of(s) == ("MEDIUM", False) and alertlog.task_of(s) == "VACUUM"
+    forecast.remember(con, keys, NOW)
+    assert swing.alerts(Fake(wild), con, NOW + 3600, table) == []
+    assert swing.group("INF_TB_CHILLER_OUT_PRES") == "HVAC" and swing.group("VAC_CB3_LN2_BAR") == "nitrogen tank"

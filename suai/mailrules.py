@@ -122,7 +122,7 @@ def mailed(channel, category, rule):
     elif statuswatch.comm_task(channel, category, "anomaly"):
         brk = "mail after %d min" % (statuswatch.COMM_SILENT_AFTER // 60)
     elif dmsmail.followed(channel, category):
-        brk = "mail (DMS limits, once a day)"
+        brk = "mail (DMS limits)"
     else:
         brk = PAGE
     nod = "mail after %d min" % (statuswatch.NODATA_AFTER // 60) if statuswatch.comm_task(channel, category, "nodata") else PAGE
@@ -210,7 +210,7 @@ def mails():
     """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
     value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
     (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
-    from . import buffer, cleanwatch, cycles, dmsmail, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, status, statuswatch, tanks, ups, ventwatch
+    from . import buffer, cleanwatch, cycles, dmsmail, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, status, statuswatch, swing, tanks, ups, ventwatch
     comm = statuswatch.COMM_SILENT_AFTER // 60
     nod = statuswatch.NODATA_AFTER // 60
     live = "status watch, every 10 s"
@@ -240,7 +240,11 @@ def mails():
                      "%d min back at the usual level" % pressurewatch.GAP, "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
                    m("DMS limits: ...", "pumps, valves, cryotraps, RGA peaks and pressures of the nitrogen tanks outside a DMS condition that mails, "
                      "not shelved there; a pressure from %g x its limit" % status.PRESSURE_MARGIN,
-                     "the DMS condition is false", "half the DMS delay", live + "; one mail a day at most, a break told once", "suai/dmsmail.py"),
+                     "the DMS condition is false", "half the DMS delay", live + "; %d mails a day at most, a break told once" % dmsmail.MAX_A_DAY, "suai/dmsmail.py"),
+                   m("Unsteady reading (vacuum / HVAC / nitrogen tank): ...", "a reading with a DMS limit swings much more than in the week before, "
+                     "still inside the limit (WE cryotrap, 19-24 Dec 2026)", "%g x its usual spread in each of the last %d parts of %d h, %.0f %% of the way to the limit" % (
+                         swing.RATIO, swing.PARTS, swing.PART // 3600, 100 * swing.SHARE), "%d h" % (swing.PARTS * swing.PART // 3600),
+                     "status watch, every hour; told once", "suai/swing.py"),
                    m("Forecast: pressure / temperature ... at its DMS limit in about N h",
                      "a steady trend of the last %d h meets a DMS limit; HVAC temperatures too" % forecast.WINDOW,
                      "%d h or less" % forecast.HORIZON, "next hourly check", "status watch, every hour", "suai/forecast.py"),
@@ -268,7 +272,7 @@ def mails():
         "NITROGEN TANKS": [m("Nitrogen tank ...: LEVEL BELOW THE DMS LIMIT", "the level of a tank (median of the last hour, so a spike of the sensor does not count) below the operators' low limit of the DMS; once a day per tank",
                              "below the DMS limit", "median of 1 h", "status watch, every hour", "suai/tanks.py"),
                            m("Forecast: Nitrogen tank ... at its DMS limit in about N days", "at its use per day the tank reaches the DMS low limit soon",
-                             "%g days or less" % forecast.TANK_DAYS, "next hourly check", "status watch, every hour", "suai/forecast.py")] + com("NITROGEN TANKS", "")[1:],
+                             "%g days or less, and the usual weekly refill not before the limit" % forecast.TANK_DAYS, "next hourly check", "status watch, every hour", "suai/forecast.py")] + com("NITROGEN TANKS", "")[1:],
         "POWER SUPPLIES (UPS)": [m("UPS on battery: ...", "a UPS runs on its battery; a unit that had not recharged since its previous "
                                    "spell is said so", "battery work status on", statuswatch.delay_text(ups.ON_BATTERY_AFTER), live, "suai/ups.py"),
                                  m("UPS battery low: ...", "a UPS on battery reaches a low charge, before the UPS server switches off what it "
