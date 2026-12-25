@@ -12,20 +12,20 @@ from . import jchv
 INVALID = {"---", "255", "...", ""}
 
 
+PRESSURE_MARGIN = 0.5      # pressure upper limits at this fraction of the DMS limit
+
+
 def follow_dms(rules):
     """Numeric limits on the DMS bound of the same side, refreshed every day (suai.dms): SuAI's limits were aligned on
     the DMS on 18 Dec 2026 and follow it since. A rule whose channel has no DMS bound keeps the value of the file.
-    A pressure limit follows the DMS only when the DMS is stricter: a DMS limit raised (to silence a flag) leaves
-    SuAI's limit where it was (rule marked dms_softer)."""
+    A pressure upper limit is set a little stricter than the DMS (PRESSURE_MARGIN: 1e-7 in the DMS gives 5e-8), so that
+    SuAI sees a rise before the operators' flag; it follows the DMS when the DMS is changed, up or down."""
     from . import dms
     for r in rules:
         if r.get("rule") in ("below", "lt_min", "above", "ge_max") and r.get("limit"):
             ref = dms.bound(r["channel"], "lo" if r["rule"] in ("below", "lt_min") else "hi")
-            if ref is not None and r.get("category") == "Pressure":     # a pressure limit is never made softer
-                own = float(r["limit"])
-                if (ref > own) if r["rule"] in ("above", "ge_max") else (ref < own):
-                    r["dms_softer"] = "%g" % ref                      # the DMS was raised (G21 1e-8 -> 1e-7, 18 Dec 2026)
-                    continue
+            if ref is not None and r.get("category") == "Pressure" and r["rule"] in ("above", "ge_max"):
+                r["dms_limit"], ref = "%g" % ref, float("%.2g" % (ref * PRESSURE_MARGIN))
             if ref is not None and "%g" % ref != "%g" % float(r["limit"]):
                 if not (r["category"] == "Boiler" and r["rule"] == "above" and ref >= 100):
                     r["limit"], r["csv_limit"] = "%g" % ref, r["limit"]

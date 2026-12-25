@@ -1412,13 +1412,13 @@ def test_pressure_watch_names_the_gauge_and_tells_worse_and_end_once(tmp_path):
     assert people.level_of(s)[0] == "LOW"
 
 
-def test_a_pressure_limit_is_never_softer_than_the_file_when_the_dms_is_raised(monkeypatch):
+def test_pressure_limits_follow_the_dms_a_little_stricter(monkeypatch):
     from suai import dms, status
-    dmsb = {"VAC_TUBELAL1200W_MG1_CH1": 1e-7, "VAC_TOWERBS_MG1_CH1": 5e-9, "INF_X_TE": 30.0}
+    dmsb = {"VAC_TUBELAL1200W_MG1_CH1": 1e-7, "VAC_LINK_PR3": 1e-6, "INF_X_TE": 30.0}
     monkeypatch.setattr(dms, "bound", lambda ch, side, path=None: dmsb.get(ch))
     rules = status.follow_dms([
         {"category": "Pressure", "channel": "VAC_TUBELAL1200W_MG1_CH1", "rule": "ge_max", "limit": "1e-08"},
-        {"category": "Pressure", "channel": "VAC_TOWERBS_MG1_CH1", "rule": "ge_max", "limit": "1e-08"},
+        {"category": "Pressure", "channel": "VAC_LINK_PR3", "rule": "ge_max", "limit": "1e-06"},
         {"category": "HVAC loop", "channel": "INF_X_TE", "rule": "ge_max", "limit": "28"}])
-    assert [r["limit"] for r in rules] == ["1e-08", "5e-09", "30"]       # DMS raised: kept; DMS stricter: followed
-    assert rules[0]["dms_softer"] == "1e-07"
+    assert [r["limit"] for r in rules] == ["5e-08", "5e-07", "30"]       # the DMS raised is followed, at half
+    assert rules[0]["dms_limit"] == "1e-07"
