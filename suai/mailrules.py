@@ -245,8 +245,9 @@ def mails():
                           "%g Pa" % cleanwatch.MIN_LEVEL, "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py"),
                         m("Central Building Main Hall BELOW outside pressure", "the Main Hall below outside for more than a share of the last day",
                           "%.0f %% of the day" % (100 * cleanwatch.HALL_SHARE), "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py"),
-                        m("Particle counter ...: FLOW ERROR", "a particle counter in an error state (flow, laser...)", "any error state",
-                          "next daily run", "clean-room watch, every day at 03:30", "suai/cleanwatch.py")] + com("CLEAN ROOMS", ""),
+                        m("Particle counter ...: FLOW ERROR", "a particle counter in an error state (flow, laser...); its return to OK is "
+                          "not mailed (weekly report)", "any error state", "%d min" % (cleanwatch.COUNTER_HOLD // 60),
+                          "status watch, every %d min" % (cleanwatch.COUNTER_EVERY // 60), "suai/cleanwatch.py")] + com("CLEAN ROOMS", ""),
         "O2 SENSORS": com("O2 SENSORS", ""),
         "NITROGEN TANKS": [m("Nitrogen tank ...: LEVEL LOW", "the level of a tank below a fraction of the highest level seen",
                              "%.0f %%" % (100 * tanks.LOW), "next daily run", "tank watch, every day at 03:30", "suai/tanks.py")] + com("NITROGEN TANKS", "")[1:],

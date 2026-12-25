@@ -854,6 +854,7 @@ def run(args):
     suggested_day = None                                              # thresholds suggested from the readings, daily
     from . import hvac
     loops_at = 0.0                                                    # HVAC regulation loops, every LOOP_EVERY
+    counters_at = 0.0                                                 # particle counter instrument errors, every 10 min
     previous = {}
     root = pathlib.Path(args.data)
     root.mkdir(parents=True, exist_ok=True)
@@ -895,6 +896,19 @@ def run(args):
                         log.warning("cycles not learned: %s", exc)
                 for c in smoother.cycles:
                     values[c] = smoother.value(c, t0, values.get(c))
+                if args.mail and t0 - counters_at >= 600:      # instrument errors of the fixed particle counters
+                    counters_at = t0
+                    try:
+                        from . import cleanwatch, mailer
+                        con = cleanwatch.open_db(pathlib.Path(args.data) / "cleanroom.sqlite")
+                        try:
+                            for subject, body in cleanwatch.counter_alerts(
+                                    Store(args.data), con, cleanwatch.load_counters(str(pathlib.Path(args.rules).with_name("particle_counters.csv"))), t0):
+                                mailer.send(mailer.load(args.mail), subject, body)
+                        finally:
+                            con.close()
+                    except Exception as exc:
+                        log.warning("particle counters not checked: %s", str(exc)[:200])
                 if t0 - loops_at >= hvac.LOOP_EVERY:  # HVAC regulation loops, over the last two hours
                     loops_at = t0
                     try:

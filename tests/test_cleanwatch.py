@@ -200,3 +200,22 @@ def test_humidity_falls_back_to_the_west_end_station(tmp_path):
     st.close()
     w = cw.weather(Store(tmp_path), 1.8e9, 1.8e9 + 3600)
     assert w["hum"][:40].tolist() == [73.0] * 40 and w["hum"][40:].tolist() == [55.0] * 20 and w["hum_source"] == "West End station"
+
+
+def test_counter_errors_mailed_after_30_min_and_return_not_mailed(tmp_path):
+    """1500W PC4, 21-22 Dec 2026: flow error with the flow reading unchanged; mailed once, its return to OK not mailed."""
+    t0 = cw.STATUS_FROM + 2 * 86400
+    names = ["VAC_PCOUNTER1500W_PC4_INSTRST", "VAC_PCOUNTER1500W_PC4_COMST", "VAC_PCOUNTER1500W_PC4_FLOW"]
+    st = Store(tmp_path)
+    for k in range(600):                                            # OK for 5 h, flow error from minute 300, OK at 500
+        v = np.array([4.0 if 300 <= k < 500 else 0.0, 0.0, 2690.0])
+        st.add_minute(t0 + 60 * k, names, v, v, v, np.ones(3))
+    st.close()
+    counters = [dict(station="1500W", counter="4", location="SQZ Lab")]
+    con = cw.open_db(tmp_path / "c.sqlite")
+    at = lambda k: cw.counter_alerts(Store(tmp_path), con, counters, t0 + 60 * k)
+    assert at(290) == [] and at(320) == []                         # error for 20 min: not yet
+    got = at(331)
+    assert len(got) == 1 and got[0][0] == "[SuAI] Particle counter 1500W PC4 (SQZ Lab): FLOW ERROR"
+    assert "flow reading did not change (2690" in got[0][1] and "return to OK is not mailed" in got[0][1]
+    assert at(400) == [] and at(510) == [] and at(599) == []       # once; back to OK: no mail

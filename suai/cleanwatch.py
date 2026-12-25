@@ -400,6 +400,57 @@ def counter_states(store, counters, t0, t1):
     return out
 
 
+COUNTER_HOLD = 1800      # s: an instrument error held this long is mailed (checked by the status watch every 10 min)
+COUNTER_EVERY = 600
+
+
+def counter_alerts(store, con, counters, now):
+    """Mails [(subject, body)] for the fixed counters whose instrument error has lasted COUNTER_HOLD, once per error
+    (state kept in the state table, key pc:<counter>, "state|since"). A return to OK is recorded, not mailed: it is in
+    the weekly report and in the next mail of the counter. 14 Dec 2026: a 6 h flow error of 1500W PC4 was never mailed
+    by the daily check; 22 Dec its error and 23 Dec its return came 18 h late, in two mails."""
+    out = []
+    week = {d["name"]: d for d in counter_states(store, counters, now - 7 * 86400, now)}
+    for d in counter_states(store, counters, now - 2 * 3600, now):
+        if d["state"] in ("no data", "not connected"):           # a silent counter is mailed by the status watch
+            continue
+        key = "pc:" + d["name"]
+        row = con.execute("SELECT value FROM state WHERE key=?", (key,)).fetchone()
+        was = row[0].split("|")[0] if row else None
+        if d["state"] == "OK":
+            if was != "OK":
+                con.execute("INSERT OR REPLACE INTO state VALUES (?,?)", (key, "OK|%r" % d["since"]))
+                con.commit()
+            continue
+        if was == d["state"] or now - d["since"] < COUNTER_HOLD:
+            continue
+        con.execute("INSERT OR REPLACE INTO state VALUES (?,?)", (key, "%s|%r" % (d["state"], d["since"])))
+        con.commit()
+        out.append(counter_mail(store, d, week.get(d["name"], d), now))
+    return out
+
+
+def counter_mail(store, d, week, now):
+    base = "VAC_PCOUNTER%s_PC%s_" % tuple(d["name"].replace(" PC", " ").split())
+    lines = ["%s, %s: instrument status \"%s\" since %s UTC (%sINSTRST)." % (d["name"], d["location"], d["state"], when(d["since"]), base)]
+    if "Flow" in d["state"]:
+        m = store.read_minutes([base + "FLOW"], d["since"] - 86400, now)
+        t, v = np.asarray(m["t"], float), np.asarray(m["mean"], float)[:, 0] if len(m["t"]) else np.array([])
+        ok = np.isfinite(v) & (v > 0)
+        before, during = v[ok & (t < d["since"])], v[ok & (t >= d["since"])]
+        if len(before) and len(during) and abs(np.median(during) / np.median(before) - 1) < 0.02:
+            lines.append("Its flow reading did not change (%.0f, as before the error): the flag may be the instrument's own "
+                         "rather than a broken pumping path." % np.median(during))
+        else:
+            lines.append("A flow error usually means the pumping path to the instrument is broken.")
+    errs = [e for e in week["errors"] if e[0] < d["since"] - 60]
+    if errs:
+        lines += ["", "Its earlier errors in the last 7 days (back to OK in between):"]
+        lines += ["  %s to %s UTC  %s" % (when(a), when(b), x) for a, b, x in errs]
+    lines += ["", "Its return to OK is not mailed: it is in the weekly report."]
+    return "[SuAI] Particle counter %s (%s): %s" % (d["name"], d["location"], d["state"].upper()), "\n".join(lines) + "\n"
+
+
 def counters_section(store, counters, t0, t1):
     """Report lines: the counters that are not OK now, and the errors of the period."""
     states = counter_states(store, counters, t0, t1)
@@ -987,26 +1038,9 @@ def daily(args):
     con.commit()
     levels = con.execute("SELECT day, room, median FROM levels WHERE day>=?", (int(t0 // 86400) - 1,)).fetchall()
     print(section(events, rooms, args.days, True, hall, slots, levels), end="")
-    # instrument status of the fixed particle counters: a mail when one goes into error, and when it is back
+    # instrument status of the fixed particle counters: in the report; mailed by the status watch (counter_alerts)
     counters = load_counters(pathlib.Path(args.config).with_name("particle_counters.csv"))
-    store = Store(args.data)
-    print(counters_section(store, counters, t0, now), end="")
-    for d in counter_states(store, counters, now - 3 * 3600, now):
-        if d["state"] in ("no data", "not connected"):
-            continue
-        key = "pc:" + d["name"]
-        was = con.execute("SELECT value FROM state WHERE key=?", (key,)).fetchone()
-        if was is None or was[0] != d["state"]:
-            con.execute("INSERT OR REPLACE INTO state VALUES (?,?)", (key, d["state"]))
-            con.commit()
-            if args.mail and (d["state"] != "OK" or was is not None):
-                from . import mailer
-                subject = "[SuAI] Particle counter %s (%s): %s" % (d["name"], d["location"], d["state"].upper() if d["state"] != "OK" else "status OK again")
-                body = ("%s, %s: instrument status \"%s\" since %s UTC (VAC_PCOUNTER%s_INSTRST).\n" % (
-                            d["name"], d["location"], d["state"], when(d["since"]), d["name"].replace(" ", "_"))
-                        + ("A flow error usually means the pumping path to the instrument is broken.\n" if "Flow" in d["state"] else ""))
-                refused = mailer.send(mailer.load(args.mail), subject, body)
-                print("mail accepted by the server" if not refused else "refused: %r" % (refused,))
+    print(counters_section(Store(args.data), counters, t0, now), end="")
     # a clean room that is no longer above the Main Hall pressure
     latest = {}
     for day, room, v in sorted(levels):
