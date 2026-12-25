@@ -172,6 +172,8 @@ def run(args):
             log.info("last 10 min: %d samples stored, %d unchanged polls skipped, %d read errors", stored, skipped, errors)
             stored = skipped = errors = 0
             last_report = now
+            if args.mail and not errors_now(dog):                # mails kept while the network was down: try them again
+                threading.Thread(target=_flush, args=(conf,), daemon=True).start()
 
     done = acc.flush()
     if done:
@@ -187,6 +189,27 @@ def gps_utc(gps):
     return time.strftime("%d %b %H:%M:%S UTC", time.gmtime(gps + 315964800 - 18)) if gps else "unknown"
 
 
+def offline(why):
+    """A read failed because SuAI's computer has no network (no route, no name lookup), not because of the servlet."""
+    return any(x in why for x in ("name resolution", "No route to host", "Network is unreachable", "Errno 113", "Errno 101",
+                                  "Errno -2", "Errno -3"))
+
+
+def errors_now(dog):
+    return dog.offline is not None
+
+
+def _flush(conf):
+    from . import mailer
+    try:
+        if mailer.pending(conf.get("data", "/var/lib/suai")):
+            n = mailer.flush(conf)
+            if n:
+                log.warning("%d mail(s) kept without network sent late", n)
+    except Exception as exc:
+        log.warning("mails kept without network not sent: %s", exc)
+
+
 class Watchdog:
     """Mails once when the servlet has given no new data for STALE seconds (frozen or not answering), once when it
     comes back. `send(subject, body)` does the mailing (in a thread, so the polling is never held up)."""
@@ -197,8 +220,22 @@ class Watchdog:
         self.gps = None
         self.down = None                     # time the alert was sent
         self.why = ""
+        self.offline = None                  # first read that failed for lack of network, in this loss of data
 
     def ok(self, now, gps):
+        gap = now - self.fresh
+        if self.offline is not None:
+            if gap >= (STALE if self.stale is None else self.stale) or self.down is not None:
+                self.send("[SuAI] SuAI was without network for %.0f min" % (gap / 60),
+                          "SuAI could not reach the network from %s to %s UTC (%.0f min): no route to its gateway or no name\n"
+                          "lookup, from %s UTC. Its computer ran, but it read no data from the channel servlet %s and\n"
+                          "could send no mail: its buffer has a gap over that time, and the alerts that came due meanwhile\n"
+                          "follow, marked as late.\n\n"
+                          "The channel servlet was not at fault. Check the network path of SuAI's computer (switch, its\n"
+                          "power supply and how long that holds in an outage).\n" % (
+                              time.strftime("%d %b %H:%M:%S", time.gmtime(self.fresh)), time.strftime("%H:%M:%S", time.gmtime(now)),
+                              gap / 60, time.strftime("%H:%M:%S", time.gmtime(self.offline)), self.url))
+            self.offline = self.down = None
         if self.down is not None:
             gap = now - self.fresh
             self.send("[SuAI] Channel servlet back", "The channel servlet %s gives new data again (data of %s).\n"
@@ -209,7 +246,9 @@ class Watchdog:
 
     def problem(self, now, why):
         self.why = why
-        if self.down is None and now - self.fresh >= (STALE if self.stale is None else self.stale):
+        if offline(why):
+            self.offline = self.offline or now
+        if self.down is None and self.offline is None and now - self.fresh >= (STALE if self.stale is None else self.stale):
             self.down = now
             self.send("[SuAI] Channel servlet frozen: no new data for %.0f min" % ((now - self.fresh) / 60),
                       "The channel servlet %s has given no new data since %s (%s).\n"

@@ -1,6 +1,8 @@
 """Send a plain-text report by SMTP, directly to the recipient domain's mail server (no account, no password)."""
 import configparser
+import errno
 import smtplib
+import socket
 import ssl
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
@@ -58,12 +60,95 @@ def send(cfg, subject, body, alert=True, to=None):
     try:
         refused = _deliver(cfg, msg)
     except Exception as exc:
+        if no_network(exc):                                       # SuAI cut from the network: kept, sent when it is back
+            queue(data, msg, now)
+            _keep(cfg, alert, subject, "queued: no network (%s)" % str(exc)[:80])
+            return {}
         _keep(cfg, alert, subject, "failed: %s" % str(exc)[:120])
         if level:
             people.forget(data, subject, now, once)                     # not delivered: it may be tried again
         raise
     _keep(cfg, alert, subject, "refused: %r" % (refused,) if refused else "sent" + (" (%s, %d recipients)" % (level, len(rcpt)) if level else ""))
+    flush(cfg)                                                    # the network works: mails kept while it did not follow
     return refused
+
+
+# --- mails kept while SuAI has no network --------------------------------------------------------------------------
+
+OUTBOX_DAYS = 3      # a mail kept longer than this is dropped (noted in the alert list)
+
+
+def no_network(exc):
+    """The mail server cannot be reached from here (no name lookup, no route, no answer): SuAI's own network is down."""
+    return isinstance(exc, (socket.gaierror, socket.timeout, TimeoutError, ConnectionError, smtplib.SMTPConnectError,
+                            smtplib.SMTPServerDisconnected)) or getattr(exc, "errno", None) in (
+        errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN)
+
+
+def _outbox(data):
+    import pathlib
+    import sqlite3
+    pathlib.Path(data).mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(str(pathlib.Path(data) / "outbox.sqlite"), timeout=30, isolation_level=None)
+    db.execute("CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, t REAL NOT NULL, raw BLOB NOT NULL)")
+    return db
+
+
+def queue(data, msg, t):
+    db = _outbox(data)
+    db.execute("INSERT INTO outbox (t, raw) VALUES (?, ?)", (t, msg.as_bytes()))
+    db.close()
+
+
+def pending(data):
+    """[(time kept, subject)] of the mails waiting for the network."""
+    import email
+    from email import policy
+    db = _outbox(data)
+    rows = db.execute("SELECT t, raw FROM outbox ORDER BY id").fetchall()
+    db.close()
+    return [(t, email.message_from_bytes(raw, policy=policy.default)["Subject"]) for t, raw in rows]
+
+
+def flush(cfg):
+    """Send the mails kept while there was no network, oldest first, each saying when it was due. Taken out of the box
+    before sending (two tasks never send the same one); put back if the network fails again. Returns the number sent."""
+    import email
+    import time
+    from email import policy
+    data = cfg.get("data", "/var/lib/suai")
+    db = _outbox(data)
+    db.execute("BEGIN IMMEDIATE")
+    rows = db.execute("SELECT id, t, raw FROM outbox ORDER BY id").fetchall()
+    db.execute("DELETE FROM outbox")
+    db.execute("COMMIT")
+    db.close()
+    sent, now = 0, time.time()
+    for k, (i, t, raw) in enumerate(rows):
+        msg = email.message_from_bytes(raw, policy=policy.default)
+        subject = str(msg["Subject"])
+        if now - t > OUTBOX_DAYS * 86400:
+            _keep(cfg, True, subject, "dropped: kept %d days without network" % OUTBOX_DAYS)
+            continue
+        body = msg.get_content()
+        note = "(Sent late: due at %s, kept until SuAI's network came back, %s.)\n\n" % (
+            time.strftime("%d %b %H:%M:%S UTC", time.gmtime(t)), time.strftime("%d %b %H:%M UTC", time.gmtime(now)))
+        msg.set_content(note + body)
+        del msg["Date"]
+        msg["Date"] = formatdate(localtime=False)
+        try:
+            _deliver(cfg, msg)
+        except Exception as exc:
+            if not no_network(exc):
+                _keep(cfg, True, subject, "failed late: %s" % str(exc)[:120])
+                continue
+            db = _outbox(data)                                    # down again: back in the box, in their order
+            db.executemany("INSERT INTO outbox (t, raw) VALUES (?, ?)", [(tt, rr) for _, tt, rr in rows[k:]])
+            db.close()
+            break
+        _keep(cfg, True, subject, "sent late (due %s)" % time.strftime("%d %b %H:%M UTC", time.gmtime(t)))
+        sent += 1
+    return sent
 
 
 def _keep(cfg, alert, subject, status):

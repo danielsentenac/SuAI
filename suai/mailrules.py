@@ -208,7 +208,7 @@ def mails():
     """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
     value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
     (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
-    from . import buffer, cleanwatch, cycles, hvac, leak, people, pressurewatch, statuswatch, tanks, ups, ventwatch
+    from . import buffer, cleanwatch, cycles, hvac, leak, mailer, people, pressurewatch, statuswatch, tanks, ups, ventwatch
     comm = statuswatch.COMM_SILENT_AFTER // 60
     nod = statuswatch.NODATA_AFTER // 60
     live = "status watch, every 10 s"
@@ -273,7 +273,10 @@ def mails():
                   "%d s apart at most" % statuswatch.LOST_TOGETHER, "%d min" % comm, live, "suai/statuswatch.py"),
                 m("Channel servlet frozen: no new data for N min", "SuAI receives no new data at all", "no new value", "%d min" % (buffer.STALE // 60),
                   "buffer, continuously", "suai/buffer.py"),
-                m("Channel servlet back", "data come again", "", "at once", "buffer, continuously", "suai/buffer.py")],
+                m("Channel servlet back", "data come again", "", "at once", "buffer, continuously", "suai/buffer.py"),
+                m("SuAI was without network for N min", "SuAI's computer had no network (no route, no name lookup): it read no data "
+                  "and sent no mail; the alerts due meanwhile follow, marked as late (kept up to %d days)" % mailer.OUTBOX_DAYS,
+                  "no data for %d min" % (buffer.STALE // 60), "when the network is back", "buffer, continuously", "suai/buffer.py")],
     }
 
 
