@@ -17,6 +17,9 @@ CHARGE_DROP = 95.0  # % below which a lower charge is worth a line (99-98 % is t
 RBT_CHANGE = 0.15   # relative change of the remaining battery time worth a line in the weekly report
 SILENT_AFTER = 600  # s a UPS may stay without communication before a mail (past losses: 70 s, or more than a day)
 ON_BATTERY_AFTER = 180  # s on battery before a mail: in a normal outage the generators take over within 63 s
+LOW_CHARGE = 40.0       # % on battery from which a mail warns, before the 20 % switch-off of the UPS server (22 Dec 2026:
+                        # N1500_UPS1, feeding the 1500N network, emptied four times without a mail)
+NOT_RECHARGED = 90.0    # % below which a unit starting a spell on battery had not recharged since its previous one
 
 
 def describe(path="config/ups.csv"):

@@ -160,6 +160,12 @@ def keys_of(subject):
     return ["%s | %s" % (fam, " ".join(str(i).lower().split())) for i in items]
 
 
+def day_start(t):
+    """Midnight (time of Rome) of the day of t, as a unix time."""
+    d = dt.datetime.fromtimestamp(t, ROME)
+    return d.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
 def period_of(t, once="week"):
     """The period an alert is mailed once in: its week (the date of its Monday), or its day ("day:" and the date),
     time of Rome."""

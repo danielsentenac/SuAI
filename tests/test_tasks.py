@@ -1263,3 +1263,39 @@ def test_a_meter_lost_in_a_supply_cut_waits_for_the_end_of_the_cut(tmp_path):
     for t in range(3000, 3400, 10):
         tr.update(t0 + t, rules, {"INF_ELE_NAB_CDZ_Ptot_rms": "NOTEXIST", "INF_N1500_UPS1_BATTERY_WORK_ST": "0"})
     assert list(tr.comm_silent(t0 + 3400)) == ["POWER SUPPLIES (UPS)"]   # still silent after: mailed
+
+
+def test_a_ups_on_battery_running_low_is_mailed_once_a_day(tmp_path):
+    """22 Dec 2026: N1500_UPS1, feeding the 1500N network, emptied four times without a mail."""
+    import numpy as np
+    from suai import people, statuswatch as sw
+    from suai.store import Store
+    rules = [dict(category="UPS", label="N1500_UPS1 on battery", channel="INF_N1500_UPS1_BATTERY_WORK_ST", rule="in:1", limit="")]
+    tr, t0 = sw.Tracker(tmp_path / "s.sqlite"), 1797897600.0 + 8 * 3600      # 22 Dec 2026 08:00 UTC
+    on = {"INF_N1500_UPS1_BATTERY_WORK_ST": "1"}
+    off = {"INF_N1500_UPS1_BATTERY_WORK_ST": "0"}
+    tr.update(t0, rules, off)
+    for t in range(10, 600, 10):                                    # a first spell, then mains back
+        tr.update(t0 + t, rules, on)
+    tr.update(t0 + 600, rules, off)
+    st = Store(tmp_path)
+    for k in range(-5, 3):                                          # it starts its next spell at 66 %
+        st.add_minute(t0 + 1800 + 60 * k, ["INF_N1500_UPS1_UBCL"], np.array([66.0]), np.array([66.0]), np.array([66.0]), np.ones(1))
+    st.close()
+    for t in range(1800, 2400, 10):
+        tr.update(t0 + t, rules, on)
+    longer = tr.ups_on_battery(t0 + 2400)
+    before = sw.not_recharged(tr, Store(tmp_path), longer)
+    assert before["N1500_UPS1"][0] == 66.0
+    _, body = sw.ups_battery_mail(longer, 38, {}, {}, before)
+    assert "started this spell at 66 %: not recharged since its previous spell, ended 08:10 UTC" in body
+    assert tr.battery_low_due(t0 + 2400, {"N1500_UPS1": 55}) == []                 # above 40 %
+    assert tr.battery_low_due(t0 + 2400, {"N1500_UPS1": 0}) == []                  # 0: does not answer
+    due = tr.battery_low_due(t0 + 2400, {"N1500_UPS1": 38})
+    assert [u for u, _, _ in due] == ["N1500_UPS1"]
+    desc = {"N1500_UPS1": {"place": "N1500", "label": "UPS19", "serves": "network", "interlock": ""}}
+    subject, body = sw.battery_low_mail(due, desc, {"INF_N1500_UPS1_RBT": 9}, {"N1500_UPS1": tr.battery_spells("N1500_UPS1", people.day_start(t0))})
+    assert str(subject) == "[SuAI] UPS battery low: N1500_UPS1 38 %" and people.level_of(subject) == ("HIGH", "day")
+    assert "on battery 2 times today, from 08:00, 08:30" in body and "that network goes down" in body
+    tr.battery_low_told(["N1500_UPS1"], t0 + 2400)
+    assert tr.battery_low_due(t0 + 3000, {"N1500_UPS1": 20}) == []                 # once a day

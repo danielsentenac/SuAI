@@ -251,7 +251,11 @@ def mails():
         "O2 SENSORS": com("O2 SENSORS", ""),
         "NITROGEN TANKS": [m("Nitrogen tank ...: LEVEL LOW", "the level of a tank below a fraction of the highest level seen",
                              "%.0f %%" % (100 * tanks.LOW), "next daily run", "tank watch, every day at 03:30", "suai/tanks.py")] + com("NITROGEN TANKS", "")[1:],
-        "POWER SUPPLIES (UPS)": [m("UPS on battery: ...", "a UPS runs on its battery", "battery work status on", "%d min" % (ups.ON_BATTERY_AFTER // 60), live, "suai/ups.py"),
+        "POWER SUPPLIES (UPS)": [m("UPS on battery: ...", "a UPS runs on its battery; a unit that had not recharged since its previous "
+                                   "spell is said so", "battery work status on", "%d min" % (ups.ON_BATTERY_AFTER // 60), live, "suai/ups.py"),
+                                 m("UPS battery low: ...", "a UPS on battery reaches a low charge, before the UPS server switches off what it "
+                                   "feeds at 20 %; gives the spells on battery of the day", "charge %.0f %% or below" % ups.LOW_CHARGE,
+                                   "at once", live, "suai/ups.py"),
                                  m("POWER: ... on batteries, no generator", "a building without its normal supply while its UPS output is present",
                                    "mains below its usual level", "%g min" % (statuswatch.SUPPLY_AFTER / 60), live, "suai/statuswatch.py"),
                                  m("POWER: Technical Building changeover switch did not transfer", "the Technical Building changeover switch did not transfer to the generator",

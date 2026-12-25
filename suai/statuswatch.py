@@ -393,6 +393,41 @@ class Tracker:
     def _mailed_ids(self):
         return {i for (i,) in self.db.execute("SELECT event_id FROM mailed")}
 
+    def battery_spells(self, unit, since):
+        """[(start, end)] of the spells on battery of a unit that started since `since`."""
+        return self.db.execute("SELECT start, end FROM events WHERE channel=? AND kind='anomaly' AND start>=? ORDER BY start",
+                               ("INF_%s_BATTERY_WORK_ST" % unit, since)).fetchall()
+
+    def previous_spell_end(self, unit, start):
+        row = self.db.execute("SELECT MAX(end) FROM events WHERE channel=? AND kind='anomaly' AND end IS NOT NULL AND end<=?",
+                              ("INF_%s_BATTERY_WORK_ST" % unit, start)).fetchone()
+        return row[0] if row and row[0] else None
+
+    def battery_low_due(self, now, charges):
+        """Units on battery whose charge is at ups.LOW_CHARGE or below, not yet mailed today: [(unit, start, charge)].
+        charges: {unit: charge %} (0 or none: unknown, a unit that does not answer reads 0)."""
+        from . import people, ups
+        out = []
+        for _i, u, start in ups.on_battery(self._open_battery(), now, 0):
+            try:
+                c = float(charges.get(u))
+            except (TypeError, ValueError):
+                continue
+            if 0 < c <= ups.LOW_CHARGE:
+                row = self.db.execute("SELECT value FROM meta WHERE key=?", ("lowmail:" + u,)).fetchone()
+                if not row or row[0] != people.period_of(now, "day"):
+                    out.append((u, start, c))
+        return out
+
+    def battery_low_told(self, units, now):
+        from . import people
+        self.db.executemany("INSERT OR REPLACE INTO meta VALUES (?, ?)", [("lowmail:" + u, people.period_of(now, "day")) for u in units])
+        self.db.commit()
+
+    def _open_battery(self):
+        return self.db.execute("SELECT id, channel, start FROM events WHERE end IS NULL AND kind='anomaly'"
+                               " AND channel LIKE 'INF_%UPS%_BATTERY_WORK_ST'").fetchall()
+
     def ups_on_battery(self, now):
         """UPS units running on battery for long enough, not yet announced: [(event id, name, start)].
         Once one unit is due, the others already on battery for a minute come in the same mail (an outage puts
@@ -819,6 +854,22 @@ def servlet_channels(rules_path, actions_path):
     return sorted(out)
 
 
+def not_recharged(tracker, store, units):
+    """{unit: (charge when its spell started, end of its previous spell)} for the units that started below
+    ups.NOT_RECHARGED within a day of their previous spell."""
+    from . import ups
+    out = {}
+    for _, u, start in units:
+        prev = tracker.previous_spell_end(u, start)
+        if prev is None or start - prev > 86400:
+            continue
+        m = store.read_minutes(["INF_%s_UBCL" % u], start - 180, start + 60)
+        v = [x for x in (m["max"][:, 0] if len(m["t"]) else []) if x == x and x > 0]
+        if v and max(v) < ups.NOT_RECHARGED:
+            out[u] = (max(v), prev)
+    return out
+
+
 def ups_battery_extra(units):
     return ["INF_%s%s" % (u, k) for _, u, _ in units for k in ("_UBCL", "_RBT", "_INPUT_MAIN_ST")]
 
@@ -848,9 +899,11 @@ def hvac_mail(due, rules, values):
     return subject, text
 
 
-def ups_battery_mail(units, total, desc, values):
+def ups_battery_mail(units, total, desc, values, before=None):
     """Mail sent when UPS units stay on battery: their supply is lost and no generator took over.
-    units: [(event id, name, start)]; values must hold the charge, remaining time and input mains of each unit."""
+    units: [(event id, name, start)]; values must hold the charge, remaining time and input mains of each unit.
+    before: {unit: (charge when the spell started, end of its previous spell)} for the units that had not recharged."""
+    before = before or {}
     from . import ups
     names = [u for _, u, _ in units]
     lines = ["These UPS units have been running on battery for more than %d minutes:" % (ups.ON_BATTERY_AFTER // 60), ""]
@@ -865,6 +918,9 @@ def ups_battery_mail(units, total, desc, values):
             lines.append("  %-14s feeds: %s" % ("", d["serves"]))
         if d.get("interlock"):
             lines.append("  %-14s at 20 %% charge the UPS server switches off: %s" % ("", d["interlock"]))
+        if u in before:
+            lines.append("  %-14s started this spell at %.0f %%: not recharged since its previous spell, ended %s UTC" % (
+                "", before[u][0], time.strftime("%H:%M", time.gmtime(before[u][1]))))
     lines += ["", "In a normal outage the generators take over within a minute and the units leave the battery.",
               "Units still on battery after %d minutes have lost their supply and no generator feeds them:" % (ups.ON_BATTERY_AFTER // 60),
               "a generator did not start or stopped (28 February 2026: central generator in manual mode, 1500 m North",
@@ -874,6 +930,37 @@ def ups_battery_mail(units, total, desc, values):
     from .people import Subject
     shown = ", ".join(names[:6]) + (" and %d more" % (len(names) - 6) if len(names) > 6 else "")
     return Subject("[SuAI] UPS on battery: %s" % shown, "UPS on battery", names), "\n".join(lines) + "\n"
+
+
+def battery_low_mail(due, desc, values, spells):
+    """Mail when units on battery reach ups.LOW_CHARGE, before the 20 % switch-off. due: [(unit, start, charge)];
+    spells: {unit: [(start, end)] of its spells on battery today}."""
+    from . import ups
+    from .people import Subject
+    hm = lambda t: time.strftime("%H:%M", time.gmtime(t))
+    lines = ["These UPS units on battery are at %.0f %% charge or below; at 20 %% the UPS server switches off what they feed:" % ups.LOW_CHARGE, ""]
+    network = False
+    for u, start, c in due:
+        d = desc.get(u, {})
+        what = ", ".join(x for x in (d.get("label"), d.get("place")) if x)
+        lines.append("  %-14s %-12s %.0f %% charge, remaining %s min announced, on battery since %s UTC" % (
+            u, "(%s)" % what if what else "", c, values.get("INF_%s_RBT" % u), hm(start)))
+        if d.get("serves"):
+            lines.append("  %-14s feeds: %s" % ("", d["serves"]))
+            network = network or "network" in d["serves"].lower()
+        if d.get("interlock"):
+            lines.append("  %-14s at 20 %% the UPS server switches off: %s" % ("", d["interlock"]))
+        today = spells.get(u, [])
+        if len(today) > 1:
+            lines.append("  %-14s on battery %d times today, from %s; the battery has no time to recharge between them" % (
+                "", len(today), ", ".join(hm(s) for s, _ in today)))
+    lines += ["", "The announced remaining time is optimistic (up to 45 % too long in 2026). Not mailed again today for these units."]
+    if network:
+        lines += ["When a unit feeding a network empties, that network goes down: the alerts sent through it (SuAI's own",
+                  "among them) stop until it is back."]
+    names = [u for u, _, _ in due]
+    subject = "[SuAI] UPS battery low: %s" % ", ".join("%s %.0f %%" % (u, c) for u, _, c in due)
+    return Subject(subject, "UPS battery low", names), "\n".join(lines) + "\n"
 
 
 def run(args):
@@ -1040,11 +1127,30 @@ def run(args):
                             extra = ups_battery_extra(longer)
                             got, _ = jchv.latest(extra)
                             from . import mailer
-                            mailer.send(mailer.load(args.mail), *ups_battery_mail(longer, ups_total, ups_desc, dict(zip(extra, got))))
+                            mailer.send(mailer.load(args.mail), *ups_battery_mail(longer, ups_total, ups_desc, dict(zip(extra, got)),
+                                                                                  not_recharged(tracker, Store(args.data), longer)))
                             tracker.mark_mailed([i for i, _, _ in longer], t0)
                         except Exception as exc:
                             ups_retry = t0 + 600
                             log.warning("UPS battery mail failed: %s", str(exc)[:200])
+                # a UPS on battery running low, before the 20 % switch-off of the UPS server: once a day per unit
+                if args.mail and t0 >= ups_retry:
+                    try:
+                        open_units = [u for _, u, _ in ups.on_battery(tracker._open_battery(), t0, 0)]
+                        if open_units:
+                            extra = ["INF_%s%s" % (u, k) for u in open_units for k in ("_UBCL", "_RBT")]
+                            got, _ = jchv.latest(extra)
+                            vals = dict(zip(extra, got))
+                            low = tracker.battery_low_due(t0, {u: vals.get("INF_%s_UBCL" % u) for u in open_units})
+                            if low:
+                                from . import mailer, people
+                                day0 = people.day_start(t0)
+                                mailer.send(mailer.load(args.mail), *battery_low_mail(
+                                    low, ups_desc, vals, {u: tracker.battery_spells(u, day0) for u, _, _ in low}))
+                                tracker.battery_low_told([u for u, _, _ in low], t0)
+                    except Exception as exc:
+                        ups_retry = t0 + 600
+                        log.warning("battery low mail failed: %s", str(exc)[:200])
                 # air conditioning plant: boilers, chilled water, compressed air, rooms out of their limits for long enough
                 if args.mail and t0 >= hvac_retry:
                     due = tracker.hvac_due(t0)
