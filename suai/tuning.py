@@ -127,6 +127,7 @@ SETTINGS = (
     ("AIR CONDITIONING (HVAC)", "statuswatch.HVAC_AFTER.Boiler", "a boiler beyond its threshold this long before the mail", "s", "higher"),
     ("AIR CONDITIONING (HVAC)", "statuswatch.HVAC_AFTER.Chilled water", "a chiller beyond its threshold this long", "s", "higher"),
     ("AIR CONDITIONING (HVAC)", "statuswatch.HVAC_AFTER.Air compressor", "compressed air beyond its threshold this long", "s", "higher"),
+    ("AIR CONDITIONING (HVAC)", "statuswatch.HVAC_AFTER.Air handling", "an air speed or a fan beyond its threshold this long", "s", "higher"),
     ("AIR CONDITIONING (HVAC)", "statuswatch.HVAC_AFTER.Room", "a room beyond its threshold this long", "s", "higher"),
     ("AIR CONDITIONING (HVAC)", "statuswatch.HVAC_AFTER.Fuel", "the fuel beyond its threshold this long", "s", "higher"),
     ("AIR CONDITIONING (HVAC)", "statuswatch.REMAIL_AFTER", "a reading mailed is not mailed again within", "s", "higher"),

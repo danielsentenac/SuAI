@@ -1461,3 +1461,112 @@ HVAC loop,Squeezing input bench (FCIB) air speed without data,HVAC_FCIB_AHU_VEL,
 HVAC loop,Squeezing input bench (FCIB) filter g4 without data,HVAC_FCIB_G4_PRES,data,
 HVAC loop,Squeezing input bench (FCIB) filter g9 without data,HVAC_FCIB_G9_PRES,data,
 HVAC loop,Squeezing input bench (FCIB) filter h14c without data,HVAC_FCIB_H14C_PRES,data,
+Clean-room air,CB M3 air conditioning off,VAC_PCOUNTERCB_M3_ACST,in:0,
+Compress Air,TUBELAL1200N compressed air supply low,VAC_TUBELAL1200N_AIRPRESSURE1,lt_min,5.5
+Compress Air,TUBELAL1200W compressed air supply low,VAC_TUBELAL1200W_AIRPRESSURE1,lt_min,5.5
+Compress Air,TUBELAL1800N compressed air supply low,VAC_TUBELAL1800N_AIRPRESSURE1,lt_min,5.5
+Compress Air,TUBELAL1800W compressed air supply low,VAC_TUBELAL1800W_AIRPRESSURE1,lt_min,5.5
+Compress Air,TUBELAL2400N compressed air supply low,VAC_TUBELAL2400N_AIRPRESSURE1,lt_min,5.5
+Compress Air,TUBELAL2400W compressed air supply low,VAC_TUBELAL2400W_AIRPRESSURE1,lt_min,5.5
+Compress Air,TUBELAL3000N compressed air supply low,VAC_TUBELAL3000N_AIRPRESSURE1,lt_min,5.5
+Compress Air,TUBELAL3000W compressed air supply low,VAC_TUBELAL3000W_AIRPRESSURE1,lt_min,5.5
+Compress Air,TUBELAL600N compressed air supply low,VAC_TUBELAL600N_AIRPRESSURE1,lt_min,5.5
+Compress Air,TUBELAL600W compressed air supply low,VAC_TUBELAL600W_AIRPRESSURE1,lt_min,5.5
+Compress Air,VALVEBIGNI compressed air supply low,VAC_VALVEBIGNI_COMPRESSAIR,lt_min,5.5
+Cryotrap,CRYOLINKDET Gs5 high,VAC_CRYOLINKDET_Gs5,ge_max,1045
+Cryotrap,CRYOLINKDET LEVEL low,VAC_CRYOLINKDET_LEVEL,lt_min,1
+Cryotrap,CRYOLINKDET TF low,VAC_CRYOLINKDET_TF,lt_min,74.5
+Cryotrap,CRYOLINKDET TL high,VAC_CRYOLINKDET_TL,ge_max,115
+Cryotrap,CRYOLINKDET TN high,VAC_CRYOLINKDET_TN,ge_max,115
+Cryotrap,CRYOLINKIB Gs5 high,VAC_CRYOLINKIB_Gs5,ge_max,1045
+Cryotrap,CRYOLINKIB T1 high,VAC_CRYOLINKIB_T1,ge_max,100
+Cryotrap,CRYOLINKIB T3 high,VAC_CRYOLINKIB_T3,ge_max,100
+Cryotrap,CRYOLINKIB T5 high,VAC_CRYOLINKIB_T5,ge_max,100
+Cryotrap,CRYOLINKIB T7 high,VAC_CRYOLINKIB_T7,ge_max,100
+Cryotrap,LN2NE CV01,VAC_LN2NE_CV01,in:0,
+Cryotrap,LN2NE CV02,VAC_LN2NE_CV02,in:0,
+Cryotrap,LN2NI CV01,VAC_LN2NI_CV01,in:0,
+Cryotrap,LN2NI CV02,VAC_LN2NI_CV02,in:0,
+Cryotrap,LN2WE CV01,VAC_LN2WE_CV01,in:0,
+Cryotrap,LN2WE CV02,VAC_LN2WE_CV02,in:0,
+Cryotrap,LN2WI CV01,VAC_LN2WI_CV01,in:0,
+Cryotrap,LN2WI CV02,VAC_LN2WI_CV02,in:0,
+Cryotrap,CRYONE large valve relay (open),VAC_CRYONE_VCRYOOPENRELAYST,ne1,
+Cryotrap,CRYONI large valve relay (open),VAC_CRYONI_VCRYOOPENRELAYST,ne1,
+Cryotrap,CRYOWE large valve relay (closed),VAC_CRYOWE_VCRYOCLOSEDRELAYST,ne0,
+Cryotrap,CRYOWI large valve relay (open),VAC_CRYOWI_VCRYOOPENRELAYST,ne1,
+Valve,large valve LI,VAC_VALVECENTRAL_VLIST,ne1,
+Valve,large valve NS,VAC_VALVECENTRAL_VNSST,ne1,
+Valve,large valve PS,VAC_VALVECENTRAL_VPSST,ne1,
+Valve,large valve SS,VAC_VALVECENTRAL_VSSST,ne1,
+Valve,large valve WS,VAC_VALVECENTRAL_VWSST,ne1,
+Pressure,TOWERDET MG1_CH6 low,VAC_TOWERDET_MG1_CH6,lt_min,0.03
+Pressure,TOWERDET MG1_CH6 high,VAC_TOWERDET_MG1_CH6,ge_max,10
+Pressure,TOWERIB MG1_CH6 low,VAC_TOWERIB_MG1_CH6,lt_min,0.03
+Pressure,TOWERIB MG1_CH6 high,VAC_TOWERIB_MG1_CH6,ge_max,10
+Pressure,TOWERNE MG2_CH6 low,VAC_TOWERNE_MG2_CH6,lt_min,0.03
+Pressure,TOWERNE MG2_CH6 high,VAC_TOWERNE_MG2_CH6,ge_max,10
+Pressure,TOWERPR MG2_CH6 low,VAC_TOWERPR_MG2_CH6,lt_min,0.03
+Pressure,TOWERPR MG2_CH6 high,VAC_TOWERPR_MG2_CH6,ge_max,10
+Pressure,TOWERWE MG2_CH6 low,VAC_TOWERWE_MG2_CH6,lt_min,0.03
+Pressure,TOWERWE MG2_CH6 high,VAC_TOWERWE_MG2_CH6,ge_max,10
+Pressure,REMOTESCROLL MG1_CH1 high,VAC_REMOTESCROLL_MG1_CH1,ge_max,0.5
+Pressure,REMOTESCROLL MG1_CH3 high,VAC_REMOTESCROLL_MG1_CH3,ge_max,0.4
+Pressure,REMOTESCROLL MG2_CH3 high,VAC_REMOTESCROLL_MG2_CH3,ge_max,0.4
+Pressure,REMOTESCROLL MG2_CH4 high,VAC_REMOTESCROLL_MG2_CH4,ge_max,0.4
+Pump state,REMOTESCROLL PR1,VAC_REMOTESCROLL_PR1ST,ne1,
+Pump state,TOWERNE P61,VAC_TOWERNE_P61ST,in:2|3|4|5|6|7,
+Pump state,TOWERWE P61,VAC_TOWERWE_P61ST,in:2|3|4|5|6|7,
+Pressure,SQZ300N PR1 high,VAC_SQZ300N_PR1,ge_max,1
+Pump state,SQZDET2 P22,VAC_SQZDET2_P22ST,ne1,
+Pressure,SQZDET2 PR1 high,VAC_SQZDET2_PR1,ge_max,1
+TurboPower,TILTMETER P21PWR high,VAC_TILTMETER_P21PWR,ge_max,45
+Pump state,TILTMETER P22,VAC_TILTMETER_P22ST,ne1,
+Pressure,TILTMETER PR4 high,VAC_TILTMETER_PR4,ge_max,1e-05
+Valve,V21 TILTMETER,VAC_TILTMETER_V21ST,in:0|3|4|5|6|7,
+Valve,V22 TILTMETER,VAC_TILTMETER_V22ST,in:0|3|4|5|6|7,
+Valve,V51 TOWERMC,VAC_TOWERMC_V51ST,in:0|3|4|5|6|7,
+Temperature,TUBELAL1200W RACKTEMP2 high,VAC_TUBELAL1200W_RACKTEMP2,ge_max,45
+Temperature,LINK TEMP0 high,VAC_LINK_TEMP0,ge_max,40
+Temperature,LINK TEMP3 high,VAC_LINK_TEMP3,ge_max,30
+Valve,V21 TUBEMC,VAC_TUBEMC_V21ST,in:0|3|4|5|6|7,
+Air handling,CEB air speed into the air handling unit low,INF_CEB_AHU_IN_VEL,lt_min,0.4
+Room,Computing farm room hot,INF_COB_FARM_TE,above,25
+Room,CEB class-1 room cold,INF_CEB_Class1_TE,below,16
+Room,CEB class-1 room hot,INF_CEB_Class1_TE,above,23.5
+Room,DAQ room cold,INF_DAQ_1m_TE,below,18.5
+Room,DAQ room hot,INF_DAQ_1m_TE,above,24.5
+Air handling,Detection lab supply fan (Hz) low,HVAC_DET_FREQ_IN,lt_min,8
+Air handling,Detection lab extraction fan (Hz) low,HVAC_DET_FREQ_OUT,lt_min,8
+Chilled water,FCEB chiller 1: water out high,HVAC_FCEB_CHILLER1_OUT_TE,above,15
+Chilled water,FCEB chiller 2: water out high,HVAC_FCEB_CHILLER2_OUT_TE,above,15
+Boiler,FCEB heat pump 1: water out low,HVAC_FCEB_HP1_OUT_TE,below,35
+Boiler,FCEB heat pump 2: water out low,HVAC_FCEB_HP2_OUT_TE,below,35
+Chilled water,FCIB chiller 1: water out high,HVAC_FCIB_CHILLER1_OUT_TE,above,15
+Chilled water,FCIB chiller 2: water out high,HVAC_FCIB_CHILLER2_OUT_TE,above,15
+Boiler,FCIB heat pump 1: water out low,HVAC_FCIB_HP1_OUT_TE,below,35
+Boiler,FCIB heat pump 2: water out low,HVAC_FCIB_HP2_OUT_TE,below,35
+Air handling,Injection lab supply fan (Hz) low,HVAC_INJ_FREQ_IN,lt_min,9
+Air handling,Injection lab extraction fan (Hz) low,HVAC_INJ_FREQ_OUT,lt_min,15
+Chilled water,MCB chilled water pressure low,INF_MCB_CHILLER_OUT_PRES,lt_min,0.5
+Air handling,NEB air speed out of the air handling unit low,INF_NEB_AHU_OUT_VEL,lt_min,0.1
+Chilled water,NEB chilled water pressure low,INF_NEB_CHILLER_OUT_PRES,lt_min,0.5
+Chilled water,NEB chilled water refill flow high,INF_NEB_CHILLER_REFL_FLOW,ge_max,1.5
+Boiler,NEB heating manifold pressure low,INF_NEB_HEATER_COLL_OUT_PRES,lt_min,0.5
+Boiler,NEB heating manifold temperature low,INF_NEB_HEATER_COLL_OUT_TE,below,50
+Boiler,NEB boiler water pressure low,INF_NEB_HEATER_PRI_OUT_PRES,lt_min,0.5
+Boiler,NEB heating water refill flow high,INF_NEB_HEATER_REFL_FLOW,ge_max,1.5
+Room,TCS chiller room hot,INF_TCS_CHILROOM_TE,above,28
+Chilled water,TB chilled water pressure low,INF_TB_CHILLER_OUT_PRES,lt_min,1.5
+Chilled water,TB chilled water refill flow high,INF_TB_CHILLER_REFL_FLOW,ge_max,1.5
+Boiler,TB heating supply to CEB: pressure low,INF_TB_HEATER_CEB_OUT_PRES,lt_min,0.5
+Boiler,TB heating supply to INJ: pressure low,INF_TB_HEATER_INJ_OUT_PRES,lt_min,0.5
+Boiler,TB boiler water pressure low,INF_TB_HEATER_PRI_OUT_PRES,lt_min,0.5
+Boiler,TB heating water refill flow high,INF_TB_HEATER_REFL_FLOW,ge_max,1.5
+Air handling,WEB air speed out of the air handling unit low,INF_WEB_AHU_OUT_VEL,lt_min,0.1
+Chilled water,WEB chilled water pressure low,INF_WEB_CHILLER_OUT_PRES,lt_min,0.5
+Chilled water,WEB chilled water refill flow high,INF_WEB_CHILLER_REFL_FLOW,ge_max,1.5
+Boiler,WEB heating manifold pressure low,INF_WEB_HEATER_COLL_OUT_PRES,lt_min,0.5
+Boiler,WEB heating manifold temperature low,INF_WEB_HEATER_COLL_OUT_TE,below,50
+Boiler,WEB boiler water pressure low,INF_WEB_HEATER_PRI_OUT_PRES,lt_min,0.5
+Boiler,WEB heating water refill flow high,INF_WEB_HEATER_REFL_FLOW,ge_max,1.5

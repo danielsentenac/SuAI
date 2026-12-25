@@ -283,9 +283,9 @@ def mails():
                                    "%d min" % (ups.SILENT_AFTER // 60), live, "suai/ups.py")] + com("POWER SUPPLIES (UPS)", "")[1:],
         "AIR CONDITIONING (HVAC)": [m("HVAC: ...", "a reading beyond its threshold (table below); a chiller that cycles by design is judged on its mean "
                                       "over one learned cycle, or on the reading itself %g °C beyond its usual top or bottom" % cycles.MARGIN,
-                                      "per reading, below", "boilers %s, chilled water %s, compressed air %s (WEB compressors 1 and 2 %s), rooms %s, fuel %s" % tuple(
+                                      "per reading, below", "boilers %s, chilled water %s, compressed air %s (WEB compressors 1 and 2, refill flows of NEB and WEB %s), air handling %s, rooms %s, fuel %s" % tuple(
                                           statuswatch.delay_text(s) for s in (hv["Boiler"], hv["Chilled water"], hv["Air compressor"],
-                                                                              min(statuswatch.HVAC_FAST.values()), hv["Room"], hv["Fuel"])),
+                                                                              min(statuswatch.HVAC_FAST.values()), hv["Air handling"], hv["Room"], hv["Fuel"])),
                                       live + "; a reading mailed is not mailed again within %g h" % (statuswatch.REMAIL_AFTER / 3600), "config/status_rules.csv"),
                                     m("HVAC loops: ...", "a regulation loop (temperature, humidity or pressure of a building or a laboratory) further than its "
                                       "tolerance from its setpoint (tolerances below), or its controller alarm on",

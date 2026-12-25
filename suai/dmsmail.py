@@ -1,4 +1,4 @@
-"""The DMS conditions that SuAI only recorded (pumps, valves, cryotraps, RGA peaks, pressure of the nitrogen tanks), by mail.
+"""The DMS conditions that SuAI only recorded (pumps, valves, cryotraps, pressures, compressed air of the tubes), by mail.
 
 The conditions are those of the DMS copy (suai.dms) that send a mail there and are not shelved, on the channels of the
 status rules of CATEGORIES. A condition counts once it has been false for half the delay of the DMS, so SuAI speaks
@@ -11,7 +11,8 @@ import pathlib
 import sqlite3
 import time
 
-CATEGORIES = ("TurboPower", "TurboSpeed", "TurboBox", "Valve", "Cryotrap", "Pressure", "Tank")
+CATEGORIES = ("TurboPower", "TurboSpeed", "TurboBox", "Valve", "Cryotrap", "Pressure", "Tank", "Compress Air",
+              "Pump state", "Temperature", "Clean-room air")
 MORNING = 7             # h, time of Rome: what waited is mailed then
 REARM = 86400           # s back within the limits before the same condition is new again
 JOIN = 60               # s: others out for this long come in the mail of the first

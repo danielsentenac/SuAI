@@ -47,3 +47,18 @@ def test_dms_limits_are_mailed_once_a_day_before_the_dms(tmp_path, monkeypatch):
     assert dmsmail.broken(conds["VAC_A_P21_SPEED above 590"], None) is None
     assert run(T + 4 * 86400, T + 4 * 86400 + 900, ok) is None                      # back for more than a day, then out again
     assert run(T + 6 * 86400, T + 6 * 86400 + 900, bad)[0] == T + 6 * 86400 + 300
+
+
+def test_every_condition_added_from_the_dms_is_followed_and_1_or_below_accepts_1():
+    from suai import status, statuswatch as sw
+    assert not dmsmail.broken(dict(dms.parse("mean(VAC_X..P61ST,60) <= 1")), "1")
+    assert dmsmail.broken(dict(dms.parse("mean(VAC_X..P61ST,60) <= 1")), "2")
+    rules = status.load_rules("config/status_rules.csv")
+    ch = {r["channel"] for r in rules}
+    assert {"VAC_CRYOLINKIB_T1", "VAC_REMOTESCROLL_PR1ST", "VAC_TILTMETER_PR4", "HVAC_FCIB_HP1_OUT_TE", "INF_COB_FARM_TE"} <= ch
+    new = [r for r in rules if r["category"] in ("Air handling", "Pump state", "Temperature", "Pressure", "Cryotrap")]
+    assert len({(r["channel"], r["label"]) for r in new}) == len(new)                      # events are kept by channel and label
+    fan = next(r for r in rules if r["channel"] == "HVAC_INJ_FREQ_IN")
+    assert status.breaks(fan["rule"], "0", fan["limit"]) and fan["category"] in sw.HVAC_CATEGORIES      # a stopped fan is no gap
+    flow = next(r for r in rules if r["channel"] == "INF_NEB_HEATER_REFL_FLOW")
+    assert status.breaks(flow["rule"], "0", flow["limit"]) is False and sw.hvac_after(flow["category"], flow["channel"]) == 30

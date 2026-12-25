@@ -19,7 +19,7 @@ CLASSES = ((1, 1, "1 drop", "#84b9f3"), (2, 3, "2-3 drops", "#338ced"), (4, 9, "
            (10, None, "10 drops or more", "#0e3d7e"))
 GREY = "#a3a3a3"
 
-HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Room", "Fuel")
+HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Air handling", "Room", "Fuel")
 LOOP_CATEGORY = "HVAC loop"      # the readings of a regulation loop, watched for their data only (rule "data")
 POWER_CATEGORIES = ("Mains", "Board", "Grid", "Switch", "UPS")
 

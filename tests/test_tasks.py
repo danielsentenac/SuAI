@@ -707,7 +707,7 @@ def test_hvac_plant_mail(tmp_path):
     from suai import statuswatch, alertlog
     from suai.status import load_rules, breaks
     rules = [r for r in load_rules("config/status_rules.csv") if r["category"] in statuswatch.HVAC_CATEGORIES]
-    assert len(rules) >= 30 and {r["rule"] for r in rules} == {"below", "above"}
+    assert len(rules) >= 30 and {r["rule"] for r in rules} == {"below", "above", "lt_min", "ge_max"}
     assert breaks("below", "0", "50") is None and breaks("below", "49.9", "50") and not breaks("below", "65", "50")
     pick = [r for r in rules if r["channel"] in ("INF_TB_HEATER_CEB_OUT_TE", "INF_DER_TE", "ENV_EER_TE")]
     tr = statuswatch.Tracker(tmp_path / "s.sqlite")
@@ -1142,7 +1142,8 @@ def test_the_hvac_delay_of_a_kind_and_a_share_are_changed_on_the_page(tmp_path, 
 
 def test_a_squeezing_bench_without_data_is_an_hvac_loss_named_by_its_process(tmp_path):
     from suai import instability, statuswatch as sw
-    rules = [r for r in sw.load_rules("config/status_rules.csv") if r["channel"].startswith(("HVAC_FCIB_", "HVAC_FCEB_"))]
+    rules = [r for r in sw.load_rules("config/status_rules.csv") if r["channel"].startswith(("HVAC_FCIB_", "HVAC_FCEB_"))
+             and r["category"] == "HVAC loop"]
     assert len(rules) == 14 and {r["rule"] for r in rules} == {"data"}
     r = next(r for r in rules if r["channel"] == "HVAC_FCIB_TE")
     assert sw.comm_task(r["channel"], r["category"], "nodata") == "AIR CONDITIONING (HVAC)"

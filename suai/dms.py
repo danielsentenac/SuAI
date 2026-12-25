@@ -12,6 +12,7 @@ import argparse
 import functools
 import html as htmlmod
 import json
+import math
 import os
 import pathlib
 import re
@@ -61,8 +62,10 @@ def parse(cond):
             term, lo, hi, eq = g[1], float(g[2]), float(g[0]), None
         elif kind == "x<hi":
             term, lo, hi, eq = g[0], None, float(g[2]), None
+            hi = math.nextafter(hi, math.inf) if g[1] == "<=" else hi              # "<= 1": 1 itself is OK
         elif kind == "x>lo":
             term, lo, hi, eq = g[0], float(g[2]), None, None
+            lo = math.nextafter(lo, -math.inf) if g[1] == ">=" else lo
         else:
             term, lo, hi, eq = g[0], None, None, float(g[1])
         func, win, name = channel_of(term)

@@ -971,9 +971,9 @@ def hvac_mail(due, rules, values):
     subject = Subject("[SuAI] HVAC: " + (short[0] if len(short) == 1 else "%d problems: %s" % (
         len(short), "; ".join(short[:3]) + (" ..." if len(short) > 3 else ""))), "HVAC", [k[1] for _, k, _ in due])
     text = ("Air conditioning plant: these readings have been outside their limits for longer than the delay of their kind "
-            "(boilers %s, chilled water %s, compressed air %s, rooms %s):\n\n%s\n\n"
+            "(boilers %s, chilled water %s, compressed air %s, air handling %s, rooms %s):\n\n%s\n\n"
             "Limits are those of config/status_rules.csv (categories %s).\n" % (
-                *[delay_text(HVAC_AFTER[k]) for k in ("Boiler", "Chilled water", "Air compressor", "Room")], "\n".join(lines), ", ".join(HVAC_CATEGORIES)))
+                *[delay_text(HVAC_AFTER[k]) for k in ("Boiler", "Chilled water", "Air compressor", "Air handling", "Room")], "\n".join(lines), ", ".join(HVAC_CATEGORIES)))
     return subject, text
 
 
@@ -1599,11 +1599,12 @@ def delay_text(seconds):
 
 # The work of the supervisor, by task. Each status-rule category belongs to one sub-task.
 # HVAC plant rules (config/status_rules.csv) and how long a break lasts before it is mailed
-HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Room", "Fuel")
+HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Air handling", "Room", "Fuel")
 # Before the DMS, which mails after 10 min (compressed air mostly 5): half its delay or less (since 25 Dec 2026). The MCB
 # chiller goes over its limit for up to 4.2 min in each of its cycles.
-HVAC_AFTER = {"Boiler": 300, "Chilled water": 300, "Air compressor": 120, "Room": 300, "Fuel": 60}
-HVAC_FAST = {"INF_WEB_AIR_COMP1_PRES": 30, "INF_WEB_AIR_COMP2_PRES": 30}    # the DMS mails these two after 1 min
+HVAC_AFTER = {"Boiler": 300, "Chilled water": 300, "Air compressor": 120, "Air handling": 300, "Room": 300, "Fuel": 60}
+HVAC_FAST = {c: 30 for c in ("INF_WEB_AIR_COMP1_PRES", "INF_WEB_AIR_COMP2_PRES",                # the DMS mails these after 1 min
+                             "INF_NEB_CHILLER_REFL_FLOW", "INF_NEB_HEATER_REFL_FLOW", "INF_WEB_CHILLER_REFL_FLOW", "INF_WEB_HEATER_REFL_FLOW")}
 REMAIL_AFTER = 6 * 3600
 SUPPLY_AFTER = 90   # s a building without its normal supply, its UPS output present, before a mail (generators: 40-60 s)
 SWITCH_AFTER = 120  # s the Technical Building changeover switch has not transferred before a mail
@@ -1619,16 +1620,16 @@ CHAIN_GAP = 120  # s: events of a channel closer than this belong to one episode
 TASKS = (
     ("VACUUM", (("Valves", ("Valve",)),
                 ("Instrument statuses", ("TurboBox", "TurboBoxTemp", "TurboPower", "TurboTemp", "Ionic", "Golden",
-                                         "Heating (SICEM)", "Compressor", "Compress Air", "RGA")),
+                                         "Heating (SICEM)", "Compressor", "Compress Air", "Pump state", "Temperature", "RGA")),
                 ("Pressures, RGA peaks and turbo speeds against the DMS limits", ("Pressure", "TurboSpeed")),
                 ("Cryotraps: liquid-nitrogen plant against the DMS limits", ("Cryotrap",)),
                 ("Communication statuses", ("Instrument com", "Rack")),
                 ("Safety actions: changes of state", ("Safety action",)))),
-    ("CLEAN ROOMS", (("Differential-pressure statuses", ("Clean-room delta P",)),)),
+    ("CLEAN ROOMS", (("Differential-pressure statuses", ("Clean-room delta P",)), ("Air conditioning", ("Clean-room air",)))),
     ("O2 SENSORS", (("Alarm channels", ("O2 Sensor",)),)),
     ("NITROGEN TANKS", (("Tank level and pressure against the DMS limits", ("Tank",)),)),
     ("POWER SUPPLIES (UPS)", (("Mains and UPS output: interruptions; ENEL voltage high; changeover switch; other boards", ("Mains", "Grid", "Switch", "Board")), ("UPS statuses", ("UPS",)))),
-    ("AIR CONDITIONING (HVAC)", (("Plant: boilers, chilled water, compressed air; rooms", HVAC_CATEGORIES),)),
+    ("AIR CONDITIONING (HVAC)", (("Plant: boilers, chilled water, compressed air, air handling; rooms", HVAC_CATEGORIES),)),
 )
 
 
