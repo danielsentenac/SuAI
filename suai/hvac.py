@@ -29,11 +29,14 @@ AT_LIMIT = 0.5                  # share of the period at the limit from which a 
 LOOP_WINDOW, LOOP_EVERY, LOOP_REMAIL = 7200, 600, 86400
 LOOP_BAD, LOOP_GOOD, LOOP_ALARM = 0.9, 0.5, 15
 LOOP_KINDS = ("away", "alarm")
+LOOP_FILL = 0.75     # share of the window with data before a loop is judged (21 Dec 2026: FCIB judged 3 min after its restart)
+RECUR_DAYS, RECUR_MIN, RECUR_WRONG = 7, 3, 120   # a loop wrong (RECUR_WRONG minutes out of tolerance) on RECUR_MIN of the
+                                                 # last RECUR_DAYS days recurs: one mail saying so, then none while it lasts
 
 
 def loop_state(d, kind):
     """True: the loop is in trouble of this kind over the window; False: it is clearly not; None: in between (keep)."""
-    if not d["minutes"]:
+    if d["minutes"] < LOOP_FILL * LOOP_WINDOW / 60:              # no data, or back since too short a time: not judged
         return None
     if kind == "away":
         return None if d["out"] is None else True if d["out"] >= LOOP_BAD else False if d["out"] < LOOP_GOOD else None
@@ -55,7 +58,32 @@ def loop_text(d, kind):
             "alarm": "controller alarm on for %d min of the last %d h" % (d["alarm"], LOOP_WINDOW // 3600)}[kind]
     if kind == "away" and d["output"] is not None and abs(d["output"]) >= LIMIT:
         what += ", its regulator at its limit (cannot bring it back)"
+    elif (kind == "away" and d["unit"] == "rH%" and d["output"] is not None and d["output"] <= 1 and d["now"] is not None
+          and d["sp"] is not None and d["now"] > d["sp"]):
+        what += ", the air too humid with the humidifier off (only the cooling coil can dry it)"
     return "%s, %s: %s; now %s %s%s%s (%s)" % (PLACE.get(d["place"], d["place"]), d["label"], what, now, unit, sp, out, d["value"])
+
+
+def recurrence(store, rows, now):
+    """{value channel: [start of each day it was wrong]} over the RECUR_DAYS whole days (UTC) before now, for loop rows
+    (value, setpoint, tol): a day is wrong when the loop was out of tolerance for RECUR_WRONG minutes or more."""
+    rows = [d for d in rows if d.get("setpoint") and d.get("tol")]
+    if not rows:
+        return {}
+    day0 = (now // 86400 - RECUR_DAYS) * 86400
+    names = list(dict.fromkeys(c for d in rows for c in (d["value"], d["setpoint"])))
+    r = store.read_minutes(names, day0, now // 86400 * 86400)
+    t = np.asarray(r["t"], float)
+    out = {}
+    for d in rows:
+        if not len(t):
+            out[d["value"]] = []
+            continue
+        e = np.abs(r["mean"][:, names.index(d["value"])] - r["mean"][:, names.index(d["setpoint"])])
+        far = np.isfinite(e) & (e > float(d["tol"]))
+        days = np.floor(t[far] / 86400)
+        out[d["value"]] = [float(k * 86400) for k in np.unique(days) if (days == k).sum() >= RECUR_WRONG]
+    return out
 
 
 def load(path="config/hvac.csv"):

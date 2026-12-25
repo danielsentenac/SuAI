@@ -1203,3 +1203,45 @@ def test_channels_of_one_process_are_named_once_in_the_subject():
     subject, body = sw.comm_mail("POWER SUPPLIES (UPS)", rows, rows, rules, {})
     assert str(subject) == "[SuAI] Power measurements: no data: NAB board (North arm) line OFFIC, CDZ, LABV (process ELE_NAB)"
     assert subject.family == "Power measurements: no data" and len(subject.items) == 3
+
+
+def test_a_loop_wrong_every_day_is_mailed_once_as_recurring(tmp_path):
+    """OPT Cold loop, 21-25 Dec 2026: wrong every evening, mailed each week. Now one mail saying it recurs, then none."""
+    import numpy as np
+    from suai import hvac, statuswatch as sw
+    from suai.store import Store
+    day0 = 1797724800.0                                             # 20 Dec 2026 00:00 UTC
+    st = Store(tmp_path)
+    for k in range(5 * 1440):                                        # every day 19:00-23:59 at 22 degC, setpoint 21
+        t = day0 + 60 * k
+        v = 22.0 if (k % 1440) >= 19 * 60 else 21.0
+        st.add_minute(t, ["HVAC_OPT_COLD_TE", "SP"], np.array([v, 21.0]), np.array([v, 21.0]), np.array([v, 21.0]), np.ones(2))
+    st.close()
+    row = dict(place="OPT", label="Cold loop", value="HVAC_OPT_COLD_TE", setpoint="SP", unit="degC", tol="0.5", minutes=120,
+               out=0.95, worst=1.0, limit=1.0, alarm=0, now=22.0, sp=21.0, output=-100.0, since=None)
+    now = day0 + 5 * 86400 + 20 * 3600                               # 25 Dec 20:00
+    days = hvac.recurrence(Store(tmp_path), [row], now)
+    assert len(days["HVAC_OPT_COLD_TE"]) == 5
+    tr = sw.Tracker(tmp_path / "s.sqlite")
+    tr.loop_check([dict(row, out=0.0)], now - 3600)
+    due, still = tr.loop_check([row], now)
+    send, recur = tr.loops_recurring(due, days)
+    assert [k for k, _, _ in send] == list(recur) == ["loop:HVAC_OPT_COLD_TE:away"]
+    subject, body = sw.loops_mail(send, still, now, recur)
+    assert "RECURS: also wrong on 5 of the last 7 days" in body
+    tr.loops_told(due, now)
+    tr.recurring_told(list(recur))
+    tr.loop_check([dict(row, out=0.0)], now + 3600)                  # quiet at night, wrong again the next evening
+    due, _ = tr.loop_check([row], now + 86400 + 600)
+    assert due and tr.loops_recurring(due, days)[0] == []            # recurring, already said: no mail
+    assert tr.loops_recurring(due, {})[0] == due                     # no longer recurring: mailed as usual
+
+
+def test_a_loop_is_judged_once_its_window_has_data_and_humidity_wording():
+    from suai import hvac
+    d = dict(place="FCIB", label="Humidity", value="HVAC_FCIB_HU", unit="rH%", tol="10", minutes=10, out=1.0, worst=33.5,
+             limit=0.0, alarm=0, now=83.5, sp=50.0, output=0.0)
+    assert hvac.loop_state(d, "away") is None                       # back since 10 min: not judged
+    d["minutes"] = 100
+    assert hvac.loop_state(d, "away") is True
+    assert "air too humid with the humidifier off" in hvac.loop_text(d, "away")

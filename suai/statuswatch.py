@@ -358,6 +358,28 @@ class Tracker:
             self.db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("loopmail:" + key[5:], repr(now)))
         self.db.commit()
 
+    def loops_recurring(self, due, days):
+        """Split the loops due: (to mail, {key: wrong days} of those mailed as recurring). A loop wrong on RECUR_MIN of the
+        last days is mailed once as recurring, then not while it recurs; one that no longer recurs is mailed as usual."""
+        from . import hvac
+        send, recur = [], {}
+        for key, d, kind in due:
+            wrong = days.get(d["value"], [])
+            told = self.db.execute("SELECT 1 FROM meta WHERE key=?", ("looprec:" + key[5:],)).fetchone()
+            if kind == "away" and len(wrong) >= hvac.RECUR_MIN:
+                if told:
+                    continue
+                recur[key] = wrong
+            elif told:
+                self.db.execute("DELETE FROM meta WHERE key=?", ("looprec:" + key[5:],))
+            send.append((key, d, kind))
+        self.db.commit()
+        return send, recur
+
+    def recurring_told(self, keys):
+        self.db.executemany("INSERT OR REPLACE INTO meta VALUES (?, '1')", [("looprec:" + k[5:],) for k in keys])
+        self.db.commit()
+
     def _mailed_ids(self):
         return {i for (i,) in self.db.execute("SELECT event_id FROM mailed")}
 
@@ -691,19 +713,29 @@ def together_mail(s0, parts, more):
         "\n".join(lines) + "\n"
 
 
-def loops_mail(due, still, now):
-    """Mail of the HVAC regulation loops that have just gone wrong (Tracker.loop_check)."""
+def loops_mail(due, still, now, recur=None):
+    """Mail of the HVAC regulation loops that have just gone wrong (Tracker.loop_check). recur: {key: days wrong} of
+    the loops that recur (Tracker.loops_recurring), mailed once as such."""
     from . import hvac
+    recur = recur or {}
     day = lambda t: time.strftime("%d %b %H:%M", time.gmtime(t))
     keys = {k for k, _, _ in due}
     lines = ["HVAC regulation loops that have gone wrong (checked every %d min over the last %d h):" % (
         hvac.LOOP_EVERY // 60, hvac.LOOP_WINDOW // 3600), ""]
-    lines += ["  " + hvac.loop_text(d, kind) for _, d, kind in due]
+    for key, d, kind in due:
+        lines.append("  " + hvac.loop_text(d, kind))
+        if d.get("since") and d["since"] > now - hvac.LOOP_WINDOW + 600:
+            lines.append("    its data came back at %s UTC, after a time without data" % time.strftime("%H:%M", time.gmtime(d["since"])))
+        if key in recur:
+            lines.append("    RECURS: also wrong on %d of the last %d days (%s); not mailed again while it recurs, it stays in"
+                         % (len(recur[key]), hvac.RECUR_DAYS, ", ".join(time.strftime("%d %b", time.gmtime(x)) for x in recur[key])))
+            lines.append("    the weekly report: its tolerance (Email rules page) or the plant may need a look")
     rest = [x for x in still if x[0] not in keys]
     if rest:
         lines += ["", "Still wrong (announced before, or already so when SuAI started watching the loops):"]
         lines += ["  %s  [since %s UTC]" % (hvac.loop_text(d, kind), day(start)) for _, d, kind, start, _ in rest]
-    lines += ["", "A loop away from its setpoint with its regulator at 100 % cannot bring the value back: check the plant",
+    lines += ["", "A loop away from its setpoint with its regulator at its limit (or air too humid with the humidifier off) cannot",
+              "bring the value back by itself: check the plant",
               "(valve, coil, fan, humidifier) or the setpoint. A loop is not mailed again within %d h; the tolerances are on the" % (
                   hvac.LOOP_REMAIL // 3600), "Email rules page and can be changed there."]
     names = ["%s %s" % (d["place"], d["label"]) for _, d, _ in due]
@@ -916,8 +948,11 @@ def run(args):
                         news, still = tracker.loop_check(hvac.measure(Store(args.data), loops, t0, hvac.LOOP_WINDOW / 86400), t0)
                         if news and args.mail:
                             from . import mailer
-                            mailer.send(mailer.load(args.mail), *loops_mail(news, still, t0))
+                            send, recur = tracker.loops_recurring(news, hvac.recurrence(Store(args.data), [d for _, d, _ in news], t0))
+                            if send:
+                                mailer.send(mailer.load(args.mail), *loops_mail(send, still, t0, recur))
                             tracker.loops_told(news, t0)
+                            tracker.recurring_told([k for k, _, _ in send if k in recur])
                     except Exception as exc:
                         log.warning("regulation loops not checked: %s", str(exc)[:200])
                 if int(t0 // 86400) != suggested_day and time.gmtime(t0).tm_hour >= 4:   # once a day, after the DMS refresh
