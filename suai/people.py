@@ -102,24 +102,27 @@ def recipients(data, base_to, level=None):
 # --- levels of the alerts -------------------------------------------------------------------------------------------
 
 def rules(path=CONFIG):
-    """[(pattern, level, once_a_week)] from config/alert_levels.csv."""
+    """[(pattern, level, once)] from config/alert_levels.csv; once: "week", "day" or False (column once_a_week:
+    yes, day, no)."""
     out = []
     p = pathlib.Path(path)
     if not p.exists():
         return out
     with open(p, newline="") as f:
         for r in csv.DictReader((line for line in f if not line.startswith("#")), delimiter=";"):
-            out.append((r["pattern"].strip(), r["level"].strip().upper(), r.get("once_a_week", "yes").strip().lower() != "no"))
+            once = r.get("once_a_week", "yes").strip().lower()
+            out.append((r["pattern"].strip(), r["level"].strip().upper(), False if once == "no" else "day" if once == "day" else "week"))
     return out
 
 
 def level_of(subject, table=None):
-    """(level, once_a_week) of an alert from its subject; MEDIUM and once a week when no line matches."""
+    """(level, once) of an alert from its subject, once being "week", "day" or False; MEDIUM and once a week when no
+    line matches."""
     s = subject.replace("[SuAI] ", "", 1)
     for pattern, level, once in (rules() if table is None else table):
         if fnmatch.fnmatchcase(s.lower(), pattern.lower()):
             return (level if level in LEVELS else "MEDIUM"), once
-    return "MEDIUM", True
+    return "MEDIUM", "week"
 
 
 # --- once a week ----------------------------------------------------------------------------------------------------
@@ -138,27 +141,55 @@ def key_of(subject):
     return " ".join(s.lower().split())
 
 
-def first_this_week(data, subject, t):
-    """None if the alert was not mailed yet this week (and records it now), else the time it was."""
+class Subject(str):
+    """A mail subject that names its units. The once-a-week rule then counts the units under one heading (family), not
+    the wording: the same units in another order, or some of them again, are not mailed twice in the week."""
+
+    def __new__(cls, text, family, items):
+        s = str.__new__(cls, text)
+        s.family, s.items = family, tuple(dict.fromkeys(items))
+        return s
+
+
+def keys_of(subject):
+    """The keys an alert is kept under in a week: one per unit when the subject names its units, else one."""
+    items = getattr(subject, "items", None)
+    if not items:
+        return [key_of(subject)]
+    fam = key_of(subject.family)
+    return ["%s | %s" % (fam, " ".join(str(i).lower().split())) for i in items]
+
+
+def period_of(t, once="week"):
+    """The period an alert is mailed once in: its week (the date of its Monday), or its day ("day:" and the date),
+    time of Rome."""
+    return "day:" + dt.datetime.fromtimestamp(t, ROME).date().isoformat() if once == "day" else week_of(t)
+
+
+def first_this_week(data, subject, t, once="week"):
+    """None if the alert was not mailed yet this week (and records it now), else the time it was. An alert that names
+    its units (Subject) counts as mailed when every unit it names was already mailed under its heading this week.
+    once="day": the same within the day."""
     db = open_db(data)
     try:
-        week, key = week_of(t), key_of(subject)
-        row = db.execute("SELECT t FROM sent WHERE week=? AND key=?", (week, key)).fetchone()
-        if row:
-            return row[0]
-        db.execute("INSERT INTO sent VALUES (?,?,?,?)", (week, key, t, subject))
-        db.execute("DELETE FROM sent WHERE week<?", ((dt.date.fromisoformat(week) - dt.timedelta(days=70)).isoformat(),))
+        week, keys = period_of(t, once), keys_of(subject)
+        rows = [db.execute("SELECT t FROM sent WHERE week=? AND key=?", (week, k)).fetchone() for k in keys]
+        if all(rows):
+            return min(r[0] for r in rows)
+        db.executemany("INSERT OR IGNORE INTO sent VALUES (?,?,?,?)", [(week, k, t, str(subject)) for k in keys])
+        old = (dt.date.fromisoformat(week_of(t)) - dt.timedelta(days=70)).isoformat()
+        db.execute("DELETE FROM sent WHERE week<? OR (week LIKE 'day:%' AND week<?)", (old, "day:" + old))
         db.commit()
         return None
     finally:
         db.close()
 
 
-def forget(data, subject, t):
+def forget(data, subject, t, once="week"):
     """The alert could not be mailed after all: it may be tried again."""
     db = open_db(data)
     try:
-        db.execute("DELETE FROM sent WHERE week=? AND key=?", (week_of(t), key_of(subject)))
+        db.executemany("DELETE FROM sent WHERE week=? AND key=? AND t=?", [(period_of(t, once), k, t) for k in keys_of(subject)])
         db.commit()
     finally:
         db.close()

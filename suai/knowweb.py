@@ -251,7 +251,7 @@ class Handler(BaseHTTPRequestHandler):
         if cfg:
             self.confirm(cfg, email, "[SuAI] Mails at level %s" % level,
                          "Hello %s,\n\nyou receive SuAI's mails at level %s: %s.\nThe reports (weekly, monthly, short weekly mail) "
-                         "come whatever the level. An alert is mailed once a week at most.\nTo change the level or stop the mails: "
+                         "come whatever the level. An alert is mailed once a week at most (a UPS on battery once a day).\nTo change the level or stop the mails: "
                          "the settings page, %s\n" % (name, level, {"HIGH": "only the alerts that need someone now",
                                                                      "MEDIUM": "also what should be looked at within the day",
                                                                      "LOW": "every alert, also the informative ones"}[level], settings_url()))

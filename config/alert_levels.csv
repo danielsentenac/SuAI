@@ -2,12 +2,13 @@
 # that matches gives the level; an alert that matches none is MEDIUM. A person registered at HIGH receives only the
 # HIGH alerts, at MEDIUM the HIGH and MEDIUM ones, at LOW all of them.
 # once_a_week: yes = an alert mailed in a week (Monday to Sunday) is not mailed again that week, figures left out;
+# day = the same within a day (time of Rome): a new outage on another day mails again;
 # no = for the watches that mail each new item once by themselves (each of their mails is about new items).
 pattern;level;once_a_week;comment
 SAFETY ACTION TRIGGERED*;HIGH;yes;Global Safety or LN2 Tank Safety acted
 POWER:*on batteries*;HIGH;yes;a building on batteries, no generator
 POWER:*changeover switch*;HIGH;yes;Technical Building switch did not transfer
-UPS on battery*;HIGH;yes;
+UPS on battery*;HIGH;day;each day of outage mailed once (22 Dec 2026: nine cuts of the North arm)
 Nitrogen tanks: no data: *;LOW;yes;tank channels without data: the process publishing them may have stopped
 O2 sensors: no data: *;LOW;yes;O2 channels without data: the process publishing them may have stopped
 O2 sensors: not communicating*;LOW;yes;an O2 rack not communicating, as the other racks

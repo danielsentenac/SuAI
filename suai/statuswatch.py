@@ -16,6 +16,7 @@ Two kinds of event are recorded per rule: "anomaly" (the value breaks the rule) 
 import argparse
 import itertools
 import logging
+import os
 import pathlib
 import re
 import sqlite3
@@ -272,6 +273,9 @@ class Tracker:
         every = self._comm_open()
         mailed = self._mailed_ids()
         racks = {rack_of(e[1]) for e in every if e[1].endswith("RackStatus") and (e[7] is not None or e[0] in mailed)}
+        racks |= {rack_of(ch) for ch, in self.db.execute(       # a rack just back: its instruments may come back a bit later
+            "SELECT e.channel FROM events e JOIN mailed m ON m.event_id = e.id WHERE e.channel LIKE '%RackStatus' AND e.end > ?",
+            (now - RACK_GRACE,))}
         for e in every:
             i, ch, cat, label, kind, first, pre, told, task = e
             if told is not None or i in mailed:
@@ -617,10 +621,43 @@ def comm_mail(task, due, every, rules, values):
     else:
         lines += ["", "While a unit does not communicate, what it measures is unknown: its values are not updated and its alarms",
                   "cannot fire.", "", "Check the power and the network connection of the unit."]
+    from .people import Subject
     names = [name(e) for e in due]
-    subject = "[SuAI] %s: %s: %s%s" % (COMM_SUBJECT[task], "no data" if only_data else "not communicating", ", ".join(names[:6]) + (
-        " and %d more" % (len(names) - 6) if len(names) > 6 else ""), " (%d in all)" % len(every) if rest else "")
-    return subject, "\n".join(lines) + "\n"
+    shown = short_names([(name(e), e) for e in due], what)
+    family = "%s: %s" % (COMM_SUBJECT[task], "no data" if only_data else "not communicating")
+    subject = "[SuAI] %s: %s%s" % (family, ", ".join(shown[:6]) + (
+        " and %d more" % (len(shown) - 6) if len(shown) > 6 else ""), " (%d in all)" % len(every) if rest else "")
+    return Subject(subject, family, names), "\n".join(lines) + "\n"
+
+
+def short_names(named, what):
+    """Names for a subject: channels off the racks that one process publishes are given once under their common label,
+    "NAB board (North arm) line CDZ, LABV, QT1 (process ELE_NAB)" in place of each with its board and process.
+    named: [(name, event row)]."""
+    from . import instability
+    out, groups = [], {}
+    for nm, e in named:
+        unit = None if rack_of(e[1]) else instability.unit_of(e[1])
+        if unit:
+            if unit not in groups:
+                groups[unit] = []
+                out.append(unit)
+            groups[unit].append((e[3].split(" without")[0].strip() or e[1], nm))
+        else:
+            out.append((nm,))
+    res = []
+    for x in out:
+        if isinstance(x, tuple):
+            res.append(x[0])
+            continue
+        labels = list(dict.fromkeys(l for l, _ in groups[x]))
+        if len(labels) == 1:
+            res.append(groups[x][0][1])                               # one channel: its name as in the text
+            continue
+        head = os.path.commonprefix(labels)
+        head = head[:head.rfind(" ") + 1] if " " in head else ""
+        res.append("%s%s (process %s)" % (head, ", ".join(l[len(head):] for l in labels), x))
+    return res
 
 
 def together_mail(s0, parts, more):
@@ -630,6 +667,9 @@ def together_mail(s0, parts, more):
     hm = lambda t: time.strftime("%H:%M:%S", time.gmtime(t))
     names = []
     for subject, _ in parts:
+        if getattr(subject, "items", None):
+            names += list(subject.items)
+            continue
         tail = subject.split(": ", 1)[1]
         tail = tail.split(": ", 1)[1] if tail.startswith(("not communicating", "no data")) else tail
         names.append(re.sub(r" \(\d+ in all\)$|; already silent: .*$", "", tail))
@@ -645,8 +685,10 @@ def together_mail(s0, parts, more):
             unit = instability.unit_of(ch)
             lines.append("  %s: %s (%s%s) since %s UTC" % (COMM_SUBJECT.get(task, task), lab.split(" without")[0], ch,
                                                           ", process %s" % unit if unit and unit != ch else "", hm(start)))
+    from .people import Subject
     shown = ", ".join(names[:5]) + (" and %d more" % (len(names) - 5) if len(names) > 5 else "")
-    return "[SuAI] Lost at once at %s UTC: %s" % (time.strftime("%H:%M", time.gmtime(s0)), shown), "\n".join(lines) + "\n"
+    return Subject("[SuAI] Lost at once at %s UTC: %s" % (time.strftime("%H:%M", time.gmtime(s0)), shown), "Lost at once", names), \
+        "\n".join(lines) + "\n"
 
 
 def loops_mail(due, still, now):
@@ -665,8 +707,9 @@ def loops_mail(due, still, now):
               "(valve, coil, fan, humidifier) or the setpoint. A loop is not mailed again within %d h; the tolerances are on the" % (
                   hvac.LOOP_REMAIL // 3600), "Email rules page and can be changed there."]
     names = ["%s %s" % (d["place"], d["label"]) for _, d, _ in due]
+    from .people import Subject
     subject = "[SuAI] HVAC loops: %s" % ("; ".join(names[:3]) + (" and %d more" % (len(names) - 3) if len(names) > 3 else ""))
-    return subject, "\n".join(lines) + "\n"
+    return Subject(subject, "HVAC loops", names), "\n".join(lines) + "\n"
 
 
 def ups_silent_mail(units, total, desc, values, others=()):
@@ -708,8 +751,9 @@ def ups_silent_mail(units, total, desc, values, others=()):
         lines += ["", "%d of the %d units are silent at once: the UPS server itself or its network is probably down." % (silent, total)]
     else:
         lines += ["", "Check the communication card and the network connection of the unit, and restart it."]
+    from .people import Subject
     subject = ("[SuAI] UPS server: %d of %d UPS not communicating" % (silent, total) if many
-               else "[SuAI] UPS not communicating: %s%s" % (", ".join(names), "; already silent: %s" % ", ".join(o[1] for o in rest) if rest else ""))
+               else Subject("[SuAI] UPS not communicating: %s" % ", ".join(names), "UPS not communicating", names))
     return subject, "\n".join(lines) + "\n"
 
 
@@ -752,7 +796,9 @@ def hvac_mail(due, rules, values):
         lines.append("  %-44s now %-7s %s (limit), since %s UTC   [%s]" % (
             r.get("label", c), vtxt, lim, time.strftime("%d %b %H:%M", time.gmtime(start)), c))
         short.append("%s %s" % (r.get("label", c), vtxt))
-    subject = "[SuAI] HVAC: " + (short[0] if len(short) == 1 else "%d problems: %s" % (len(short), "; ".join(short[:3]) + (" ..." if len(short) > 3 else "")))
+    from .people import Subject
+    subject = Subject("[SuAI] HVAC: " + (short[0] if len(short) == 1 else "%d problems: %s" % (
+        len(short), "; ".join(short[:3]) + (" ..." if len(short) > 3 else ""))), "HVAC", [k[1] for _, k, _ in due])
     text = ("Air conditioning plant: these readings have been outside their limits for longer than the delay of their kind "
             "(boilers and chilled water %d min, compressed air %d min, rooms %d min):\n\n%s\n\n"
             "Limits are those of config/status_rules.csv (categories %s).\n" % (
@@ -783,8 +829,9 @@ def ups_battery_mail(units, total, desc, values):
               "generator failed). The announced remaining time is optimistic: up to 45 % too long in 2026."]
     if len(units) >= max(3, total // 2):
         lines += ["", "%d of the %d units are on battery: the grid is lost on a large part of the site." % (len(units), total)]
+    from .people import Subject
     shown = ", ".join(names[:6]) + (" and %d more" % (len(names) - 6) if len(names) > 6 else "")
-    return "[SuAI] UPS on battery: %s" % shown, "\n".join(lines) + "\n"
+    return Subject("[SuAI] UPS on battery: %s" % shown, "UPS on battery", names), "\n".join(lines) + "\n"
 
 
 def run(args):
@@ -1117,6 +1164,7 @@ LOST_TOGETHER = 60  # s: units of several tasks lost within this of each other s
 COMM_SILENT_AFTER = 600  # s a rack or an instrument may stay without communication before a mail
 GAPS_KEEP = 400 * 86400  # s of gap history kept (the weekly statistics look back one year)
 NODATA_AFTER = 1800  # s without data before it counts as a change (a producer restart is shorter)
+RACK_GRACE = 3600  # s: the instruments of a rack announced and back since less than this have no mail of their own
 CHAIN_GAP = 120  # s: events of a channel closer than this belong to one episode (a status flickering to NOTEXIST)
 TASKS = (
     ("VACUUM", (("Valves", ("Valve",)),

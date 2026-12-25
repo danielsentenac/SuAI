@@ -509,7 +509,7 @@ def test_ups_stops_communicating(tmp_path):
     every = [e for e in tr.ups_silent_all() if e[1] != "CB_UPS2"]
     assert [(u, s) for _, u, s, _, _ in every] == [("N330_UPS", t + 9000), ("CB_UPS1", t + 10000)]
     subject, text = statuswatch.ups_silent_mail([(9, "WE_UPS1", t + 30000)], 38, {}, {}, every)
-    assert subject == "[SuAI] UPS not communicating: WE_UPS1; already silent: N330_UPS, CB_UPS1"   # new apart from old
+    assert subject == "[SuAI] UPS not communicating: WE_UPS1"            # the units silent for long are in the text only
     assert text.index("NEWLY NOT COMMUNICATING") < text.index("WE_UPS1") < text.index("ALREADY NOT COMMUNICATING") < text.index("N330_UPS")
     assert "announced before" in text and "CB_UPS1" in text and "INF_CB_UPS1_COM_ST" in text
     subject, text = statuswatch.ups_silent_mail([(1, "N%d_UPS" % k, t) for k in range(20)], 38, {}, {})
@@ -1172,3 +1172,34 @@ def test_a_status_rule_says_its_values_in_words():
     assert mailrules.meaning("Valve", "0|3|4|5|6|7".split("|")) == "moving (0), communication error (3), in fault (4, 5, 6, 7)"
     assert mailrules.meaning("Safety action", ["1", "2", "-1"]) == "OFF, not armed (1); TRIGGERED (2); a channel is missing (-1)"
     assert mailrules.meaning("UPS", ["1"]) == ""
+
+
+def test_a_rack_just_back_still_covers_its_instruments(tmp_path):
+    """21 Dec 2026: rack TUBE1500W mailed at 08:39, back at 08:53; four of its instruments silent from 09:07 to 09:23
+    made a mail of their own at 09:17. Within an hour of the rack's return they are no mail of their own."""
+    from suai import statuswatch as sw
+    rules = [dict(category="Rack", label="TUBE1500W", channel="VAC_TUBE1500W_RackStatus", rule="in:-1|-2", limit=""),
+             dict(category="Instrument com", label="TUBE1500W MG", channel="VAC_TUBE1500W_MG_COMST", rule="in:1", limit="")]
+    tr, t0 = sw.Tracker(tmp_path / "s.sqlite"), 1.8e9
+    tr.update(t0, rules, {"VAC_TUBE1500W_RackStatus": "0", "VAC_TUBE1500W_MG_COMST": "0"})
+    for t in range(10, 640, 10):
+        tr.update(t0 + t, rules, {"VAC_TUBE1500W_RackStatus": "-1", "VAC_TUBE1500W_MG_COMST": "0"})
+    due = tr.comm_silent(t0 + 640)["VACUUM"][0]
+    tr.mark_mailed([e[0] for e in due], t0 + 640)
+    tr.update(t0 + 1500, rules, {"VAC_TUBE1500W_RackStatus": "0", "VAC_TUBE1500W_MG_COMST": "0"})      # the rack is back
+    for t in range(2300, 3400, 10):                                                                   # an instrument is not
+        tr.update(t0 + t, rules, {"VAC_TUBE1500W_RackStatus": "0", "VAC_TUBE1500W_MG_COMST": "1"})
+    assert tr.comm_silent(t0 + 3400) == {}
+    for t in range(3400, 5200, 10):                                  # still silent an hour after the rack came back: mailed
+        tr.update(t0 + t, rules, {"VAC_TUBE1500W_RackStatus": "0", "VAC_TUBE1500W_MG_COMST": "1"})
+    assert [e[1] for e in tr.comm_silent(t0 + 5200)["VACUUM"][0]] == ["VAC_TUBE1500W_MG_COMST"]
+
+
+def test_channels_of_one_process_are_named_once_in_the_subject():
+    from suai import statuswatch as sw
+    rows = [(i, "INF_ELE_NAB_%s_Ptot_rms" % x, "Board", "NAB board (North arm) line %s without data" % x, "nodata",
+             1.8e9, 0, None, "POWER SUPPLIES (UPS)") for i, x in enumerate(("OFFIC", "CDZ", "LABV"))]
+    rules = [dict(category="Board", label=r[3], channel=r[1], rule="below", limit="0") for r in rows]
+    subject, body = sw.comm_mail("POWER SUPPLIES (UPS)", rows, rows, rules, {})
+    assert str(subject) == "[SuAI] Power measurements: no data: NAB board (North arm) line OFFIC, CDZ, LABV (process ELE_NAB)"
+    assert subject.family == "Power measurements: no data" and len(subject.items) == 3

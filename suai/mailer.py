@@ -15,7 +15,7 @@ def load(path):
 
 def send(cfg, subject, body, alert=True, to=None):
     """alert: kept in the list of alerts that the weekly and monthly reports show (False for the reports).
-    An alert goes to the people registered at its level or below (suai.people, config/alert_levels.csv), once a week;
+    An alert goes to the people registered at its level or below (suai.people, config/alert_levels.csv), once a week or once a day;
     a report goes to everyone registered. to: these addresses only (a confirmation of registration).
     Returns the refused recipients ({} when all accepted, or when nobody was to receive it)."""
     import time
@@ -26,9 +26,10 @@ def send(cfg, subject, body, alert=True, to=None):
     if to is None and alert:
         level, once = people.level_of(subject)
         if once:
-            before = people.first_this_week(data, subject, now)
+            before = people.first_this_week(data, subject, now, once)
             if before is not None:
-                _keep(cfg, alert, subject, "not resent: mailed on %s this week" % time.strftime("%a %d %b %H:%M UTC", time.gmtime(before)))
+                _keep(cfg, alert, subject, "not resent: mailed on %s %s" % (time.strftime("%a %d %b %H:%M UTC", time.gmtime(before)),
+                                                                            "today" if once == "day" else "this week"))
                 return {}
     rcpt = [to] if isinstance(to, str) else list(to) if to else people.recipients(data, cfg.get("to", ""), level)
     if not rcpt:
@@ -51,14 +52,15 @@ def send(cfg, subject, body, alert=True, to=None):
     msg["Date"] = formatdate(localtime=False)
     msg["Message-ID"] = make_msgid(domain=cfg["from"].split("@")[-1])
     if level:
-        body = body.rstrip("\n") + "\n\n(%s alert. Not mailed again this week. Your level and address: settings page of SuAI.)\n" % level
+        body = body.rstrip("\n") + "\n\n(%s alert. Not mailed again %s. Your level and address: settings page of SuAI.)\n" % (
+            level, "today" if once == "day" else "this week")
     msg.set_content(body)
     try:
         refused = _deliver(cfg, msg)
     except Exception as exc:
         _keep(cfg, alert, subject, "failed: %s" % str(exc)[:120])
         if level:
-            people.forget(data, subject, now)                     # not delivered: it may be tried again
+            people.forget(data, subject, now, once)                     # not delivered: it may be tried again
         raise
     _keep(cfg, alert, subject, "refused: %r" % (refused,) if refused else "sent" + (" (%s, %d recipients)" % (level, len(rcpt)) if level else ""))
     return refused

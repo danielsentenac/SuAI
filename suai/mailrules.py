@@ -216,7 +216,7 @@ def mails():
     def m(subject, when, value, after, watch, where):
         level, once = people.level_of("[SuAI] " + subject)
         return dict(subject=subject, when=when, value=value, after=after, watch=watch, level=level,
-                    once="once a week" if once else "each new item", where=where)
+                    once=("once a %s" % once) if once else "each new item", where=where)
 
     def com(task, what):
         s = statuswatch.COMM_SUBJECT[task]

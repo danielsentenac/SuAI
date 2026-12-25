@@ -10,13 +10,14 @@ def cfg(tmp_path):
 
 
 def test_levels_from_the_configuration():
-    assert people.level_of("[SuAI] POWER: CEB on batteries, no generator") == ("HIGH", True)
-    assert people.level_of("[SuAI] HVAC: 1500 W fiber lab cold 17.0") == ("MEDIUM", True)
-    assert people.level_of("[SuAI] Vacuum: not communicating: LAB1500N_2 MAXIGAUGE2 (12 in all)") == ("LOW", True)
+    assert people.level_of("[SuAI] POWER: CEB on batteries, no generator") == ("HIGH", "week")
+    assert people.level_of("[SuAI] HVAC: 1500 W fiber lab cold 17.0") == ("MEDIUM", "week")
+    assert people.level_of("[SuAI] Vacuum: not communicating: LAB1500N_2 MAXIGAUGE2 (12 in all)") == ("LOW", "week")
     assert people.level_of("[SuAI] Pressure watch: 2 new items") == ("MEDIUM", False)
     assert people.level_of("[SuAI] Tower venting: 1 venting change, 1 air fluctuation") == ("MEDIUM", False)
     assert people.level_of("[SuAI] Tower venting: 1 air fluctuation") == ("LOW", False)
-    assert people.level_of("[SuAI] Something new") == ("MEDIUM", True)
+    assert people.level_of("[SuAI] Something new") == ("MEDIUM", "week")
+    assert people.level_of("[SuAI] UPS on battery: N1500_UPS1") == ("HIGH", "day")
 
 
 def test_same_alert_with_other_figures_is_the_same():
@@ -26,6 +27,31 @@ def test_same_alert_with_other_figures_is_the_same():
     assert people.key_of("[SuAI] UPS on battery: TB_UPS1") != people.key_of("[SuAI] UPS on battery: TB_UPS3")
     assert people.key_of("[SuAI] Vacuum: not communicating: LAB1500N_2 MAXIGAUGE2 (12 in all)") == \
         people.key_of("[SuAI] Vacuum: not communicating: LAB1500N_2 MAXIGAUGE2 (14 in all)")
+
+
+def test_units_already_mailed_this_week_are_not_mailed_again(tmp_path):
+    """22 Dec 2026: the seven North arm units on battery were mailed seven times, listed each time in another order."""
+    t = 1797926400.0                                                  # Tue 22 Dec 2026
+    def mail(names, dt):
+        s = people.Subject("[SuAI] UPS on battery: " + ", ".join(names), "UPS on battery", names)
+        return people.first_this_week(tmp_path, s, t + dt)
+    assert mail(["N1500_UPS2"], 0) is None
+    assert mail(["N1500_UPS1", "N1200_UPS", "N1500_UPS2"], 3600) is None         # new units: mailed
+    assert mail(["N1200_UPS", "N1500_UPS2", "N1500_UPS1"], 7200) == t             # the same in another order: not
+    assert mail(["N1500_UPS1"], 9000) == t + 3600                                 # some of them again: not
+    assert mail(["N1500_UPS1", "N900_UPS"], 9600) is None                         # one more unit: mailed
+    other = people.Subject("[SuAI] Vacuum: not communicating: N1500_UPS1", "Vacuum: not communicating", ["N1500_UPS1"])
+    assert people.first_this_week(tmp_path, other, t + 9700) is None              # another heading counts apart
+    people.forget(tmp_path, other, t + 9700)
+    assert people.first_this_week(tmp_path, other, t + 9800) is None              # not delivered: tried again
+
+
+def test_ups_on_battery_mails_again_on_another_day(tmp_path):
+    t = 1797926400.0                                                  # Tue 22 Dec 2026 01:00 in Rome
+    s = people.Subject("[SuAI] UPS on battery: N1500_UPS1", "UPS on battery", ["N1500_UPS1"])
+    assert people.first_this_week(tmp_path, s, t, "day") is None
+    assert people.first_this_week(tmp_path, s, t + 12 * 3600, "day") == t        # the same day: not again
+    assert people.first_this_week(tmp_path, s, t + 2 * 86400, "day") is None      # 24 Dec: mailed
 
 
 def test_week_starts_on_monday_in_rome():
