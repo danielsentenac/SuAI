@@ -640,10 +640,10 @@ def test_ups_on_battery_too_long(tmp_path):
     cut = {r["channel"]: "1" for r in rules}
     tr.update(t, rules, cut)
     tr.update(t + 50, rules, dict(cut, INF_NE_UPS1_BATTERY_WORK_ST="0"))    # the North End generator takes over
-    assert tr.ups_on_battery(t + 170) == []                              # a normal outage is not mailed
-    tr.update(t + 175, rules, dict(cut, INF_NE_UPS1_BATTERY_WORK_ST="0", INF_N1800_UPS_BATTERY_WORK_ST="0"))
-    tr.update(t + 178, rules, dict(cut, INF_NE_UPS1_BATTERY_WORK_ST="0"))   # N1800 back on battery 2 s before
-    due = tr.ups_on_battery(t + 180)
+    assert tr.ups_on_battery(t + 80) == []                               # a normal outage is not mailed
+    tr.update(t + 85, rules, dict(cut, INF_NE_UPS1_BATTERY_WORK_ST="0", INF_N1800_UPS_BATTERY_WORK_ST="0"))
+    tr.update(t + 88, rules, dict(cut, INF_NE_UPS1_BATTERY_WORK_ST="0"))   # N1800 back on battery 2 s before
+    due = tr.ups_on_battery(t + 90)
     assert [u for _, u, _ in due] == ["N1500_UPS2"]                      # N1800 on battery for 2 s only: not yet
     vals = {"INF_N1500_UPS2_UBCL": "64", "INF_N1500_UPS2_RBT": "57", "INF_N1500_UPS2_INPUT_MAIN_ST": "0"}
     assert set(statuswatch.ups_battery_extra(due)) == set(vals)
@@ -715,9 +715,9 @@ def test_hvac_plant_mail(tmp_path):
     ok = {"INF_TB_HEATER_CEB_OUT_TE": "66.0", "INF_DER_TE": "22.8", "ENV_EER_TE": "20.4"}
     tr.update(t - 600, pick, ok)
     tr.update(t, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="49.6"))      # the TB boiler has stopped (DMS limit 50)
-    tr.update(t + 300, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="0"))   # a monitoring gap: neither a fault nor an end
-    tr.update(t + 600, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="48.9", INF_DER_TE="28.4"))
-    assert tr.hvac_due(t + 600) == []                                   # boilers wait 15 min
+    tr.update(t + 100, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="0"))   # a monitoring gap: neither a fault nor an end
+    tr.update(t + 200, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="48.9", INF_DER_TE="28.4"))
+    assert tr.hvac_due(t + 290) == []                                   # boilers wait 5 min
     assert len(tr.events()) == 2                                        # the gap left the boiler event as it was
     tr.update(t + 1500, pick, dict(ok, INF_TB_HEATER_CEB_OUT_TE="49.6", INF_DER_TE="29.5"))
     due = tr.hvac_due(t + 1500)
@@ -993,7 +993,7 @@ def test_email_rules_list_every_threshold_with_its_source(tmp_path, monkeypatch)
     monkeypatch.setenv("SUAI_DATA", str(tmp_path))
     th = mailrules.thresholds(str(tmp_path))
     hv = {r["channel"]: r for r in th["AIR CONDITIONING (HVAC)"]}
-    assert "INF_MCB_CHILLER_OUT_TE" in hv and hv["INF_MCB_CHILLER_OUT_TE"]["effect"] == "mail after 15 min"
+    assert "INF_MCB_CHILLER_OUT_TE" in hv and hv["INF_MCB_CHILLER_OUT_TE"]["effect"] == "mail after 5 min"
     assert set(mailrules.TASK_ORDER) >= set(th)
     db = tuning.open_db(str(tmp_path))
     base = tuning.catalogue()[("status_rules.csv", "INF_MCB_CHILLER_OUT_TE", "limit")]["value"]
@@ -1003,7 +1003,7 @@ def test_email_rules_list_every_threshold_with_its_source(tmp_path, monkeypatch)
     r = {x["channel"]: x for x in mailrules.thresholds(str(tmp_path))["AIR CONDITIONING (HVAC)"]}["INF_MCB_CHILLER_OUT_TE"]
     assert r["now"] == tuning.fmt(base + 1) and r["source"].startswith("set by A. Person")
     assert mailrules.state_groups()["VACUUM"] and mailrules.mails()["O2 SENSORS"]
-    assert r["effect"] == "mail after 15 min"
+    assert r["effect"] == "mail after 5 min"
     assert {x["effect"] for x in mailrules.thresholds(str(tmp_path))["VACUUM"]} == {mailrules.PAGE}
 
 
@@ -1134,10 +1134,10 @@ def test_the_hvac_delay_of_a_kind_and_a_share_are_changed_on_the_page(tmp_path, 
         for k in (i, j):
             tuning.decide(db, k, "reverted", "A. Person")
         tuning.apply_settings(str(tmp_path))
-        assert statuswatch.HVAC_AFTER["Chilled water"] == 900 and tanks.LOW == 0.15
+        assert statuswatch.HVAC_AFTER["Chilled water"] == 300 and tanks.LOW == 0.15
     finally:
         db.close()
-        statuswatch.HVAC_AFTER["Chilled water"], tanks.LOW = 900, 0.15
+        statuswatch.HVAC_AFTER["Chilled water"], tanks.LOW = 300, 0.15
 
 
 def test_a_squeezing_bench_without_data_is_an_hvac_loss_named_by_its_process(tmp_path):
@@ -1469,3 +1469,11 @@ def test_command_bursts_are_one_line():
     text = proclog.section({"servers": {"ModbusVac"}, "lines": 10, "commands": cmds, "starts": [], "new": [], "bursts": []})
     assert "4 commands = 0: VAC_SAFE_CENTRAL, VAC_SAFE_TOWERNE, VAC_SAFE_TOWERWE, VAC_SAFE_TUBE_WEST" in text
     assert text.count("\n  ") == 2
+
+
+def test_hvac_mails_come_before_the_dms():
+    from suai import statuswatch as sw
+    assert [sw.hvac_after(k) for k in ("Boiler", "Chilled water", "Room")] == [300] * 3          # the DMS: 600 s
+    assert sw.hvac_after("Air compressor", "INF_FCB_COMP_PRES") == 120                           # 300 s
+    assert sw.hvac_after("Air compressor", "INF_WEB_AIR_COMP1_PRES") == 30                       # 60 s
+    assert [sw.delay_text(x) for x in (30, 60, 90, 300)] == ["30 s", "1 min", "90 s", "5 min"]

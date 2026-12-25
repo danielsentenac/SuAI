@@ -472,7 +472,7 @@ class Tracker:
         recent = set(self.db.execute(
             "SELECT e.channel, e.label FROM events e JOIN mailed m ON m.event_id = e.id WHERE m.t > ?", (now - REMAIL_AFTER,)))
         rows = [r for r in rows if (r[1], r[2]) not in recent]
-        if not any(now - start >= HVAC_AFTER.get(cat, 900) for _, _, _, cat, start in rows):
+        if not any(now - start >= hvac_after(cat, c) for _, c, _, cat, start in rows):
             return []
         return [(i, (c, lab), start) for i, c, lab, _, start in rows]
 
@@ -971,9 +971,9 @@ def hvac_mail(due, rules, values):
     subject = Subject("[SuAI] HVAC: " + (short[0] if len(short) == 1 else "%d problems: %s" % (
         len(short), "; ".join(short[:3]) + (" ..." if len(short) > 3 else ""))), "HVAC", [k[1] for _, k, _ in due])
     text = ("Air conditioning plant: these readings have been outside their limits for longer than the delay of their kind "
-            "(boilers and chilled water %d min, compressed air %d min, rooms %d min):\n\n%s\n\n"
+            "(boilers %s, chilled water %s, compressed air %s, rooms %s):\n\n%s\n\n"
             "Limits are those of config/status_rules.csv (categories %s).\n" % (
-                HVAC_AFTER["Boiler"] // 60, HVAC_AFTER["Air compressor"] // 60, HVAC_AFTER["Room"] // 60, "\n".join(lines), ", ".join(HVAC_CATEGORIES)))
+                *[delay_text(HVAC_AFTER[k]) for k in ("Boiler", "Chilled water", "Air compressor", "Room")], "\n".join(lines), ", ".join(HVAC_CATEGORIES)))
     return subject, text
 
 
@@ -984,7 +984,7 @@ def ups_battery_mail(units, total, desc, values, before=None):
     before = before or {}
     from . import ups
     names = [u for _, u, _ in units]
-    lines = ["These UPS units have been running on battery for more than %d minutes:" % (ups.ON_BATTERY_AFTER // 60), ""]
+    lines = ["These UPS units have been running on battery for more than %s:" % delay_text(ups.ON_BATTERY_AFTER), ""]
     for _, u, start in units:
         d = desc.get(u, {})
         what = ", ".join(x for x in (d.get("label"), d.get("place")) if x)
@@ -1000,7 +1000,7 @@ def ups_battery_mail(units, total, desc, values, before=None):
             lines.append("  %-14s started this spell at %.0f %%: not recharged since its previous spell, ended %s UTC" % (
                 "", before[u][0], time.strftime("%H:%M", time.gmtime(before[u][1]))))
     lines += ["", "In a normal outage the generators take over within a minute and the units leave the battery.",
-              "Units still on battery after %d minutes have lost their supply and no generator feeds them:" % (ups.ON_BATTERY_AFTER // 60),
+              "Units still on battery after %s have lost their supply and no generator feeds them:" % delay_text(ups.ON_BATTERY_AFTER),
               "a generator did not start or stopped (28 February 2026: central generator in manual mode, 1500 m North",
               "generator failed). The announced remaining time is optimistic: up to 45 % too long in 2026."]
     if len(units) >= max(3, total // 2):
@@ -1221,7 +1221,7 @@ def run(args):
                     except (TypeError, ValueError):
                         pass
                 changes = tracker.update(t0, rules, values)
-                # grid gone and no generator: normal supply absent, batteries carrying; mail after 2 min
+                # grid gone and no generator: normal supply absent, batteries carrying; mail after SUPPLY_AFTER
                 # (the generators take over in 40-60 s; 11 Nov 2026 and 28 Feb 2026 would have mailed)
                 places = mains.unsupplied(values)
                 if places:
@@ -1271,7 +1271,7 @@ def run(args):
                         except Exception as exc:
                             ups_retry = t0 + 600
                             log.warning("communication mail failed: %s", str(exc)[:200])
-                # a UPS stays on battery: its supply is lost and no generator took over; mail after 3 min, once per episode
+                # a UPS stays on battery: its supply is lost and no generator took over; mail after ups.ON_BATTERY_AFTER, once per episode
                 if args.mail and t0 >= ups_retry:
                     longer = tracker.ups_on_battery(t0)
                     if longer:
@@ -1573,12 +1573,26 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
     return "\n".join(out) + "\n"
 
 
+def hvac_after(category, channel=None):
+    """Seconds an HVAC break lasts before its mail."""
+    after = HVAC_AFTER.get(category, 300)
+    return min(after, HVAC_FAST.get(channel, after))
+
+
+def delay_text(seconds):
+    """A delay as said to the reader: "90 s", "5 min"."""
+    return "%d min" % (seconds // 60) if seconds >= 60 and seconds % 60 == 0 else "%d s" % seconds
+
+
 # The work of the supervisor, by task. Each status-rule category belongs to one sub-task.
 # HVAC plant rules (config/status_rules.csv) and how long a break lasts before it is mailed
 HVAC_CATEGORIES = ("Boiler", "Chilled water", "Air compressor", "Room", "Fuel")
-HVAC_AFTER = {"Boiler": 900, "Chilled water": 900, "Air compressor": 600, "Room": 1200, "Fuel": 60}
+# Before the DMS, which mails after 10 min (compressed air mostly 5): half its delay or less (since 25 Dec 2026). The MCB
+# chiller goes over its limit for up to 4.2 min in each of its cycles.
+HVAC_AFTER = {"Boiler": 300, "Chilled water": 300, "Air compressor": 120, "Room": 300, "Fuel": 60}
+HVAC_FAST = {"INF_WEB_AIR_COMP1_PRES": 30, "INF_WEB_AIR_COMP2_PRES": 30}    # the DMS mails these two after 1 min
 REMAIL_AFTER = 6 * 3600
-SUPPLY_AFTER = 120  # s a building without its normal supply, its UPS output present, before a mail (generators: 40-60 s)
+SUPPLY_AFTER = 90   # s a building without its normal supply, its UPS output present, before a mail (generators: 40-60 s)
 SWITCH_AFTER = 120  # s the Technical Building changeover switch has not transferred before a mail
 LOST_TOGETHER = 60  # s: units of several tasks lost within this of each other share one mail (one cause)
 COMM_SILENT_AFTER = 600  # s a rack or an instrument may stay without communication before a mail

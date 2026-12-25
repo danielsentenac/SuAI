@@ -31,11 +31,11 @@ def condition(rule, limit):
     return {"below": "below %s", "lt_min": "below %s", "above": "above %s", "ge_max": "at or above %s"}[rule] % limit
 
 
-def delay(category):
+def delay(category, channel=None):
     """How long a break lasts before its mail, as said to the reader."""
     from . import statuswatch
     if category in statuswatch.HVAC_CATEGORIES:
-        return "%d min" % (statuswatch.HVAC_AFTER.get(category, 900) // 60)
+        return statuswatch.delay_text(statuswatch.hvac_after(category, channel))
     if category in ("Rack", "Instrument com"):
         return "%d min" % (statuswatch.COMM_SILENT_AFTER // 60)
     return "at once"
@@ -110,11 +110,11 @@ def mailed(channel, category, rule):
     """What a status rule leads to: (effect of a break, effect of a loss of data)."""
     from . import statuswatch, ups
     if category in statuswatch.HVAC_CATEGORIES and rule in NUMERIC:
-        brk = "mail after %s" % delay(category)
+        brk = "mail after %s" % delay(category, channel)
     elif re.match(r"INF_\w*UPS\w*_COM_ST$", channel):
         brk = "mail after %d min (UPS not communicating)" % (ups.SILENT_AFTER // 60)
     elif re.match(r"INF_\w*UPS\w*_BATTERY_WORK_ST$", channel):
-        brk = "mail after %d min (UPS on battery)" % (ups.ON_BATTERY_AFTER // 60)
+        brk = "mail after %s (UPS on battery)" % statuswatch.delay_text(ups.ON_BATTERY_AFTER)
     elif channel == __import__("suai.mains", fromlist=["x"]).SWITCH and rule.split("|")[0].endswith("2"):
         brk = "mail after 2 min (changeover switch)"
     elif channel in safe_channels():
@@ -265,12 +265,12 @@ def mails():
                            m("Forecast: Nitrogen tank ... at its DMS limit in about N days", "at its use per day the tank reaches the DMS low limit soon",
                              "%g days or less" % forecast.TANK_DAYS, "next hourly check", "status watch, every hour", "suai/forecast.py")] + com("NITROGEN TANKS", "")[1:],
         "POWER SUPPLIES (UPS)": [m("UPS on battery: ...", "a UPS runs on its battery; a unit that had not recharged since its previous "
-                                   "spell is said so", "battery work status on", "%d min" % (ups.ON_BATTERY_AFTER // 60), live, "suai/ups.py"),
+                                   "spell is said so", "battery work status on", statuswatch.delay_text(ups.ON_BATTERY_AFTER), live, "suai/ups.py"),
                                  m("UPS battery low: ...", "a UPS on battery reaches a low charge, before the UPS server switches off what it "
                                    "feeds at 20 %; gives the spells on battery of the day", "charge %.0f %% or below" % ups.LOW_CHARGE,
                                    "at once", live, "suai/ups.py"),
                                  m("POWER: ... on batteries, no generator", "a building without its normal supply while its UPS output is present",
-                                   "mains below its usual level", "%g min" % (statuswatch.SUPPLY_AFTER / 60), live, "suai/statuswatch.py"),
+                                   "mains below its usual level", statuswatch.delay_text(statuswatch.SUPPLY_AFTER), live, "suai/statuswatch.py"),
                                  m("POWER: Technical Building changeover switch did not transfer", "the Technical Building changeover switch did not transfer to the generator",
                                    "switch state 2", "%g min" % (statuswatch.SWITCH_AFTER / 60), live, "suai/statuswatch.py"),
                                  m("UPS not communicating: ...", "a UPS does not answer the UPS server", "communication status", "%d min" % (ups.SILENT_AFTER // 60), live, "suai/ups.py"),
@@ -278,8 +278,9 @@ def mails():
                                    "%d min" % (ups.SILENT_AFTER // 60), live, "suai/ups.py")] + com("POWER SUPPLIES (UPS)", "")[1:],
         "AIR CONDITIONING (HVAC)": [m("HVAC: ...", "a reading beyond its threshold (table below); a chiller that cycles by design is judged on its mean "
                                       "over one learned cycle, or on the reading itself %g °C beyond its usual top or bottom" % cycles.MARGIN,
-                                      "per reading, below", "boilers %g min, chilled water %g min, compressed air %g min, rooms %g min, fuel %g min" % (
-                                          hv["Boiler"] / 60, hv["Chilled water"] / 60, hv["Air compressor"] / 60, hv["Room"] / 60, hv["Fuel"] / 60),
+                                      "per reading, below", "boilers %s, chilled water %s, compressed air %s (WEB compressors 1 and 2 %s), rooms %s, fuel %s" % tuple(
+                                          statuswatch.delay_text(s) for s in (hv["Boiler"], hv["Chilled water"], hv["Air compressor"],
+                                                                              min(statuswatch.HVAC_FAST.values()), hv["Room"], hv["Fuel"])),
                                       live + "; a reading mailed is not mailed again within %g h" % (statuswatch.REMAIL_AFTER / 3600), "config/status_rules.csv"),
                                     m("HVAC loops: ...", "a regulation loop (temperature, humidity or pressure of a building or a laboratory) further than its "
                                       "tolerance from its setpoint (tolerances below), or its controller alarm on",
