@@ -57,7 +57,9 @@ def new_items(text):
 def plain_issues(text):
     """Without the model: the alerts mailed, then the new anomalies still present."""
     alerts = [f[len("alert mailed: "):] for f in logdraft.findings(text) if f.startswith("alert mailed: ")]
-    return (alerts + new_items(text))[:PER_TASK]
+    found = alerts + new_items(text)
+    more = len(found) - PER_TASK
+    return found[:PER_TASK] + (["and %d more on the task page" % more] if more > 0 else [])
 
 
 def issues(report, use_model=True):
@@ -105,13 +107,14 @@ def proposals_line(r):
 
 def compose(r, found, model):
     when = lambda t: time.strftime("%d %b %Y %H:%M", time.gmtime(t))
-    n = sum(len(v) for v in found.values())
+    import re
+    n = sum(int(m.group(1)) if m else 1 for v in found.values() for m in (re.fullmatch(r"and (\d+) more on the task page", x) for x in v))
     subject = "[SuAI] Weekly report, %s: %s" % (time.strftime("%d %b %Y", time.gmtime(r["t1"])),
                                                  "%d new issue%s" % (n, "" if n == 1 else "s") if n else "nothing new")
     out = ["SuAI weekly report, %s to %s UTC" % (when(r["t0"]), when(r["t1"])), ""]
     out.append("New issues of the week:")
     for t, v in found.items():
-        out += ["", t] + (["  - " + x for x in v] if v else ["  nothing new"])
+        out += ["", t] + (["  " + ("  " if x.startswith("and ") else "- ") + x for x in v] if v else ["  nothing new"])
     out.append("")
     out += links(r)
     if r.get("drafts"):

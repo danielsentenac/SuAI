@@ -1306,6 +1306,9 @@ def _when(t):
 def _value(e):
     """The value of an event, with the meaning of an error code when it is known."""
     from .status import meaning
+    if e.get("_group"):                                         # statuses of one unit folded into one line
+        return ("%s (no data: these channels are not published, their state is unknown)" % e["last_value"]
+                if e["kind"] == "nodata" else e["_values"])
     if e["kind"] == "nodata":                                   # the label says what the channel would tell, not a fact
         return "%s (no data: the channel is not published, its state is unknown)" % e["last_value"]
     text = meaning(e["category"], e["channel"], e["last_value"])
@@ -1318,6 +1321,88 @@ def _value(e):
 
 def _name(e):
     return "%-15s %-28s %s" % (e["category"], e["label"].strip(), e["channel"])
+
+
+def in_force(events, rules):
+    """The events with the limit in force in their name: a rule named 'pressure from 1e-08 (DMS)' when the DMS was
+    changed since, or SuAI is set below it, reads 'pressure from 5e-08 (DMS 1e-07)'. Display only: the stored
+    events keep their names (a name is part of what identifies a rule)."""
+    import re
+    now = {(r["channel"]): r for r in rules if r.get("limit")}
+    out = []
+    for e in events:
+        r = now.get(e["channel"])
+        m = re.search(r"(from|below) ([-+0-9.e]+) \(DMS\)", e["label"]) if r else None
+        if m and r["label"] == e["label"]:
+            ref = r.get("dms_limit")
+            text = "%s %s (DMS%s)" % (m.group(1), r["limit"], " " + ref if ref and ref != r["limit"] else "")
+            if text != m.group(0):
+                e = dict(e, label=e["label"].replace(m.group(0), text))
+        out.append(e)
+    return out
+
+
+FOLD_MIN = 3        # statuses of one unit (UPS) in the same state that make one line of the report
+
+
+def _unit(e):
+    """The unit of a status channel whose label is '<unit>: <status>' (UPS units), or None."""
+    label = e["label"].strip()
+    return label.split(": ", 1)[0] if e["category"] == "UPS" and ": " in label else None   # not 'UPS:900N' (a unit name)
+
+
+def _merged(g):
+    """One pseudo-event for the statuses g of one unit in the same state."""
+    e = dict(g[0])
+    sts = [x["label"].split(": ", 1)[1].strip() for x in g]
+    e["label"] = "%s: %s" % (_unit(g[0]), ", ".join(sts) if e["kind"] == "anomaly" else "%d statuses" % len(g))
+    e["channel"] = "(%d channels)" % len(g)
+    e["start"] = min(x["start"] for x in g)
+    e["end"] = None if any(x["end"] is None for x in g) else max(x["end"] for x in g)
+    e["preexisting"] = any(x["preexisting"] for x in g)
+    e["_group"] = len(g)
+    e["_values"] = ", ".join("%s = %s" % (x["label"].split(": ", 1)[1].strip(), x["last_value"]) for x in g)
+    return e
+
+
+def _fold(evs):
+    """The events of a list with the statuses of one unit in the same state folded into one line (FOLD_MIN or more);
+    then units whose statuses are all without data in the same way are one line ('CB UPS1, CB UPS2: 12 statuses each')."""
+    groups = {}
+    for e in evs:
+        u = _unit(e)
+        groups.setdefault((e["category"], u, e["kind"]) if u else id(e), []).append(e)
+    out = []
+    for g in groups.values():
+        out += [_merged(g)] if len(g) >= FOLD_MIN else g
+    same = {}
+    for e in out:
+        if e.get("_group") and e["kind"] == "nodata":
+            same.setdefault((e["category"], e["_group"], int(e["start"] // 86400), e["end"] is None), []).append(e)
+    for g in same.values():
+        if len(g) > 1:
+            g[0]["label"] = "%s: %d statuses each" % (", ".join(x["label"].split(": ")[0] for x in g), g[0]["_group"])
+            g[0]["channel"] = "(%d channels)" % sum(x["_group"] for x in g)
+            out = [x for x in out if not any(x is y for y in g[1:])]
+    return out
+
+
+def _fold_flaps(flap):
+    """[(event to name, times, total seconds, last start, golden events)] of the CAME AND WENT block, one unit's
+    statuses that came and went together on one line."""
+    rows, groups = [], {}
+    for (_ch, _label, kind), evs in flap.items():
+        u = _unit(evs[0])
+        groups.setdefault((evs[0]["category"], u, kind) if u else (_ch, _label, kind), []).append(evs)
+    for key, lists in groups.items():
+        if len(lists) >= FOLD_MIN and _unit(lists[0][0]):
+            name = _merged([evs[0] for evs in lists])
+            rows.append((name, max(len(evs) for evs in lists), max(sum(x["end"] - x["start"] for x in evs) for evs in lists),
+                         max(evs[-1]["start"] for evs in lists), []))
+        else:
+            for evs in lists:
+                rows.append((evs[0], len(evs), sum(x["end"] - x["start"] for x in evs), evs[-1]["start"], evs))
+    return sorted(rows, key=lambda r: -r[1])
 
 
 def build_report(events, now, days=7, known_days=21, full=False, first_poll=None, part=False):
@@ -1351,7 +1436,9 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
             cleared.append(e)
 
     def tag(e):
-        return "" if e["kind"] == "anomaly" else "  [no data]"
+        return "" if e["kind"] == "anomaly" or e.get("_group") else "  [no data]"
+
+    new, cleared, ongoing, became_known, known = _fold(new), _fold(cleared), _fold(ongoing), _fold(became_known), _fold(known)
 
     out = []
     title = "monthly" if full else "weekly"
@@ -1364,11 +1451,10 @@ def build_report(events, now, days=7, known_days=21, full=False, first_poll=None
         out.append("  %s = %s   since %s (%s)%s" % (_name(e), _value(e), _when(e["start"]), _dur(now - e["start"]), tag(e)))
     out.append("")
     out.append("CAME AND WENT (%d channels)" % len(flap))
-    for (_ch, _label, _kind), evs in sorted(flap.items(), key=lambda kv: -len(kv[1])):
-        total = sum(x["end"] - x["start"] for x in evs)
+    for first, n, total, last, evs in _fold_flaps(flap):
         out.append("  %s   %d time%s, %s in total, last on %s%s" % (
-            _name(evs[0]), len(evs), "" if len(evs) == 1 else "s", _dur(total), _when(evs[-1]["start"]), tag(evs[0])))
-        if evs[0]["category"] == "Golden" and evs[0]["kind"] == "anomaly":
+            _name(first), n, "" if n == 1 else "s", _dur(total), _when(last), tag(first)))
+        if evs and evs[0]["category"] == "Golden" and evs[0]["kind"] == "anomaly":
             for x in evs[-5:]:
                 out.append("      %s: %s" % (_when(x["start"]), x.get("detail") or "what failed was not recorded (before 15 Dec 2026)"))
     out.append("")
@@ -1497,7 +1583,8 @@ def report(args):
         "AIR CONDITIONING (HVAC)": [("Regulation loops", hvac.report_section(args.data, now, days, args.monthly))],
     }
     from . import alertlog                                      # the alerts mailed in the period, first in each task
-    alerts, alerts_rest = alertlog.task_sections(args.data, now - days * 86400, now, [t for t, _ in TASKS])
+    spells = tracker.db.execute("SELECT start, end FROM blind WHERE end>? AND start<?", (now - days * 86400, now)).fetchall()
+    alerts, alerts_rest = alertlog.task_sections(args.data, now - days * 86400, now, [t for t, _ in TASKS], spells)
     for task, found in alerts.items():
         sections.setdefault(task, []).insert(0, ("Alerts sent by mail", found))
     from . import proclog                                       # what the servers themselves logged: commands, new messages
@@ -1506,7 +1593,7 @@ def report(args):
         if found:
             sections.setdefault(task, []).append(("Server processes (their own logs)", found))
     out = not_virgo()
-    shown = [e for e in tracker.events() if not out(e["channel"])]
+    shown = in_force([e for e in tracker.events() if not out(e["channel"])], load_rules(args.rules))
     build = lambda: task_report(shown, sections, now, days=days, known_days=args.known_days, full=args.monthly, first_poll=tracker.first_poll)
     # the logbook for every task: the entries that concern it and what they explain, as read by the local language model
     import re
@@ -1522,8 +1609,9 @@ def report(args):
         head, rest = text.split("\n", 1)
         text = head + "\n\n" + alerts_rest + "\n" + rest.lstrip("\n")
     blind = blind_section(tracker.db, now - days * 86400, now)
-    if blind:                                                   # SuAI's own blind spells: last, they qualify the rest
-        text = text.rstrip("\n") + "\n\n" + blind
+    if blind:                                                   # SuAI's own blind spells: first, they qualify the rest
+        head, rest = text.split("\n", 1)
+        text = head + "\n\n" + blind + "\n" + rest.lstrip("\n")
     from . import siteevents
     major = siteevents.report_section(args.data, now - days * 86400, now)
     if major:                                                   # a general outage and the like: first thing in the report

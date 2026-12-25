@@ -270,7 +270,12 @@ def chapter(data, rules, days=7, now=None):
         m.group(1) if m else "?", len(load()))]
     ch = recent_changes(data, days, now)
     out += ["  changes of the last %d days:" % days] + ["    %s  %s" % c for c in ch] if ch else ["  no change in the last %d days" % days]
-    diff = [(r, compare(r)) for r in rules]
+    margin = [r for r in rules if r.get("dms_limit")]          # pressure limits set at a share of the DMS (status.follow_dms)
+    if margin:
+        from . import status
+        out.append("  pressure upper limits: SuAI alerts from %g x the DMS limit, so before the operators' flag (%d rules)"
+                   % (status.PRESSURE_MARGIN, len(margin)))
+    diff = [(r, compare(r)) for r in rules if not r.get("dms_limit")]
     diff = [(r, d) for r, d in diff if d]
     if diff:
         out.append("  SuAI limits different from the DMS (changed on the knowledge page):")

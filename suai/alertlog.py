@@ -52,6 +52,34 @@ def task_of(subject):
     return next((task for start, task in TASK_OF if s.startswith(start)), None)
 
 
+# a loss of units of several tasks at once ("Lost at once ...", "Found missing after ..."): the tasks of the units it names
+TOGETHER = ("Lost at once", "Found missing after")
+UNIT_TASK = (("UPS", "POWER SUPPLIES (UPS)"), ("ELE_", "POWER SUPPLIES (UPS)"), ("PCOUNTER", "CLEAN ROOMS"), ("HVAC", "AIR CONDITIONING (HVAC)"),
+             ("O2", "O2 SENSORS"), ("LN2", "NITROGEN TANKS"))
+
+
+def tasks_of(subject):
+    """The tasks of an alert: one, or for a loss of units of several tasks, those of the units it names."""
+    one = task_of(subject)
+    s = subject.replace("[SuAI] ", "", 1)
+    if one or not s.startswith(TOGETHER):
+        return [one] if one else []
+    units = s.split(": ", 1)[1].split(" (")[0].split(", ") if ": " in s else []
+    found = []
+    for u in units:
+        t = next((task for key, task in UNIT_TASK if key in u.upper()), "VACUUM")
+        found += [t] if t not in found else []
+    return found
+
+
+SERVLET = ("[SuAI] Channel servlet frozen", "[SuAI] Channel servlet back")
+
+
+def in_blind(t, blind, before=60, after=900):
+    """Within a spell when SuAI read nothing, or just after it (the servlet "back" comes when the readings do)."""
+    return any(a - before <= t <= b + after for a, b in blind)
+
+
 def _line(t, subject, status):
     return "%s UTC  %s%s" % (time.strftime("%d %b %H:%M", time.gmtime(t)), subject.replace("[SuAI] ", "", 1),
                              "" if status.startswith("sent") else "  [%s]" % status if status.startswith(("not resent", "kept"))
@@ -64,16 +92,24 @@ def for_tasks(data, t0, t1, tasks):
     return first, [r for r in rows if task_of(r[1]) in tasks]
 
 
-def task_sections(data, t0, t1, tasks):
-    """{task: text} for every task of the report, and the text of the alerts that belong to no task ("" if none)."""
+def task_sections(data, t0, t1, tasks, blind=()):
+    """{task: text} for every task of the report, and the text of the alerts that belong to no task ("" if none).
+    blind: SuAI's spells without readings [(start, end)]; the channel servlet alerts of those spells are one line
+    (the spells are listed in their own section)."""
     first, rows = between(data, t0, t1)
+    folded = [r for r in rows if r[1].startswith(SERVLET) and in_blind(r[0], blind)]
+    rows = [r for r in rows if r not in folded]
     note = ("(alerts are kept since %s UTC; earlier ones are not listed)\n" % time.strftime("%d %b %Y %H:%M", time.gmtime(first))
             if first > t0 else "")
     out, other = {}, []
     for task in tasks:
-        mine = [r for r in rows if task_of(r[1]) == task]
+        mine = [r for r in rows if task in tasks_of(r[1])]
         out[task] = "\n".join(_line(*r) for r in mine) + "\n" if mine else "none\n"
         out[task] += note
-    other = [r for r in rows if task_of(r[1]) not in tasks]
-    rest = ("ALERTS SENT BY MAIL THAT BELONG TO NO TASK\n" + "".join("  %s\n" % _line(*r) for r in other)) if other else ""
+    other = [r for r in rows if not set(tasks_of(r[1])) & set(tasks)]
+    lines = ["  %s\n" % _line(*r) for r in other]
+    if folded:
+        lines.append("  %d channel servlet alerts (frozen / back) during SuAI's spells without readings, %s: see SUAI WITHOUT READINGS\n" % (
+            len(folded), ", ".join(dict.fromkeys(time.strftime("%d %b", time.gmtime(r[0])) for r in folded))))
+    rest = ("ALERTS SENT BY MAIL THAT BELONG TO NO TASK\n" + "".join(lines)) if lines else ""
     return out, rest

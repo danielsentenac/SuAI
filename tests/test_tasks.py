@@ -1422,3 +1422,32 @@ def test_pressure_limits_follow_the_dms_a_little_stricter(monkeypatch):
         {"category": "HVAC loop", "channel": "INF_X_TE", "rule": "ge_max", "limit": "28"}])
     assert [r["limit"] for r in rules] == ["5e-08", "5e-07", "30"]       # the DMS raised is followed, at half
     assert rules[0]["dms_limit"] == "1e-07"
+
+
+def test_weekly_report_folds_unit_statuses_and_shows_limits_in_force():
+    from suai import statuswatch as sw
+    t = 1797984000.0
+    ev = lambda unit, st, kind="nodata", start=t, end=None, ch=None: {
+        "channel": ch or "INF_%s_%s" % (unit.replace(" ", "_"), st.replace(" ", "_")), "label": "%s: %s" % (unit, st), "category": "UPS",
+        "kind": kind, "start": start, "end": end, "preexisting": 0, "last_value": "NOTEXIST" if kind == "nodata" else "1"}
+    sts = ["on bypass", "battery low", "UPS failure"]
+    events = [ev(u, s) for u in ("CB UPS1", "CB UPS2") for s in sts]
+    events += [ev("N1500 UPS1", s, "anomaly", t + 60 * i, t + 60 * i + 30) for i in range(3) for s in sts]
+    text = sw.build_report(events, t + 86400, days=7)
+    assert "CB UPS1, CB UPS2: 3 statuses each" in text and text.count("CB UPS1") == 1
+    assert "N1500 UPS1: on bypass, battery low, UPS failure" in text and "3 times" in text
+    rules = [{"channel": "VAC_G21", "label": "G21: pressure from 1e-08 (DMS)", "limit": "5e-08", "dms_limit": "1e-07"}]
+    shown = sw.in_force([{"channel": "VAC_G21", "label": "G21: pressure from 1e-08 (DMS)"}], rules)
+    assert shown[0]["label"] == "G21: pressure from 5e-08 (DMS 1e-07)"
+
+
+def test_alerts_of_a_loss_together_go_to_their_tasks_and_servlet_alerts_of_blind_spells_fold(tmp_path):
+    from suai import alertlog
+    t = 1797897600.0 + 36000
+    for dt, s, st in ((960, "[SuAI] Channel servlet frozen: no new data for 5 min", "failed: x"), (3240, "[SuAI] Channel servlet back", "sent"),
+                      (18000, "[SuAI] Lost at once at 15:07 UTC: RGA_N1500_UPS, RGA1500N_TCMUX", "sent")):
+        alertlog.record(str(tmp_path), t + dt, s, st)
+    tasks = ["VACUUM", "POWER SUPPLIES (UPS)"]
+    by_task, rest = alertlog.task_sections(str(tmp_path), t, t + 86400, tasks, [(t + 651, t + 3272)])
+    assert "Lost at once" in by_task["VACUUM"] and "Lost at once" in by_task["POWER SUPPLIES (UPS)"]
+    assert rest.count("\n") == 2 and "2 channel servlet alerts (frozen / back) during SuAI's spells without readings" in rest
