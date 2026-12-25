@@ -429,6 +429,10 @@ def local_to_utc(st, zone="Europe/Rome"):
     return datetime.datetime(*st[:6], tzinfo=zoneinfo.ZoneInfo(zone)).timestamp()
 
 
+COMMENTS_SINCE = 1798237656      # 25 Dec 2026 22:27 UTC: from then on the comments of the entries are kept too
+COMMENTS_BACK = 40 * 86400
+
+
 def logbook_entries(con, t0, t1, fetch=True):
     """Logbook entries between t0 and t1 (unix). Days are downloaded once (today and yesterday refreshed)."""
     if fetch:
@@ -438,8 +442,9 @@ def logbook_entries(con, t0, t1, fetch=True):
         for d in range(int(t0 // 86400), int(min(t1, now) // 86400) + 1):
             day = time.strftime("%Y-%m-%d", time.gmtime(d * 86400))
             got = con.execute("SELECT fetched FROM logdays WHERE day=?", (day,)).fetchone()
-            if got and (got[0] > (d + 2) * 86400 or now - got[0] < 3 * 3600):
-                continue
+            if got and (got[0] > (d + 2) * 86400 or now - got[0] < 3 * 3600) and not (
+                    got[0] < COMMENTS_SINCE and now - d * 86400 < COMMENTS_BACK):
+                continue                                      # (days read before the comments were kept are read once more)
             try:
                 found = lb.entries(day, day)
             except Exception as exc:                          # the logbook being away must not stop the watch

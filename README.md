@@ -41,6 +41,9 @@ The work is organised by task; the weekly and monthly reports follow the same or
 
 Every finding is compared with what people wrote in the logbook at that time, so a
 report says either which intervention explains it or that nothing does.
+The weekly and monthly reports also set each group of mailed alerts against the logbook
+entries and comments that name the same place (`suai/logcross.py`, `config/places.csv`):
+which entry explains it, or that no entry speaks of it.
 
 ## Layout
 
@@ -166,6 +169,7 @@ services.
 | `gauges.csv` | Pressure gauges, their status channel and the volume they belong to. |
 | `separation.csv` | Separation valves and the two volumes each one separates. |
 | `cleanrooms.csv` | Clean rooms: differential-pressure channel, particle counters, logbook keywords. |
+| `places.csv` | Places of the site: how each shows in the names of units and in the words of the logbook. |
 | `interventions.csv` | Known interventions to mask in the leak trend. |
 
 ## Limits

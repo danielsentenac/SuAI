@@ -50,6 +50,11 @@ something that changes its readings (a power cut concerns UPS and probably other
 "equipment": the names of the equipment and places concerned, as written in the entry.
 "effect": in one sentence, what a supervisor should expect to see on the readings of those tasks because of this, and when; \
 empty if nothing.
+In the reports of the operators and of the commissioning, "LN2" and "LN3" (also LOW_NOISE_2, LOW_NOISE_3, "left in LN2") \
+are states of the interferometer, not liquid nitrogen: such an entry does not concern NITROGEN TANKS unless it speaks of a \
+tank, a refill or liquid nitrogen in words.
+An entry whose title starts with "Comment on #" is a comment added to the entry of that number: read it as the follow-up of \
+that entry (what was found, what was done), at the place the title names.
 Use only what the entry says. Do not invent a name, a value or a time."""
 READ_SCHEMA = {"type": "object", "required": ["summary", "kind", "tasks", "equipment", "effect"], "properties": {
     "summary": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)},
@@ -79,7 +84,7 @@ WORDS = {"VACUUM": r"vacuum|vac\b|pump|gauge|valve|cryotrap|venting|vented|rga\b
          "CLEAN ROOMS": r"clean ?room|particle|overpressure|counter",
          "O2 SENSORS": r"oxygen|\bo2\b",
          "NITROGEN TANKS": r"nitrogen|\bln2\b|tank|refill",
-         "POWER SUPPLIES (UPS)": r"\bups\b|power (cut|outage|failure)|blackout|mains|generator|electrical",
+         "POWER SUPPLIES (UPS)": r"\bups\b|power (cut|outage|failure|off|loss)|blackout|mains|generator|electrical",
          "AIR CONDITIONING (HVAC)": r"hvac|air condition|chiller|humidity|air handling|\buta\b"}
 
 
@@ -141,6 +146,14 @@ def read_new(db, found, limit=400, log=None):
     return n
 
 
+NITROGEN = re.compile(r"nitrogen|refill|\btank|cryotrap|cryogenic|\bLN2 (tank|level|plant|line)", re.I)
+
+
+def not_nitrogen(e):
+    """True for an entry that the model gave to NITROGEN TANKS only because "LN2" is also a state of the interferometer."""
+    return not NITROGEN.search(" ".join((e.get("section", ""), e.get("title", ""), e.get("body") or "")))
+
+
 def readings(db, ids):
     out = {}
     for r in db.execute("SELECT id, model, summary, kind, tasks, equipment, effect FROM readings"):
@@ -151,7 +164,7 @@ def readings(db, ids):
 
 def for_task(task, found, read):
     """(entries the model says concern the task, entries not read that name the task's words)."""
-    mine = [e for e in found if e["id"] in read and task in read[e["id"]]["tasks"]]
+    mine = [e for e in found if e["id"] in read and task in read[e["id"]]["tasks"] and not (task == "NITROGEN TANKS" and not_nitrogen(e))]
     rx = re.compile(WORDS[task], re.I)
     unread = [e for e in found if e["id"] not in read and rx.search(" ".join((e["section"], e["title"], e["body"] or "")))]
     return mine, unread

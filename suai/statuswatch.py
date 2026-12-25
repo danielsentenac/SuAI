@@ -1718,6 +1718,15 @@ def report(args):
     alerts, alerts_rest = alertlog.task_sections(args.data, now - days * 86400, now, [t for t, _ in TASKS], spells)
     for task, found in alerts.items():
         sections.setdefault(task, []).insert(0, ("Alerts sent by mail", found))
+    cross_line = ""
+    try:                                                        # each alert against the logbook: which entry explains it
+        from . import logcross
+        crossed = logcross.cross(args.data, now - days * 86400, now, bool(args.mail or args.save or args.model))
+        for task, found in logcross.task_sections(crossed).items():
+            sections.setdefault(task, []).insert(1 if task in alerts else 0, ("Alerts and the logbook", found))
+        cross_line = logcross.summary(crossed)
+    except Exception as exc:
+        print("alerts not set against the logbook: %s" % str(exc)[:200])
     from . import proclog                                       # what the servers themselves logged: commands, new messages
     for task in [t for t, _ in TASKS]:
         found = proclog.report_section(args.data, task, now, days, args.monthly)
@@ -1739,6 +1748,9 @@ def report(args):
     if alerts_rest:                                             # alerts no task claims: first, so none is lost
         head, rest = text.split("\n", 1)
         text = head + "\n\n" + alerts_rest + "\n" + rest.lstrip("\n")
+    if cross_line:
+        head, rest = text.split("\n", 1)
+        text = head + "\n\n" + cross_line + "\n" + rest.lstrip("\n")
     blind = blind_section(tracker.db, now - days * 86400, now)
     if blind:                                                   # SuAI's own blind spells: first, they qualify the rest
         head, rest = text.split("\n", 1)

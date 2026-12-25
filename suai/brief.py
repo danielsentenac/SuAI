@@ -116,6 +116,9 @@ def compose(r, found, model):
     for t, v in found.items():
         out += ["", t] + (["  " + ("  " if x.startswith("and ") else "- ") + x for x in v] if v else ["  nothing new"])
     out.append("")
+    crossed = re.search(r"^Alerts and the logbook: .*$", r.get("body") or "", re.M)      # how many alerts the logbook explains
+    if crossed:
+        out += [crossed.group(0) + " The task pages say which.", ""]
     out += links(r)
     if r.get("drafts"):
         out += ["", "Each task page ends with a logbook entry ready to publish."]

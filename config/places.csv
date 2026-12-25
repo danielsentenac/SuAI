@@ -1,0 +1,20 @@
+# Places of the site, to set an alert of SuAI against the logbook entries about the same place (suai.logcross).
+# suai: how the place shows in the subject of an alert (names of units and channels, "_" read as a space);
+# logbook: how people write it in the logbook. Both are regular expressions, letter case kept. The first place that
+# matches takes the words it matched, so the smaller places come first.
+# The first line comes from what failed together on 20 Dec 2026 (rack SQZ0N, N50 and N65 UPS, FCB compressed air, FCIB
+# air conditioning, the same second) and from the logbook entry of that day: correct it if the building holds other units.
+place;suai;logbook
+Squeezing input building (FCIM);SQZ0N|\bN50 UPS|\bN65 UPS|\bFCB\b|FCIB|FCIM;FCIM|FCIB|FC input|[Ff]ilter cavity input
+Squeezing end building (FCEM);SQZ300N|\bN330 UPS|FCEB|FCEM;FCEM|FCEB|FC end|[Ff]ilter cavity end
+Squeezing arm;SQZ[12]00N|\bN1[38]0 UPS|\bN230 UPS;SQZ ?[12]00 ?N|[Ff]ilter cavity (tube|pipe|arm)
+Detection laboratory;SQZDET\d?|\bDET\b|\bDER\b|\bEER\b|Detection;DET ?[Ll]ab|[Dd]etection [Ll]ab|\bDER\b|EE ?[Rr]oom|\bEER\b|SQZDET\d?
+Injection laboratory;\bINJ\b|Injection|Laser lab;INJ ?[Ll]ab|[Ll]aser [Ll]ab|[Ii]njection [Ll]ab
+Optics laboratory;\bOPT\b|Optics;[Oo]ptics [Ll]ab
+North arm;\d{3,4} ?N\b|\bN\d{3,4}\b|\bNAB\b|North arm|TUBEN\b;1500 ?N\b|\bN1500\b|\bNAB\b|[Nn]orth arm|\b(600|900|1200|1800|2400|3000)N\b
+West arm;\d{3,4} ?W\b|\bW\d{3,4}\b|\bWAB\b|West arm|TUBEW\b;1500 ?W\b|\bW1500\b|\bWAB\b|[Ww]est arm|\b(600|900|1200|1800|2400|3000)W\b
+North End building;\bNEB?\d?\b|TOWERNE|CRYONE|LN2NE|PCOUNTERNE|North End;\bNEB?\b|[Nn]orth [Ee]nd
+West End building;\bWEB?\d?\b|TOWERWE|CRYOWE|LN2WE|PCOUNTERWE|West End;\bWEB?\b|[Ww]est [Ee]nd
+Mode-cleaner building;\bMCB?\b|TOWERMC|TUBEMC|Mode.?[Cc]leaner;\bMCB\b|MC building|[Mm]ode.?[Cc]leaner building
+Technical building;\bTE?B\d?\b|Technical [Bb]uilding;\bTE?B\d?\b|[Tt]echnical [Bb]uilding
+Central Building;\bCE?B\d?\b|TOWER(BS|PR|SR|NI|WI|IB)|VALVECENTRAL|\bLINK\b|Central Building|Main Hall;\bCE?B\b|[Cc]entral [Bb]uilding|[Mm]ain [Hh]all
