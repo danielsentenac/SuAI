@@ -227,10 +227,15 @@ def mails():
     return {
         "VACUUM": [m("SAFETY ACTION TRIGGERED: ...", "a safety action of the vacuum (Global Safety, LN2 tank safety) becomes TRIGGERED",
                      "state 2", "at once", live, "config/safe_actions.csv"),
-                   m("Pressure watch: N new items", "a UHV gauge above its usual level, not explained by a valve moved or the logbook",
+                   m("Pressure watch: <gauge> rising xN, unexplained", "a UHV gauge above its usual level, not explained by a valve moved or the logbook",
                      "%g x its usual level for %d min; gauges usually below %g mbar; a valve moved up to %g h before explains it" % (
                          pressurewatch.RATIO, pressurewatch.HOLD, pressurewatch.UHV, pressurewatch.VALVE_BEFORE / 3600),
                      "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
+                   m("Pressure watch: <gauge> WORSE: ...", "a gauge of an episode mailed before rises further: once per episode",
+                     "its DMS limit, or %d x its usual level without one" % pressurewatch.WORSE_FACTOR,
+                     "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
+                   m("Pressure watch: <gauge> back to its usual level", "the end of an episode mailed before, with its peak and length",
+                     "%d min back at the usual level" % pressurewatch.GAP, "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
                    m("Air-leak watch: possible air leak: ...", "a rise of the air masses (28, 32, 18) of a residual-gas analyser", "air ratio %g sigma and air peak %g sigma above the baseline, %d days in a row" % (
                      leak.Z_RATIO, leak.Z_PEAK, leak.N_START),
                      "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),

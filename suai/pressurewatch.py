@@ -357,6 +357,66 @@ def describe_group(g):
     return "\n".join("  " + x for x in out)
 
 
+TOLD, WORSE, ENDED = 1, 2, 4        # bits of episodes.notified: first mail, follow-up when worse, end of an episode told
+WORSE_FACTOR = 10                   # x the usual level that counts as worse where the gauge has no DMS limit
+LATE = 2 * 86400                    # a follow-up older than this is not mailed any more (it would come too late)
+
+
+def dms_limits(folder="config"):
+    """{gauge channel: its DMS upper limit (mbar)} from the status rules (pressure from the limit, DMS)."""
+    from . import status
+    try:
+        rules = status.load_rules(str(pathlib.Path(folder) / "status_rules.csv"))
+    except OSError:
+        return {}
+    return {r["channel"]: float(r["limit"]) for r in rules
+            if r.get("category") == "Pressure" and r.get("rule") == "ge_max" and r.get("limit")}
+
+
+def short(e):
+    """Name of an episode for a subject: the gauge, or the valve of a separation episode."""
+    return e["label"] if e["kind"] == "gauge" else "%s closed, %s" % (e.get("valve", e["key"]), e.get("cold", ""))
+
+
+def subject_of(fresh):
+    """'Pressure watch: TUBEW 1200W G21 rising x2.4, unexplained' for one item; the gauges named for more."""
+    if len(fresh) == 1:
+        e = fresh[0]
+        rise = " rising x%.1f" % e["peak"] if e["kind"] == "gauge" else ""
+        return "[SuAI] Pressure watch: %s%s, %s" % (short(e), rise, e["verdict"].split(":")[0].lower())
+    names = list(dict.fromkeys(short(e) for e in fresh))
+    return "[SuAI] Pressure watch: %d new items: %s" % (len(fresh), ", ".join(names[:4]) + (" and %d more" % (len(names) - 4) if len(names) > 4 else ""))
+
+
+def follow_ups(con, eps, limits, now):
+    """Mails [(subject, body, (kind, key, start), bit)] for gauge episodes already mailed: once when the gauge gets
+    worse (crosses its DMS limit, or x WORSE_FACTOR its usual level without one), once when the episode ends.
+    A gauge hovering at its limit is told once: the bit stays set for the episode."""
+    out = []
+    for e in eps:
+        if e["kind"] != "gauge":
+            continue
+        row = con.execute("SELECT notified FROM episodes WHERE kind=? AND key=? AND start=?", (e["kind"], e["key"], e["start"])).fetchone()
+        told = row[0] if row else 0
+        if not told & TOLD:
+            continue
+        key, high = (e["kind"], e["key"], e["start"]), e["peak"] * e["base"]
+        limit = limits.get(e["key"])
+        worse = high >= limit if limit else e["peak"] >= WORSE_FACTOR
+        days = (e["end"] - e["start"]) / 86400
+        if worse and not told & WORSE and (e.get("open") or now - e["end"] < LATE):
+            what = "above its DMS limit %.0e mbar" % limit if limit else "x%d its usual level" % WORSE_FACTOR
+            out.append(("[SuAI] Pressure watch: %s WORSE: %.2e mbar, %s" % (e["label"], high, what),
+                        "%s has risen further since the first mail (%s UTC): %.2e mbar at its highest, x%.1f its usual"
+                        " level of %.2e mbar, %s; %.1f days since the start.\n\n%s\n" % (
+                            e["label"], when(e["start"]), high, e["peak"], e["base"], what, days, describe(e)), key, WORSE))
+        if not e.get("open") and not told & ENDED and now - e["end"] < LATE:
+            out.append(("[SuAI] Pressure watch: %s back to its usual level" % e["label"],
+                        "%s is back to its usual level of %.2e mbar at %s UTC, after %.1f days; at its highest %.2e mbar (x%.1f).\n\n%s\n" % (
+                            e["label"], e["base"], when(e["end"]), days, high, e["peak"], describe(e)), key, ENDED))
+    return out
+
+
 def important(e):
     return e["verdict"].isupper() or e["verdict"].split(":")[0].isupper() or e["kind"] == "separation"
 
@@ -481,11 +541,18 @@ def run(args):
     if fresh and args.mail:
         from . import mailer
         body = "Pressure watch, %s UTC\n\n" % when(now) + "\n\n".join(items) + "\n"
-        refused = mailer.send(mailer.load(args.mail), "[SuAI] Pressure watch: %d new item%s" % (len(fresh), "s" * (len(fresh) > 1)), body)
+        refused = mailer.send(mailer.load(args.mail), subject_of(fresh), body)
         print("mail accepted by the server" if not refused else "refused: %r" % (refused,))
-    con.executemany("UPDATE episodes SET notified=1 WHERE kind=? AND key=? AND start=?",
+    con.executemany("UPDATE episodes SET notified=notified|1 WHERE kind=? AND key=? AND start=?",
                     [(e["kind"], e["key"], e["start"]) for e in fresh])
     con.commit()
+    for subject, body, key, bit in follow_ups(con, eps, dms_limits(args.config), now):   # worse, or over
+        print(subject)
+        if args.mail:
+            from . import mailer
+            mailer.send(mailer.load(args.mail), subject, body)
+        con.execute("UPDATE episodes SET notified=notified|? WHERE kind=? AND key=? AND start=?", (bit,) + key)
+        con.commit()
 
 
 def replay(args):

@@ -1384,3 +1384,29 @@ def test_leak_watch_mails_blind_analysers_and_one_bad_day_is_not_no_spectrum(tmp
     assert [s for s, _ in leakwatch.mail_groups(news)] == ["[SuAI] Air-leak watch: RGA data back: North tube 1200 m"]
     line = leakwatch.coverage(r("quiet", "") + [{"label": "BS tower", "status": "stuck"}, {"label": "PR link", "status": "silent"}])
     assert line == "  Evaluated: 1 of 3 analysers; blind on BS tower, PR link"
+
+
+def test_pressure_watch_names_the_gauge_and_tells_worse_and_end_once(tmp_path):
+    import sqlite3
+    from suai import pressurewatch as pw, people
+    con = sqlite3.connect(str(tmp_path / "p.sqlite")); con.executescript(pw.SCHEMA)
+    t0 = 1797526020.0                                                         # 17 Dec 2026 14:47 UTC
+    e = {"kind": "gauge", "key": "VAC_TUBELAL1200W_MG1_CH1", "start": t0, "end": t0 + 3600, "peak": 1.9, "base": 4.6e-9,
+         "label": "TUBEW 1200W G21", "volume": "TUBEW", "verdict": "UNEXPLAINED: no valve movement, no logbook entry",
+         "open": True, "holding": [], "moved": [], "logs": []}
+    pw.save(con, [e])
+    assert pw.subject_of([e]) == "[SuAI] Pressure watch: TUBEW 1200W G21 rising x1.9, unexplained"
+    limits = {"VAC_TUBELAL1200W_MG1_CH1": 1e-8}
+    assert pw.follow_ups(con, [e], limits, t0 + 7200) == []                   # not mailed yet: no follow-up
+    con.execute("UPDATE episodes SET notified=1")
+    assert pw.follow_ups(con, [e], limits, t0 + 7200) == []                   # 8.7e-9: below the DMS limit
+    e.update(peak=5.7, end=t0 + 3 * 86400)
+    (s, body, key, bit), = pw.follow_ups(con, [e], limits, t0 + 3 * 86400)
+    assert s == "[SuAI] Pressure watch: TUBEW 1200W G21 WORSE: 2.62e-08 mbar, above its DMS limit 1e-08 mbar" and bit == pw.WORSE
+    assert people.level_of(s)[0] == "HIGH"
+    con.execute("UPDATE episodes SET notified=notified|?", (bit,))
+    assert pw.follow_ups(con, [e], limits, t0 + 3 * 86400 + 3600) == []       # hovering at the limit: told once
+    e.update(open=False, end=t0 + 4 * 86400)
+    (s, body, key, bit), = pw.follow_ups(con, [e], limits, t0 + 4 * 86400 + 600)
+    assert s == "[SuAI] Pressure watch: TUBEW 1200W G21 back to its usual level" and "after 4.0 days" in body
+    assert people.level_of(s)[0] == "LOW"
