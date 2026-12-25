@@ -1245,3 +1245,21 @@ def test_a_loop_is_judged_once_its_window_has_data_and_humidity_wording():
     d["minutes"] = 100
     assert hvac.loop_state(d, "away") is True
     assert "air too humid with the humidifier off" in hvac.loop_text(d, "away")
+
+
+def test_a_meter_lost_in_a_supply_cut_waits_for_the_end_of_the_cut(tmp_path):
+    """22 Dec 2026: the NAB meter lost its data in each 1500N cut, a mail each time beside "UPS on battery"."""
+    from suai import statuswatch as sw
+    rules = [dict(category="Board", label="NAB board (North arm) line CDZ", channel="INF_ELE_NAB_CDZ_Ptot_rms", rule="below", limit="0"),
+             dict(category="UPS", label="N1500_UPS1 on battery", channel="INF_N1500_UPS1_BATTERY_WORK_ST", rule="in:1", limit="")]
+    tr, t0 = sw.Tracker(tmp_path / "s.sqlite"), 1.8e9
+    tr.update(t0, rules, {"INF_ELE_NAB_CDZ_Ptot_rms": "40", "INF_N1500_UPS1_BATTERY_WORK_ST": "0"})
+    for t in range(10, 2400, 10):                                   # cut from +10 s, meter silent from +30 s
+        tr.update(t0 + t, rules, {"INF_ELE_NAB_CDZ_Ptot_rms": "40" if t < 30 else "NOTEXIST", "INF_N1500_UPS1_BATTERY_WORK_ST": "1"})
+    assert tr.comm_silent(t0 + 2400) == {}                           # explained by the cut
+    for t in range(2400, 3000, 10):                                 # the cut ends, the meter stays silent
+        tr.update(t0 + t, rules, {"INF_ELE_NAB_CDZ_Ptot_rms": "NOTEXIST", "INF_N1500_UPS1_BATTERY_WORK_ST": "0"})
+    assert tr.comm_silent(t0 + 3000) == {}                           # within 15 min of the end: still waits
+    for t in range(3000, 3400, 10):
+        tr.update(t0 + t, rules, {"INF_ELE_NAB_CDZ_Ptot_rms": "NOTEXIST", "INF_N1500_UPS1_BATTERY_WORK_ST": "0"})
+    assert list(tr.comm_silent(t0 + 3400)) == ["POWER SUPPLIES (UPS)"]   # still silent after: mailed

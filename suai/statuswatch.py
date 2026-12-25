@@ -285,9 +285,19 @@ class Tracker:
                 continue
             if rack_of(ch) in racks and not ch.endswith("RackStatus"):
                 continue                  # its rack is announced: listed in the next mail, no mail of its own
+            if task == "POWER SUPPLIES (UPS)" and kind == "nodata" and self.supply_cut(first, now):
+                continue                  # a meter without power in a supply cut, already mailed as UPS on battery
             if not pre and (kind == "nodata" or now - first >= COMM_SILENT_AFTER):
                 due.setdefault(task, []).append(e)
         return {task: (d, [e for e in every if e[8] == task]) for task, d in due.items()}
+
+    def supply_cut(self, t, now):
+        """True when a UPS went on battery within CUT_NEAR of t and is still on it, or left it less than CUT_AFTER ago:
+        an electrical meter that stops then lost its own supply (22 Dec 2026: NAB meter in each 1500N cut). A meter
+        still silent CUT_AFTER after the cut is mailed as usual (1 Dec 2026: NAB silent until 18 Dec)."""
+        return self.db.execute(
+            "SELECT 1 FROM events WHERE channel LIKE 'INF_%UPS%_BATTERY_WORK_ST' AND kind='anomaly' AND start BETWEEN ? AND ?"
+            " AND (end IS NULL OR end > ?) LIMIT 1", (t - CUT_NEAR, t + CUT_NEAR, now - CUT_AFTER)).fetchone() is not None
 
     def announce(self, rows):
         """Data losses mailed before they last NODATA_AFTER (with units lost in the same minute): [(channel, start)]."""
@@ -1213,6 +1223,7 @@ LOST_TOGETHER = 60  # s: units of several tasks lost within this of each other s
 COMM_SILENT_AFTER = 600  # s a rack or an instrument may stay without communication before a mail
 GAPS_KEEP = 400 * 86400  # s of gap history kept (the weekly statistics look back one year)
 NODATA_AFTER = 1800  # s without data before it counts as a change (a producer restart is shorter)
+CUT_NEAR, CUT_AFTER = 180, 900  # s: a meter lost within CUT_NEAR of a UPS going on battery waits for the end of it + CUT_AFTER
 RACK_GRACE = 3600  # s: the instruments of a rack announced and back since less than this have no mail of their own
 CHAIN_GAP = 120  # s: events of a channel closer than this belong to one episode (a status flickering to NOTEXIST)
 TASKS = (
