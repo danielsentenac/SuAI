@@ -451,6 +451,17 @@ class Tracker:
         rows = self._unmailed("INF_%UPS%_BATTERY_WORK_ST")
         return ups.on_battery(rows, now, 60) if ups.on_battery(rows, now) else []
 
+    def o2_due(self, now):
+        """O2 alarm channels on for O2_AFTER seconds and not mailed: [(event id, channel, start)]. An alarm already on when
+        SuAI starts counts too. A negative value is an error code of the reading, not an alarm."""
+        rows = self.db.execute(
+            "SELECT id, channel, start, last_value FROM events WHERE end IS NULL AND kind='anomaly' AND category='O2 Sensor'"
+            " AND id NOT IN (SELECT event_id FROM mailed)").fetchall()
+        recent = {c for c, in self.db.execute("SELECT e.channel FROM events e JOIN mailed m ON m.event_id = e.id"
+                                              " WHERE e.category='O2 Sensor' AND e.kind='anomaly' AND m.t > ?", (now - O2_AGAIN,))}
+        return [(i, ch, start) for i, ch, start, v in rows
+                if now - start >= O2_AFTER and ch not in recent and not str(v).strip().startswith("-")]
+
     def hvac_due(self, now):
         """HVAC rule breaks that have lasted long enough and are not announced yet: [(event id, channel, start)].
         A channel announced in the last REMAIL_AFTER seconds is not announced again (a value hovering at its limit
@@ -999,6 +1010,40 @@ def ups_battery_mail(units, total, desc, values, before=None):
     return Subject("[SuAI] UPS on battery: %s" % shown, "UPS on battery", names), "\n".join(lines) + "\n"
 
 
+O2_AFTER = 10           # s an O2 alarm channel is on before the mail: two readings, so one bad reading is not an alarm
+O2_AGAIN = 6 * 3600     # s: an alarm that goes off and on is not mailed again for the same building within this
+
+
+def o2_mail(due, values):
+    """due: [(event id, channel, start)] of the O2 alarm channels that are on."""
+    from . import o2watch
+    names = dict(o2watch.BUILDINGS)
+    code = lambda ch: ch.split("_")[1]
+    places = list(dict.fromkeys(names.get(code(ch), code(ch)) for _, ch, _ in due))
+    lines = ["OXYGEN ALARM of the oxygen-deficiency safety system. Treat it as real until it is checked on site.", ""]
+    sensors = o2watch.load_sensors()
+    for _, ch, start in due:
+        b = code(ch)
+        lines.append("%s: alarm on since %s UTC (%s = %s; 0 is normal)" % (
+            names.get(b, b), time.strftime("%d %b %H:%M:%S", time.gmtime(start)), ch, values.get(ch)))
+        for c, what in o2watch.SYSTEM[1:]:
+            lines.append("  %s: %s" % (what, values.get("VAC_%s_O2_%s" % (b, c), "not read")))
+        got = []
+        for s in sensors:
+            try:
+                if s["station"] == b:
+                    got.append((float(values[s["channel"]]), s["sensor"], s["channel"]))
+            except (KeyError, TypeError, ValueError):
+                pass
+        if got:
+            lines.append("  lowest readings (air is %.1f %%):" % o2watch.AIR)
+            lines += ["    %.1f %%  %s (%s)" % x for x in sorted(got)[:5]]
+        else:
+            lines.append("  the readings of its sensors could not be read")
+    lines += ["", "SuAI only reads: it does not act on the safety system."]
+    return "[SuAI] O2 ALARM: %s" % ", ".join(places), "\n".join(lines) + "\n"
+
+
 def battery_low_mail(due, desc, values, spells):
     """Mail when units on battery reach ups.LOW_CHARGE, before the 20 % switch-off. due: [(unit, start, charge)];
     spells: {unit: [(start, end)] of its spells on battery today}."""
@@ -1041,7 +1086,7 @@ def run(args):
     supply_since, supply_mailed = None, False
     from . import ups
     ups_desc, ups_retry = ups.describe(), 0.0
-    hvac_retry = 0.0
+    hvac_retry = o2_retry = 0.0
     ups_total = sum(1 for r in rules if r["channel"].startswith("INF_") and "UPS" in r["channel"] and r["channel"].endswith("_COM_ST"))
     held = {r["channel"] for r in rules if r["category"] == "Board"}    # board meters read 0 for 1-4 s now and then
     from . import cycles
@@ -1052,6 +1097,8 @@ def run(args):
     loops_at = 0.0                                                    # HVAC regulation loops, every LOOP_EVERY
     counters_at = 0.0                                                 # particle counter instrument errors, every 10 min
     from . import tanks
+    from . import forecast
+    forecast_at = 0.0                                                 # limits of the DMS about to be reached, every hour
     tanks_at, tank_median = 0.0, RunningMedian(600)                   # tanks against their DMS low limit, every hour
     tank_levels = ["VAC_%s_LN2_LEVEL" % code for code, _ in tanks.TANKS]
     previous = {}
@@ -1115,6 +1162,20 @@ def run(args):
                             tcon.close()
                     except Exception as exc:
                         log.warning("tanks not checked: %s", str(exc)[:200])
+                if args.mail and t0 - forecast_at >= forecast.EVERY:    # on its way to a DMS limit
+                    forecast_at = t0
+                    try:
+                        from . import mailer
+                        tcon, fcon = tanks.open_db(args.data), forecast.open_db(args.data)
+                        try:
+                            for subject, body, key in forecast.alerts(Store(args.data), tcon, fcon, rules, t0):
+                                mailer.send(mailer.load(args.mail), subject, body)
+                                forecast.remember(fcon, [key], t0)
+                        finally:
+                            tcon.close()
+                            fcon.close()
+                    except Exception as exc:
+                        log.warning("forecast not done: %s", str(exc)[:200])
                 if args.mail and t0 - counters_at >= 600:      # instrument errors of the fixed particle counters
                     counters_at = t0
                     try:
@@ -1242,6 +1303,23 @@ def run(args):
                     except Exception as exc:
                         ups_retry = t0 + 600
                         log.warning("battery low mail failed: %s", str(exc)[:200])
+                # an oxygen alarm: at once
+                if args.mail and t0 >= o2_retry:
+                    due = tracker.o2_due(t0)
+                    if due:
+                        try:
+                            from . import mailer, o2watch
+                            got = dict(values)
+                            try:                                # the figures of the mail must not hold the alarm back
+                                extra = o2watch.channels(o2watch.load_sensors())
+                                got.update(zip(extra, jchv.latest(extra)[0]))
+                            except Exception as exc:
+                                log.warning("O2 readings not read: %s", str(exc)[:200])
+                            mailer.send(mailer.load(args.mail), *o2_mail(due, got))
+                            tracker.mark_mailed([i for i, _, _ in due], t0)
+                        except Exception as exc:
+                            o2_retry = t0 + 60
+                            log.warning("O2 alarm mail failed: %s", str(exc)[:200])
                 # air conditioning plant: boilers, chilled water, compressed air, rooms out of their limits for long enough
                 if args.mail and t0 >= hvac_retry:
                     due = tracker.hvac_due(t0)

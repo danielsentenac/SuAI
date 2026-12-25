@@ -6,6 +6,8 @@
 # no = for the watches that mail each new item once by themselves (each of their mails is about new items).
 pattern;level;once_a_week;comment
 SAFETY ACTION TRIGGERED*;HIGH;yes;Global Safety or LN2 Tank Safety acted
+O2 ALARM*;HIGH;no;oxygen alarm of a building: each alarm mailed by the status watch
+Forecast:*;MEDIUM;no;a DMS limit about to be reached: each forecast mailed once by itself
 POWER:*on batteries*;HIGH;yes;a building on batteries, no generator
 POWER:*changeover switch*;HIGH;yes;Technical Building switch did not transfer
 UPS battery low*;HIGH;day;a unit on battery at 40 % or below, before the 20 % switch-off

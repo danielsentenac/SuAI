@@ -208,7 +208,7 @@ def mails():
     """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
     value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
     (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
-    from . import buffer, cleanwatch, cycles, hvac, leak, leakwatch, mailer, people, pressurewatch, statuswatch, tanks, ups, ventwatch
+    from . import buffer, cleanwatch, cycles, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, statuswatch, tanks, ups, ventwatch
     comm = statuswatch.COMM_SILENT_AFTER // 60
     nod = statuswatch.NODATA_AFTER // 60
     live = "status watch, every 10 s"
@@ -236,6 +236,9 @@ def mails():
                      "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
                    m("Pressure watch: <gauge> back to its usual level", "the end of an episode mailed before, with its peak and length",
                      "%d min back at the usual level" % pressurewatch.GAP, "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
+                   m("Forecast: pressure / temperature ... at its DMS limit in about N h",
+                     "a steady trend of the last %d h meets a DMS limit; HVAC temperatures too" % forecast.WINDOW,
+                     "%d h or less" % forecast.HORIZON, "next hourly check", "status watch, every hour", "suai/forecast.py"),
                    m("Air-leak watch: possible air leak: ...", "a rise of the air masses (28, 32, 18) of a residual-gas analyser", "air ratio %g sigma and air peak %g sigma above the baseline, %d days in a row" % (
                      leak.Z_RATIO, leak.Z_PEAK, leak.N_START),
                      "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
@@ -255,9 +258,12 @@ def mails():
                         m("Particle counter ...: FLOW ERROR", "a particle counter in an error state (flow, laser...); its return to OK is "
                           "not mailed (weekly report)", "any error state", "%d min" % (cleanwatch.COUNTER_HOLD // 60),
                           "status watch, every %d min" % (cleanwatch.COUNTER_EVERY // 60), "suai/cleanwatch.py")] + com("CLEAN ROOMS", ""),
-        "O2 SENSORS": com("O2 SENSORS", ""),
+        "O2 SENSORS": [m("O2 ALARM: <building>", "the oxygen alarm of a building (VAC_<building>_O2_ALARM) is on, with its lowest readings",
+                         "alarm not 0", "%d s" % statuswatch.O2_AFTER, live, "config/status_rules.csv")] + com("O2 SENSORS", ""),
         "NITROGEN TANKS": [m("Nitrogen tank ...: LEVEL BELOW THE DMS LIMIT", "the level of a tank (median of the last hour, so a spike of the sensor does not count) below the operators' low limit of the DMS; once a day per tank",
-                             "below the DMS limit", "median of 1 h", "status watch, every hour", "suai/tanks.py")] + com("NITROGEN TANKS", "")[1:],
+                             "below the DMS limit", "median of 1 h", "status watch, every hour", "suai/tanks.py"),
+                           m("Forecast: Nitrogen tank ... at its DMS limit in about N days", "at its use per day the tank reaches the DMS low limit soon",
+                             "%g days or less" % forecast.TANK_DAYS, "next hourly check", "status watch, every hour", "suai/forecast.py")] + com("NITROGEN TANKS", "")[1:],
         "POWER SUPPLIES (UPS)": [m("UPS on battery: ...", "a UPS runs on its battery; a unit that had not recharged since its previous "
                                    "spell is said so", "battery work status on", "%d min" % (ups.ON_BATTERY_AFTER // 60), live, "suai/ups.py"),
                                  m("UPS battery low: ...", "a UPS on battery reaches a low charge, before the UPS server switches off what it "
