@@ -249,8 +249,8 @@ def mails():
                           "not mailed (weekly report)", "any error state", "%d min" % (cleanwatch.COUNTER_HOLD // 60),
                           "status watch, every %d min" % (cleanwatch.COUNTER_EVERY // 60), "suai/cleanwatch.py")] + com("CLEAN ROOMS", ""),
         "O2 SENSORS": com("O2 SENSORS", ""),
-        "NITROGEN TANKS": [m("Nitrogen tank ...: LEVEL LOW", "the level of a tank below a fraction of the highest level seen",
-                             "%.0f %%" % (100 * tanks.LOW), "next daily run", "tank watch, every day at 03:30", "suai/tanks.py")] + com("NITROGEN TANKS", "")[1:],
+        "NITROGEN TANKS": [m("Nitrogen tank ...: LEVEL BELOW THE DMS LIMIT", "the level of a tank (median of the last hour, so a spike of the sensor does not count) below the operators' low limit of the DMS; once a day per tank",
+                             "below the DMS limit", "median of 1 h", "status watch, every hour", "suai/tanks.py")] + com("NITROGEN TANKS", "")[1:],
         "POWER SUPPLIES (UPS)": [m("UPS on battery: ...", "a UPS runs on its battery; a unit that had not recharged since its previous "
                                    "spell is said so", "battery work status on", "%d min" % (ups.ON_BATTERY_AFTER // 60), live, "suai/ups.py"),
                                  m("UPS battery low: ...", "a UPS on battery reaches a low charge, before the UPS server switches off what it "

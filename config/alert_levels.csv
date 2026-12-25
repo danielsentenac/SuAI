@@ -13,6 +13,7 @@ UPS on battery*;HIGH;day;each day of outage mailed once (22 Dec 2026: nine cuts 
 Nitrogen tanks: no data: *;LOW;yes;tank channels without data: the process publishing them may have stopped
 O2 sensors: no data: *;LOW;yes;O2 channels without data: the process publishing them may have stopped
 O2 sensors: not communicating*;LOW;yes;an O2 rack not communicating, as the other racks
+Nitrogen tank*BELOW THE DMS LIMIT*;HIGH;day;an LN2 tank below its DMS low limit: once a day per tank
 Nitrogen tank*;HIGH;yes;level or pressure of an LN2 tank
 O2*;HIGH;yes;oxygen sensors
 Air-leak watch: RGA without spectrum*;LOW;no;an analyser that gives no spectrum (filament?): an instrument fault, not a leak

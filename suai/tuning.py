@@ -119,7 +119,7 @@ SETTINGS = (
     ("VACUUM", "ventwatch.FLOOR.temp", "venting air: and at least this much temperature", "°C", "higher"),
     ("CLEAN ROOMS", "cleanwatch.MIN_LEVEL", "a clean room held less than this above the Main Hall (daily level)", "Pa", "lower"),
     ("CLEAN ROOMS", "cleanwatch.HALL_SHARE", "the Main Hall below outside for this share of the day", "", "higher"),
-    ("NITROGEN TANKS", "tanks.LOW", "a tank below this share of the highest level seen", "", "lower"),
+    ("NITROGEN TANKS", "tanks.LOW", "a tank below this share of the highest level seen (weekly report line; the mail follows the DMS limit)", "", "lower"),
     ("POWER SUPPLIES (UPS)", "ups.ON_BATTERY_AFTER", "a UPS on battery this long before the mail", "s", "higher"),
     ("POWER SUPPLIES (UPS)", "ups.SILENT_AFTER", "a UPS silent this long before the mail", "s", "higher"),
     ("POWER SUPPLIES (UPS)", "statuswatch.SUPPLY_AFTER", "a building without its normal supply this long before the mail", "s", "higher"),

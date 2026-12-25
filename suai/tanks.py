@@ -20,7 +20,8 @@ from .store import Store
 TANKS = (("CB3", "Central Building"), ("NE1", "North End building"), ("WE1", "West End building"))
 REFILL = 0.15       # rise of the level within 3 hours that counts as a refill, as a fraction of the highest level seen
                     # (the Central Building level wanders by 1 to 2 units in a day without any filling)
-LOW = 0.15          # warning when the level is below this fraction of the highest level seen
+LOW = 0.15          # report line when the level is below this fraction of the highest level seen (no mail: see dms_alerts)
+DMS_EVERY = 3600    # s: the level against the DMS low limit, checked by the status watch every hour on the median of an hour
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS hourly(tank TEXT, hour INTEGER, level REAL, bar REAL, PRIMARY KEY(tank, hour));
@@ -168,6 +169,59 @@ def evolution_lines(con, tank, now):
     return out
 
 
+def level_now(store, code, now, span=3600):
+    """(median level, median pressure) of the valid minutes of the last `span` seconds, or None: one spike of the level
+    sensor (CB3 reads -6.4 or 24.3 for a minute) does not move it."""
+    m = store.read_minutes(["VAC_%s_LN2_LEVEL" % code, "VAC_%s_LN2_BAR" % code], now - span, now)
+    if not len(m["t"]):
+        return None
+    level, bar = m["mean"][:, 0], m["mean"][:, 1]
+    with np.errstate(invalid="ignore"):
+        ok = np.isfinite(level) & (level > -1) & ~((level == 0) & ~(bar > 0))
+    if ok.sum() < span / 120:                                   # half of the minutes at least
+        return None
+    return float(np.median(level[ok])), (float(np.nanmedian(bar[ok])) if np.isfinite(bar[ok]).any() else None)
+
+
+def dms_limit(rules, code):
+    """The DMS low limit of a tank level (status rule lt_min on VAC_<code>_LN2_LEVEL), or None."""
+    for r in rules:
+        if r["channel"] == "VAC_%s_LN2_LEVEL" % code and r["rule"] in ("lt_min", "below") and r.get("limit"):
+            return float(r["limit"])
+    return None
+
+
+def dms_alerts(store, con, rules, now):
+    """Mails [(subject, body)] of the tanks whose level (median of the last hour) is below the DMS low limit, once a
+    day per tank (state dms:<tank>). The operators' alarm level, not a share of the highest level seen (that one put
+    NE1's warning at 1.1 m3 for a DMS limit of 4)."""
+    from . import people
+    out = []
+    for code, title in TANKS:
+        limit, now_ = dms_limit(rules, code), level_now(store, code, now)
+        if limit is None or now_ is None or now_[0] >= limit:
+            continue
+        day = people.period_of(now, "day")
+        row = con.execute("SELECT value FROM state WHERE key=?", ("dms:" + code,)).fetchone()
+        if row and row[0] == day:
+            continue
+        con.execute("INSERT OR REPLACE INTO state VALUES (?,?)", ("dms:" + code, day))
+        con.commit()
+        level, bar = now_
+        lines = ["%s (%s): level %.1f m3 of liquid nitrogen, median of the last hour, below the DMS limit %g m3"
+                 " (VAC_%s_LN2_LEVEL)." % (title, code, level, limit, code)]
+        if bar is not None:
+            lines.append("Pressure %.2f bar." % bar)
+        m = measure(con, code, now - 7 * 86400, now)
+        if m and m.get("rate") and m["rate"] > 0:
+            lines.append("It used %.2f m3 a day over the last week: empty in about %.0f days at that rate." % (m["rate"], level / m["rate"]))
+        if m and m.get("fills"):
+            lines.append("Last refill: %s UTC." % time.strftime("%d %b %H:%M", time.gmtime(m["fills"][-1][0] * 3600)))
+        lines += ["", "A refill is needed. Not mailed again today for this tank; the refill shows in the weekly report."]
+        out.append(("[SuAI] Nitrogen tank %s: LEVEL BELOW THE DMS LIMIT: %.1f m3 (limit %g)" % (title, level, limit), "\n".join(lines) + "\n"))
+    return out
+
+
 def warnings(m):
     out = []
     if m["top"] and m["level"] < LOW * m["top"]:
@@ -232,19 +286,7 @@ def daily(args):
     for code, title in TANKS:
         if len(m["t"]):
             save(con, code, hourly(m["t"], m["mean"][:, names.index("VAC_%s_LN2_LEVEL" % code)], m["mean"][:, names.index("VAC_%s_LN2_BAR" % code)]))
-    print(section(con, now, 7), end="")
-    for code, title in TANKS:                                   # a mail when a warning appears, and when it is gone
-        x = measure(con, code, now - 7 * 86400, now)
-        state = "; ".join(warnings(x)) if x else ""
-        was = con.execute("SELECT value FROM state WHERE key=?", (code,)).fetchone()
-        if was is None or bool(was[0]) != bool(state):
-            con.execute("INSERT OR REPLACE INTO state VALUES (?,?)", (code, state))
-            con.commit()
-            if args.mail and (state or was is not None):
-                from . import mailer
-                subject = "[SuAI] Nitrogen tank %s: %s" % (title, state or "back to normal")
-                refused = mailer.send(mailer.load(args.mail), subject, section(con, now, 7))
-                print("mail accepted by the server" if not refused else "refused: %r" % (refused,))
+    print(section(con, now, 7), end="")      # the level below its DMS limit is mailed by the status watch (dms_alerts)
 
 
 def status(args):

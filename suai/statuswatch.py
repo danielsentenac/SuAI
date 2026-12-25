@@ -920,6 +920,23 @@ def not_recharged(tracker, store, units):
     return out
 
 
+class RunningMedian:
+    """Median of the numeric readings of a channel over the last `span` seconds; a reading that is not a number (no
+    data) is passed as it is, so that a loss of data stays one."""
+
+    def __init__(self, span):
+        self.span, self.seen = span, {}
+
+    def value(self, channel, t, v):
+        try:
+            x = float(v)
+        except (TypeError, ValueError):
+            return v
+        q = [p for p in self.seen.get(channel, []) if p[0] > t - self.span] + [(t, x)]
+        self.seen[channel] = q
+        return "%g" % sorted(p[1] for p in q)[len(q) // 2]
+
+
 def ups_battery_extra(units):
     return ["INF_%s%s" % (u, k) for _, u, _ in units for k in ("_UBCL", "_RBT", "_INPUT_MAIN_ST")]
 
@@ -1034,6 +1051,9 @@ def run(args):
     from . import hvac
     loops_at = 0.0                                                    # HVAC regulation loops, every LOOP_EVERY
     counters_at = 0.0                                                 # particle counter instrument errors, every 10 min
+    from . import tanks
+    tanks_at, tank_median = 0.0, RunningMedian(600)                   # tanks against their DMS low limit, every hour
+    tank_levels = ["VAC_%s_LN2_LEVEL" % code for code, _ in tanks.TANKS]
     previous = {}
     root = pathlib.Path(args.data)
     root.mkdir(parents=True, exist_ok=True)
@@ -1081,6 +1101,20 @@ def run(args):
                         log.warning("cycles not learned: %s", exc)
                 for c in smoother.cycles:
                     values[c] = smoother.value(c, t0, values.get(c))
+                for c in tank_levels:              # median of 10 min: one spike of a level sensor opens no event
+                    values[c] = tank_median.value(c, t0, values.get(c))
+                if args.mail and t0 - tanks_at >= tanks.DMS_EVERY:      # a tank below its DMS low limit
+                    tanks_at = t0
+                    try:
+                        from . import mailer
+                        tcon = tanks.open_db(args.data)
+                        try:
+                            for subject, body in tanks.dms_alerts(Store(args.data), tcon, rules, t0):
+                                mailer.send(mailer.load(args.mail), subject, body)
+                        finally:
+                            tcon.close()
+                    except Exception as exc:
+                        log.warning("tanks not checked: %s", str(exc)[:200])
                 if args.mail and t0 - counters_at >= 600:      # instrument errors of the fixed particle counters
                     counters_at = t0
                     try:

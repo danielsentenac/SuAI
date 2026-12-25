@@ -1342,3 +1342,31 @@ def test_suai_blind_spells_are_listed_in_the_weekly_report(tmp_path):
     text = sw.blind_section(tr.db, d22, d22 + 86400)
     assert text.startswith("SUAI WITHOUT READINGS: 3 times, 77 min in all") and "22 Dec 10:10 - 10:54 UTC  (44 min)" in text
     assert sw.blind_section(tr.db, d22 + 86400, d22 + 2 * 86400) == ""
+
+
+def test_tank_below_its_dms_limit_is_mailed_once_a_day(tmp_path):
+    import numpy as np
+    from suai import tanks
+    class FakeStore:
+        def __init__(self, level): self.level = level
+        def read_minutes(self, names, t0, t1):
+            t = np.arange(t0, t1, 60.0); lv = np.full(len(t), self.level)
+            lv[5] = 24.3; lv[9] = -6.4                                   # spikes of the sensor
+            return {"t": t, "mean": np.column_stack([lv, np.full(len(t), 1.3)])}
+    rules = [{"channel": "VAC_NE1_LN2_LEVEL", "rule": "lt_min", "limit": "4"},
+             {"channel": "VAC_CB3_LN2_LEVEL", "rule": "lt_min", "limit": "10"}]
+    con = tanks.open_db(tmp_path)
+    now = 1797984000.0 + 10 * 3600
+    assert tanks.dms_alerts(FakeStore(11.0), con, rules, now) == []
+    mails = tanks.dms_alerts(FakeStore(3.9), con, rules, now)
+    assert [s for s, _ in mails] == ["[SuAI] Nitrogen tank Central Building: LEVEL BELOW THE DMS LIMIT: 3.9 m3 (limit 10)",
+                                     "[SuAI] Nitrogen tank North End building: LEVEL BELOW THE DMS LIMIT: 3.9 m3 (limit 4)"]
+    assert tanks.dms_alerts(FakeStore(3.9), con, rules, now + 3600) == []          # once a day
+    assert len(tanks.dms_alerts(FakeStore(3.9), con, rules, now + 86400)) == 2
+
+
+def test_tank_level_spikes_are_smoothed():
+    from suai.statuswatch import RunningMedian
+    m = RunningMedian(600)
+    out = [m.value("L", t * 60.0, v) for t, v in enumerate(["16.5", "16.4", "-6.4", "16.5", "24.3", "16.4", "NOTEXIST"])]
+    assert out[2] == "16.4" and out[4] == "16.5" and out[6] == "NOTEXIST"
