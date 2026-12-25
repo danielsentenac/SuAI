@@ -1331,3 +1331,14 @@ def test_old_silences_are_folded_into_one_line():
     assert "rack LAB1500N_1" in body and "SICEM: already silent" in body  # recent: listed in full
     assert "and 2 silent since before" in body and "CRYO1500W LS1, CRYOLINK MG (weekly report)" in body
     assert "CRYO1500W LS1:" not in body
+
+
+def test_suai_blind_spells_are_listed_in_the_weekly_report(tmp_path):
+    from suai import statuswatch as sw
+    tr = sw.Tracker(tmp_path / "s.sqlite")
+    d22 = 1797897600.0
+    for a, b in ((36651, 39272), (39536, 40006), (47086, 48618)):
+        tr.note_blind(d22 + a, d22 + b)
+    text = sw.blind_section(tr.db, d22, d22 + 86400)
+    assert text.startswith("SUAI WITHOUT READINGS: 3 times, 77 min in all") and "22 Dec 10:10 - 10:54 UTC  (44 min)" in text
+    assert sw.blind_section(tr.db, d22 + 86400, d22 + 2 * 86400) == ""

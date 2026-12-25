@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS gaps (     -- every spell without valid data of a wat
     preexisting INTEGER NOT NULL      -- 1 if already missing when the watch or its rule started
 );
 CREATE INDEX IF NOT EXISTS gaps_start ON gaps(start);
+CREATE TABLE IF NOT EXISTS blind (start REAL NOT NULL, end REAL NOT NULL, PRIMARY KEY (start));  -- SuAI read nothing
 CREATE UNIQUE INDEX IF NOT EXISTS gaps_once ON gaps(channel, start);
 """
 
@@ -302,6 +303,7 @@ class Tracker:
     def note_blind(self, start, end):
         """SuAI read nothing from start to end: what it finds missing at end stopped at some time in between."""
         self.db.execute("INSERT OR REPLACE INTO meta VALUES ('blind', ?)", ("%r|%r" % (start, end),))
+        self.db.execute("INSERT OR REPLACE INTO blind VALUES (?, ?)", (start, end))
         self.db.commit()
 
     def blind_at(self, t):
@@ -744,6 +746,20 @@ def short_names(named, what):
         head = head[:head.rfind(" ") + 1] if " " in head else ""
         res.append("%s%s (process %s)" % (head, ", ".join(l[len(head):] for l in labels), x))
     return res
+
+
+def blind_section(db, t0, t1):
+    """Report lines: the spells in [t0, t1) when SuAI read nothing (its network, the channel servlet, its restarts).
+    Only the first of a day is mailed; here are all of them."""
+    rows = db.execute("SELECT start, end FROM blind WHERE end>? AND start<? ORDER BY start", (t0, t1)).fetchall()
+    if not rows:
+        return ""
+    total = sum(b - a for a, b in rows)
+    out = ["SUAI WITHOUT READINGS: %d time%s, %.0f min in all. Meanwhile it saw nothing and could not mail (its alerts of that"
+           % (len(rows), "s" * (len(rows) > 1), total / 60), "time went out late); causes: its network, the channel servlet, its restarts."]
+    out += ["  %s - %s UTC  (%.0f min)" % (time.strftime("%d %b %H:%M", time.gmtime(a)), time.strftime("%H:%M", time.gmtime(b)), (b - a) / 60)
+            for a, b in rows]
+    return "\n".join(out) + "\n"
 
 
 def blind_note(blind):
@@ -1471,6 +1487,9 @@ def report(args):
     if alerts_rest:                                             # alerts no task claims: first, so none is lost
         head, rest = text.split("\n", 1)
         text = head + "\n\n" + alerts_rest + "\n" + rest.lstrip("\n")
+    blind = blind_section(tracker.db, now - days * 86400, now)
+    if blind:                                                   # SuAI's own blind spells: last, they qualify the rest
+        text = text.rstrip("\n") + "\n\n" + blind
     from . import siteevents
     major = siteevents.report_section(args.data, now - days * 86400, now)
     if major:                                                   # a general outage and the like: first thing in the report
