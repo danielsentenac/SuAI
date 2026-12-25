@@ -108,7 +108,7 @@ PAGE = "task page and weekly report, no mail"
 
 def mailed(channel, category, rule):
     """What a status rule leads to: (effect of a break, effect of a loss of data)."""
-    from . import statuswatch, ups
+    from . import dmsmail, statuswatch, ups
     if category in statuswatch.HVAC_CATEGORIES and rule in NUMERIC:
         brk = "mail after %s" % delay(category, channel)
     elif re.match(r"INF_\w*UPS\w*_COM_ST$", channel):
@@ -121,6 +121,8 @@ def mailed(channel, category, rule):
         brk = "mail at once when TRIGGERED (2)"
     elif statuswatch.comm_task(channel, category, "anomaly"):
         brk = "mail after %d min" % (statuswatch.COMM_SILENT_AFTER // 60)
+    elif dmsmail.followed(channel, category):
+        brk = "mail (DMS limits, once a day)"
     else:
         brk = PAGE
     nod = "mail after %d min" % (statuswatch.NODATA_AFTER // 60) if statuswatch.comm_task(channel, category, "nodata") else PAGE
@@ -208,7 +210,7 @@ def mails():
     """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
     value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
     (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
-    from . import buffer, cleanwatch, cycles, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, statuswatch, tanks, ups, ventwatch
+    from . import buffer, cleanwatch, cycles, dmsmail, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, status, statuswatch, tanks, ups, ventwatch
     comm = statuswatch.COMM_SILENT_AFTER // 60
     nod = statuswatch.NODATA_AFTER // 60
     live = "status watch, every 10 s"
@@ -236,6 +238,9 @@ def mails():
                      "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
                    m("Pressure watch: <gauge> back to its usual level", "the end of an episode mailed before, with its peak and length",
                      "%d min back at the usual level" % pressurewatch.GAP, "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
+                   m("DMS limits: ...", "pumps, valves, cryotraps, RGA peaks and pressures of the nitrogen tanks outside a DMS condition that mails, "
+                     "not shelved there; a pressure from %g x its limit" % status.PRESSURE_MARGIN,
+                     "the DMS condition is false", "half the DMS delay", live + "; one mail a day at most, a break told once", "suai/dmsmail.py"),
                    m("Forecast: pressure / temperature ... at its DMS limit in about N h",
                      "a steady trend of the last %d h meets a DMS limit; HVAC temperatures too" % forecast.WINDOW,
                      "%d h or less" % forecast.HORIZON, "next hourly check", "status watch, every hour", "suai/forecast.py"),

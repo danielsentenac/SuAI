@@ -1097,7 +1097,8 @@ def run(args):
     loops_at = 0.0                                                    # HVAC regulation loops, every LOOP_EVERY
     counters_at = 0.0                                                 # particle counter instrument errors, every 10 min
     from . import tanks
-    from . import forecast
+    from . import dmsmail, forecast
+    dms_watch, dms_retry = dmsmail.Watch(pathlib.Path(args.data) / "dmsmail.sqlite"), 0.0
     forecast_at = 0.0                                                 # limits of the DMS about to be reached, every hour
     tanks_at, tank_median = 0.0, RunningMedian(600)                   # tanks against their DMS low limit, every hour
     tank_levels = ["VAC_%s_LN2_LEVEL" % code for code, _ in tanks.TANKS]
@@ -1303,6 +1304,18 @@ def run(args):
                     except Exception as exc:
                         ups_retry = t0 + 600
                         log.warning("battery low mail failed: %s", str(exc)[:200])
+                # pumps, valves, cryotraps, RGA peaks outside the limits of the DMS: one mail a day
+                try:
+                    conds = dmsmail.conditions(rules)
+                    dms_watch.update(t0, conds, values)
+                    due = dms_watch.due(t0, conds, values) if args.mail and t0 >= dms_retry else None
+                    if due:
+                        from . import mailer
+                        mailer.send(mailer.load(args.mail), *dmsmail.mail(*due, conds, dms_watch.first))
+                        dms_watch.told(t0, due[0])
+                except Exception as exc:
+                    dms_retry = t0 + 600
+                    log.warning("DMS limits mail failed: %s", str(exc)[:200])
                 # an oxygen alarm: at once
                 if args.mail and t0 >= o2_retry:
                     due = tracker.o2_due(t0)

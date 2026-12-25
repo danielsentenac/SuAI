@@ -1,0 +1,49 @@
+from suai import alertlog, dms, dmsmail, people
+
+T = 1798225200.0                                                             # 25 Dec 2026 19:00 UTC
+LIM = lambda ch, **k: dict(dict(channel=ch, flag="TubePumps", sub_flag="", shelved=False, mail_s=600, lo=None, hi=None, eq=None), **k)
+RULES = [dict(channel="VAC_A_P21_SPEED", category="TurboSpeed"), dict(channel="VAC_A_V21ST", category="Valve"),
+         dict(channel="VAC_B_MG1_CH1", category="Pressure"), dict(channel="VAC_CB3_LN2_LEVEL", category="Tank"),
+         dict(channel="VAC_C_P21_SPEED", category="TurboSpeed"), dict(channel="INF_X_UPS_UBCL", category="UPS")]
+
+
+def test_dms_limits_are_mailed_once_a_day_before_the_dms(tmp_path, monkeypatch):
+    table = {"VAC_A_P21_SPEED": [LIM("VAC_A_P21_SPEED", lo=590.0)], "VAC_A_V21ST": [LIM("VAC_A_V21ST", lo=0.9, hi=1.1)],
+             "VAC_B_MG1_CH1": [LIM("VAC_B_MG1_CH1", hi=1e-7)], "VAC_CB3_LN2_LEVEL": [LIM("VAC_CB3_LN2_LEVEL", lo=10.0)],
+             "VAC_C_P21_SPEED": [LIM("VAC_C_P21_SPEED", lo=590.0, shelved=True)], "INF_X_UPS_UBCL": [LIM("INF_X_UPS_UBCL", lo=60.0)]}
+    monkeypatch.setattr(dms, "limits", lambda ch, path=None: table.get(ch, []))
+    conds = dmsmail.conditions(RULES)
+    assert sorted(c["channel"] for c in conds.values()) == ["VAC_A_P21_SPEED", "VAC_A_V21ST", "VAC_B_MG1_CH1"]
+    w = dmsmail.Watch(tmp_path / "d.sqlite")
+    ok = {"VAC_A_P21_SPEED": "600", "VAC_A_V21ST": "1", "VAC_B_MG1_CH1": "1e-9"}
+    bad = dict(ok, VAC_A_P21_SPEED="0")
+
+    def run(t0, t1, values):
+        for t in range(int(t0), int(t1) + 1, 10):
+            w.update(t, conds, values)
+            d = w.due(t, conds, values)
+            if d:
+                w.told(t, d[0])
+                return t, d
+        return None
+    assert run(T, T + 200, bad) is None and run(T + 210, T + 220, ok) is None       # short: nothing
+    assert run(T + 300, T + 500, bad) is None
+    w.update(T + 520, conds, dict(bad, VAC_A_V21ST="2"))
+    t, (new, known) = run(T + 530, T + 700, dict(bad, VAC_A_V21ST="2"))
+    assert t == T + 600 and [k.split()[0] for k, *_ in new] == ["VAC_A_P21_SPEED", "VAC_A_V21ST"] and known == []
+    s, body = dmsmail.mail(new, known, conds)
+    assert s == "[SuAI] DMS limits: A_P21_SPEED, A_V21ST" and "DMS: above 590" in body and "0.9 to 1.1" in body
+    assert people.level_of(s) == ("MEDIUM", False) and alertlog.task_of(s) == "VACUUM"
+    # a later break of the same day waits for the morning, even when it is over by then; 7:00 in Rome = 6:00 UTC
+    p = dict(bad, VAC_B_MG1_CH1="6e-8")
+    assert run(T + 700, T + 1100, p) is None and run(T + 1110, T + 11 * 3600 - 10, bad) is None
+    t, (new, known) = run(T + 11 * 3600, T + 12 * 3600, bad)
+    assert t == T + 11 * 3600 and [(k.split()[0], still) for k, _, _, still in new] == [("VAC_B_MG1_CH1", False)]
+    assert [k.split()[0] for k, *_ in known] == ["VAC_A_P21_SPEED"]
+    assert "Still out, told before: A_P21_SPEED = 0." in dmsmail.mail(new, known, conds)[1]
+    # what stands is not told again; a missing reading is no break
+    for d in range(1, 4):
+        assert run(T + d * 86400, T + d * 86400 + 900, bad) is None
+    assert dmsmail.broken(conds["VAC_A_P21_SPEED above 590"], None) is None
+    assert run(T + 4 * 86400, T + 4 * 86400 + 900, ok) is None                      # back for more than a day, then out again
+    assert run(T + 6 * 86400, T + 6 * 86400 + 900, bad)[0] == T + 6 * 86400 + 300
