@@ -1,0 +1,16 @@
+# What feeds what on the site, for the daily incident digest (suai.incidents): when a supply fails, what fails behind it
+# belongs to the same incident. To be corrected by the people in charge; what each UPS feeds is also in config/ups.csv.
+# supply: the unit as in the alerts; behind: start of the names of the units behind it, separated by spaces (may be
+# empty); text: the sentence given to the local model.
+supply;behind;text
+N1500_UPS1;LAB1500N RGA1500N PCOUNTER1500N ELE_NAB;N1500_UPS1 feeds the network of the North arm 1500 m building. When its charge reaches 0 % that network stops. Everything read through it then gives no data or 'not communicating': the racks LAB1500N_*, the analysers and instruments RGA1500N_*, the particle counter PCOUNTER1500N, the meters of the NAB board (process ELE_NAB), and the readings of the North arm UPS themselves. The channel servlet that the supervisor reads can freeze during such a loss ('Channel servlet frozen', then 'back').
+N1500_UPS2;;N1500_UPS2 feeds the vacuum equipment of the North arm 1500 m building, N1500_UPS3 the 'MT' line, RGA_N1500_UPS the gas analysers there.
+tunnel UPS;;The UPS of the tunnel stations (N600 to N2400, W600 to W2400) feed the pump P21, valve V21 and gauge G21 of their station. N900_UPS feeds an ion-pump station.
+N65_UPS;SQZDET2;N65_UPS feeds the rack SQZDET2 of the squeezing line.
+N130_UPS;SQZ0N;N130_UPS feeds the rack SQZ0N of the squeezing line.
+N180_UPS;SQZ100N;N180_UPS feeds the rack SQZ100N of the squeezing line.
+N230_UPS;SQZ200N;N230_UPS feeds the rack SQZ200N of the squeezing line.
+N330_UPS;SQZ300N;N330_UPS feeds the rack SQZ300N of the squeezing line.
+TB_UPS1;;TB_UPS1 and TB_UPS3 (Technical Building) feed the Central Building and the buildings around it.
+mains;;A UPS 'on battery' means its input mains is absent: several UPS of one arm on battery at the same minute is one loss of the mains of that arm.
+test set-ups;;TUBE1500W and CRYO1500W are test set-ups at the West arm 1500 m building, not the Virgo tube.

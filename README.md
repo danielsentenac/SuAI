@@ -124,6 +124,14 @@ which ones repeat with nothing new. A person accepts or refuses on the knowledge
 reverted there, and the report says when a lowered alert has not been raised for four weeks. A mail naming
 several units keeps the highest level among them. Safety actions and oxygen alarms never change level.
 
+Once a day the model also groups the alerts of the day before into incidents, one per cause (`suai/incidents.py`,
+page `incidents.html`; nothing is mailed). It receives the alerts, the status events, the lowest battery charge of
+each UPS, what feeds what (`config/feeds.csv`, to be corrected by the people in charge), the notes people taught
+and the earlier incidents still open. The program checks the answer: every alert is in exactly one incident, a
+statement that quotes a time or a unit absent from the material is dropped, a cause without a fact that shows it
+is given as not known. The days an alert was seen before come from the alert log, not from the model. The digest
+of a day is made by the daily run of the site, or by `python3 -m suai.incidents run --day 2026-12-22`.
+
 To install the model server: unpack the Ollama release for your architecture into the folder `ollama` next to
 the project folder, pull the model, and deploy.
 

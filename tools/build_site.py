@@ -15,6 +15,7 @@ Pages that are not drawn from the data here (reports/<name>/index.html made by h
 """
 import argparse
 import html
+import json
 import pathlib
 import re
 import subprocess
@@ -918,8 +919,79 @@ GEAR = ('<a class="gear" href="settings.html" title="Settings: who receives the 
         '-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1'
         'a7.4 7.4 0 0 0 1.7 1L11 21h4l.3-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" '
         'transform="translate(-1 0)"/></svg><span>Settings</span></a>')
-def landing(out, made, rows, now, known=None, registered=None, mailrules=None):
+INCIDENT_CSS = """
+.inc { border-top:1px solid var(--line); padding:10px 0 8px; } .inc:first-of-type { border-top:0; }
+.inc h3 { margin:0 0 3px; font-size:15px; } .inc .meta { color:var(--muted); font-size:13px; margin:0 0 5px; }
+.inc p { margin:3px 0; } .inc ul { margin:3px 0 3px 18px; padding:0; } .inc details { margin-top:4px; font-size:13.5px; }
+.inc .n { display:inline-block; min-width:22px; padding:0 6px; border-radius:10px; background:var(--vol); font-size:12.5px; font-weight:600; text-align:center; margin-right:6px; }
+"""
+
+
+def incidents_page(out, data, now):
+    """The daily incident digest (suai.incidents): the alerts of each day grouped by cause. Returns (days, incidents,
+    alerts) of the last day made, or None when there is none yet."""
+    from suai import incidents
+    days = incidents.recent(data, 14, now)
+    if not days:
+        return None
+    body = ""
+    for d, rows in days:
+        head = "%s: %d alert%s in %d incident%s" % (incidents.day_text(d["day"]), d["alerts"], "" if d["alerts"] == 1 else "s", len(rows), "" if len(rows) == 1 else "s")
+        if not d["alerts"]:
+            body += '<section class="card"><h2>%s: no alert</h2></section>' % incidents.day_text(d["day"])
+            continue
+        inner = '<p class="small"><b>%s</b></p>' % esc(d["note"]) if d["note"] else ""
+        for r in rows:
+            alerts, before = json.loads(r["alerts"]), json.loads(r["before"])
+            inner += '<div class="inc" id="i%d"><h3><span class="n">%d</span>%s</h3><p class="meta">%s UTC%s</p>' % (
+                r["id"], len(alerts), site.linked(esc(r["title"])), stamp(alerts[0][0], "%H:%M"),
+                " to %s UTC" % stamp(alerts[-1][0], "%H:%M") if len(alerts) > 1 else "")
+            if r["cause"] != incidents.UNKNOWN:
+                inner += "<p><b>Cause:</b> %s<br><span class=\"small\">Shown by: %s</span></p>" % (esc(r["cause"]), esc(r["proof"]))
+            else:
+                inner += '<p class="small">Cause not known from the readings.</p>'
+            if r["follows"]:
+                inner += '<p>Follows from <a href="#i%d">an earlier incident still open</a>.</p>' % r["follows"]
+            for name, key in (("Belongs to it", "facts"), ("Consequences", "consequences")):
+                xs = json.loads(r[key])
+                if xs and not (len(alerts) == 1 and r["cause"] == incidents.UNKNOWN):     # one alert, no cause: the alert says it all
+                    inner += "<p><b>%s:</b></p><ul>%s</ul>" % (name, "".join("<li>%s</li>" % esc(x) for x in xs[:8]))
+            if before:
+                inner += "<p><b>Seen before:</b> %s.</p>" % esc(", ".join(stamp(t, "%d %b %H:%M") for t, _s in before))
+            inner += "<details%s><summary>%s</summary><ul>%s</ul></details></div>" % (
+                " open" if len(alerts) == 1 else "", "the alert" if len(alerts) == 1 else "the %d alerts (show)" % len(alerts),
+                "".join("<li>%s UTC &nbsp; %s%s</li>" % (stamp(t, "%H:%M"), site.linked(esc(s.replace("[SuAI] ", "", 1))),
+                                                        "" if st.startswith("sent") else ' <span class="small">(%s)</span>' % esc(st[:60])) for t, s, st in alerts))
+        inner += '<p class="small">Written by the local model in %.0f s; %s.</p>' % (
+            d["seconds"], "%d of its statements dropped by the checks" % d["dropped"] if d["dropped"] else "none of its statements dropped by the checks")
+        body += '<section class="card"><h2>%s</h2>%s</section>' % (esc(head), inner)
+    lead = ("The alerts of each day grouped into incidents, one per cause, by the local model. The number beside a title counts its alerts. "
+            "Code checks each answer: every alert is in exactly one incident; a statement that quotes a time or a unit absent from the readings is dropped; "
+            "a cause without a fact that shows it is given as not known. 'Seen before' comes from the alert log, not from the model. "
+            "What feeds what is read from <code>config/feeds.csv</code>. Nothing here is mailed. Days in UTC; made once a day for the day before. Page built on %s." % stamp(now))
+    page = shell("SuAI: incidents of the day", lead, body, "")
+    (out / "incidents.html").write_text(page.replace("</style>", INCIDENT_CSS + "</style>", 1))
+    d, rows = days[0]
+    return d["day"], len(rows), d["alerts"]
+
+
+def incidents_catch_up(data, now):
+    """Make the digest of yesterday (UTC) when it is not made yet and the local model is set: the daily run of the
+    site is the daily run of the digest."""
+    from suai import incidents, llm
+    day = int(now // 86400) - 1
+    try:
+        if llm.MODEL and not incidents.open_db(data).execute("SELECT 1 FROM days WHERE day=?", (day,)).fetchone():
+            print("incidents of %s: %d alerts in %d incidents, %d statements dropped" % ((incidents.day_text(day),) + incidents.run_day(data, day * 86400.0)))
+    except Exception as exc:                                    # the site is built anyway
+        print("incidents NOT made: %s" % exc)
+
+
+def landing(out, made, rows, now, known=None, registered=None, mailrules=None, digest=None):
     docs = cards(made, only="docs")
+    if digest is not None:
+        docs += '<a href="incidents.html"><b>Incidents of the day</b><span>The alerts of each day grouped by cause, by the local model: %d alert%s in %d incident%s on %s</span></a>' % (
+            digest[2], "" if digest[2] == 1 else "s", digest[1], "" if digest[1] == 1 else "s", time.strftime("%d %b", time.gmtime(digest[0] * 86400)))
     if mailrules is not None:
         docs += '<a href="email_rules.html"><b>Email rules</b><span>What sends a mail, per task: %d thresholds now and before, %d suggestions of SuAI waiting</span></a>' % mailrules
     if registered is not None:
@@ -972,7 +1044,9 @@ def main():
     else:
         made = task_pages(out, a.data, now)
     rows = report_pages(out, reportdb.open_db(a.data), a.data)
-    landing(out, made, rows, now, knowledge_page(out, a.data, now), settings_page(out, a.data, now), email_rules_page(out, a.data, now))
+    incidents_catch_up(a.data, now)
+    landing(out, made, rows, now, knowledge_page(out, a.data, now), settings_page(out, a.data, now), email_rules_page(out, a.data, now),
+            incidents_page(out, a.data, now))
     print("site written to %s: %d task pages, %d reports" % (out, sum(v is not None for v in made.values()), len(rows)))
     publish(out)
     if FAILED:
