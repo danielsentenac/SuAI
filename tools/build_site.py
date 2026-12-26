@@ -689,7 +689,7 @@ def email_rules_page(out, data, now):
              '<th>Level</th></tr></thead><tbody>%s</tbody></table></div><p class="small">The level of a mail comes from its subject (<code>config/alert_levels.csv</code>): '
              'a person registered at HIGH receives only the HIGH mails, at MEDIUM the HIGH and MEDIUM ones, at LOW all of them. A mail marked "once a week" is not sent '
              'again with the same subject in the same week (Monday to Sunday). Every mail, sent or not, is listed in the alerts card of its task page.</p>%s%s</section>') % ("".join(
-        "<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s<br><span class=small>%s</span></td></tr>" % (esc(x["subject"]), esc(x["when"]), esc(x["after"]), esc(x["level"]), esc(x["once"])) for x in mails["ALL"]), lowered_levels(data), codes_table(codes.get("ALL", [])))
+        "<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s<br><span class=small>%s</span></td></tr>" % (esc(x["subject"]), esc(x["when"]), esc(x["after"]), esc(x["level"]), esc(x["once"])) for x in mails["ALL"]), lowered_levels(data) + shelved_rules(), codes_table(codes.get("ALL", [])))
     n = sum(len(v) for v in th.values())
     waiting = sum(1 for v in th.values() for r in v if r["proposal"]) + sum(1 for x in sizes + tols if x[5])
     lead = ("Task by task, what sends an alert mail and what only marks the task page and the weekly report: the mails, the thresholds that "
@@ -702,6 +702,22 @@ def email_rules_page(out, data, now):
         page = page.replace("</style>", TEACH_CSS + "</style>", 1).replace("</body>", TEACH_JS + "</body>", 1)
     (out / "email_rules.html").write_text(page)
     return n, waiting
+
+
+def shelved_rules():
+    """The status rules a person put aside (config/shelved.csv): not judged, so no event, no mail, no report line."""
+    import csv
+    from suai import status
+    off = status.shelved(ROOT / "config" / "shelved.csv")
+    with open(ROOT / "config" / "status_rules.csv", newline="") as f:
+        rule = {r["channel"]: r for r in csv.DictReader(f) if r["channel"] in off}
+    trs = "".join('<tr><td><code>%s</code><br><span class="small">%s</span></td><td>%s</td><td class="d">%s</td></tr>' % (
+        esc(c), esc("%s, %s" % (rule[c]["category"], rule[c]["label"]) if c in rule else "no rule of this name in the file"),
+        esc(why), esc(since)) for c, (why, since, _x) in sorted(off.items()))
+    return ('<h3 id="shelved">Rules shelved: %d</h3><p class="small">A status rule put aside by a person, because the status says nothing (never wired '
+            'or never implemented by the plant). It is not judged: no event, no mail, no line on a task page or in a report. The list is the file '
+            '<code>config/shelved.csv</code>; a rule is judged again when its line is removed.</p>%s') % (
+        len(off), '<div class="scroll"><table class="list"><thead><tr><th>Channel</th><th>Why</th><th>Since</th></tr></thead><tbody>%s</tbody></table></div>' % trs if trs else "")
 
 
 def lowered_levels(data):
