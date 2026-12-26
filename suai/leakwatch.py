@@ -59,6 +59,9 @@ def day_of(t):
     return int((t - DAY0) // 86400)
 
 
+BACK_DAYS = 3      # days of real spectrum in a row after which an analyser is no longer "without spectrum"
+
+
 def day_text(day):
     return time.strftime("%d %b %Y", time.gmtime(DAY0 + float(day) * 86400))
 
@@ -222,7 +225,18 @@ class Watch:
                 reasons = sorted({e["reason"] for m, e in last["ev"].items() if e["reason"] and m != 14})
                 nstuck = sum(r["stuck"] for r in rows if r["day"] > last_day - leak.WINDOW)
                 lasting = last["stuck"] and len(rows) > 1 and rows[-2]["stuck"]   # one bad day (a restart) is not mailed
-                if lasting or 2 * nstuck >= leak.WINDOW:
+                good = 0                                  # days of real spectrum since the last day without one
+                for r in reversed(rows):
+                    if r["stuck"]:
+                        break
+                    good += 1
+                back = ""
+                if BACK_DAYS <= good < len(rows) and good < leak.WINDOW_MIN:
+                    back = "   (spectrum back since %s; a leak trend can be judged from %s)" % (
+                        day_text(rows[-good]["day"] - 0.5), day_text(rows[-good]["day"] - 0.5 + leak.WINDOW_MIN))
+                # switched back on for good: not "without spectrum" for three more weeks (PR link, back on 15 Dec 2026,
+                # still told so on 26 Dec); the share of bad days is for a filament that comes and goes
+                if lasting or (2 * nstuck >= leak.WINDOW and good < BACK_DAYS):
                     res.update(status="stuck", text="NO SPECTRUM: masses 28, 32 and 18 read alike or zero on %d of the last %d days (filament?)" % (nstuck, leak.WINDOW))
                 elif last["alarm"]:
                     a = alarms[-1]
@@ -240,6 +254,8 @@ class Watch:
                 else:
                     res.update(status="quiet", text="quiet%s" % change)
                 res["text"] += "   (values on %d of the last %d days)" % ((d > last_day - leak.WINDOW).sum(), leak.WINDOW)
+                if res["status"] != "stuck":
+                    res["text"] += back
             out.append(res)
         return out
 

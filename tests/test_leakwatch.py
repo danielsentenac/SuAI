@@ -120,3 +120,22 @@ def test_archives_of_the_same_period_are_joined(tmp_path):
         np.savez(tmp_path / name / "trend_1.npz", gps=np.array(gps), names=np.array(cols), vmean=v, vmin=v, vmax=v)
     t, names, mean, lo, hi = lw.load_archives([str(tmp_path / "a"), str(tmp_path / "b")])
     assert names == ["X", "Y", "Z"] and len(t) == 2 and mean.tolist() == [[2, 3, 0], [4, 5, 1]]
+
+
+def test_an_analyser_switched_back_on_is_no_longer_without_spectrum_after_three_good_days(tmp_path):
+    from suai import leakwatch
+    w = leakwatch.Watch(tmp_path / "leak.sqlite")
+    rga = "VAC_LINK_PR_RGAGe4"
+
+    def fill(last, bad_until):                   # 21 days: the same baseline on 28, 32 and 18, then a real spectrum
+        w.con.execute("DELETE FROM daily")
+        for d in range(last - 20, last + 1):
+            v = (1.8e-11, 1.85e-11, 1.7e-11) if d <= bad_until else (2e-10, 4e-11, 4e-10)
+            w.con.execute("INSERT INTO daily (rga, day, m28, m32, m18, n, source, m14) VALUES (?,?,?,?,?,?,?,?)", (rga, d, *v, 1440, "t", 1e-11))
+        w.con.commit()
+        return next(r for r in w.evaluate(last) if r["prefix"] == rga)
+
+    assert fill(700, 700)["status"] == "stuck"                                   # filament off all along
+    assert fill(700, 698)["status"] == "stuck"                                   # two good days: not yet
+    r = fill(700, 697)                                                           # three good days in a row, 18 bad before
+    assert r["status"] != "stuck" and "spectrum back since" in r["text"] and "judged from" in r["text"]
