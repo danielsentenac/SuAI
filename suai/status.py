@@ -53,8 +53,13 @@ def load_rules(path):
     return rules
 
 
-RGA_QUIET = 6 * 3600       # an analyser measures again after this long without a negative peak
-NEGATIVE = {}              # analyser -> last time one of its peaks read negative (kept by the status watch)
+RGA_WINDOW = 6 * 3600      # an analyser is judged on the readings of its main peaks over this long
+RGA_MAIN = ("002", "018", "028", "032", "044")   # the peaks that should never read negative (said 26 Dec 2026)
+RGA_OFF = 0.25             # not measuring from this share of negative readings (noise around zero gives a half)
+RGA_ON = 0.05              # measuring again below this share
+RGA_ENOUGH = 30            # readings needed to judge
+NEGATIVE = {}              # analyser -> time since which it is taken as not measuring (kept by the status watch)
+_SEEN = {}                 # analyser -> [(time, main peaks read, of which negative)] over the window
 
 
 def analyser(channel):
@@ -63,21 +68,36 @@ def analyser(channel):
     return m.group(1) if m else None
 
 
+def main_peaks(channel):
+    """The main peaks of the analyser whose peak this channel is: read with it, to judge whether it measures."""
+    unit = analyser(channel)
+    return ["%s_%s" % (unit, m) for m in RGA_MAIN] if unit else []
+
+
 def not_measuring(channel, values, now):
-    """True for a peak of an analyser that does not measure. A partial pressure is never negative: an analyser without
-    emission (BS tower, filament broken, Dec 2026) gives noise around zero, each peak negative half of the time, while
-    no working analyser gave one negative peak in three days. The analyser counts as measuring again once none of its
-    peaks was negative for RGA_QUIET: nobody has to tell SuAI that the filament was replaced."""
+    """True for a peak of an analyser that does not measure. An analyser without emission (BS tower, filament broken,
+    Dec 2026) gives noise around zero on every mass: its main peaks read negative half of the time. A working analyser
+    may read negative on its other peaks, and one negative reading is no proof: the analyser is taken as not
+    measuring when RGA_OFF of the readings of its main peaks were negative over RGA_WINDOW, and as measuring again
+    when that share falls below RGA_ON: nobody has to tell SuAI that the filament was replaced."""
     unit = analyser(channel)
     if not unit:
         return False
-    for c, v in values.items():
-        if c.startswith(unit + "_") and analyser(c):
-            x = _num(v)
-            if x is not None and x < 0:
-                NEGATIVE[unit] = now
-                break
-    return now - NEGATIVE.get(unit, float("-inf")) < RGA_QUIET
+    seen = _SEEN.setdefault(unit, [])
+    if not seen or seen[-1][0] != now:
+        xs = [_num(values.get("%s_%s" % (unit, m))) for m in RGA_MAIN]
+        xs = [x for x in xs if x is not None]
+        if xs:
+            seen.append((now, len(xs), sum(x < 0 for x in xs)))
+        while seen and seen[0][0] <= now - RGA_WINDOW:
+            seen.pop(0)
+    n, neg = sum(s[1] for s in seen), sum(s[2] for s in seen)
+    if n >= RGA_ENOUGH:
+        if neg >= RGA_OFF * n:
+            NEGATIVE.setdefault(unit, seen[0][0])
+        elif neg <= RGA_ON * n:
+            NEGATIVE.pop(unit, None)
+    return unit in NEGATIVE
 
 
 def _num(v):

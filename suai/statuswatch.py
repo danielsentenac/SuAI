@@ -74,7 +74,7 @@ class Tracker:
         self.seen = {(c, l) for c, l in self.db.execute("SELECT channel, label FROM rules_seen")}
         from . import status                     # analysers that read negative peaks: known again after a restart
         for k, v in self.db.execute("SELECT key, value FROM meta WHERE key LIKE 'negative:%'"):
-            status.NEGATIVE[k.split(":", 1)[1]] = max(float(v), status.NEGATIVE.get(k.split(":", 1)[1], 0))
+            status.NEGATIVE.setdefault(k.split(":", 1)[1], float(v))
         self.gaps_open = dict(self.db.execute("SELECT channel, id FROM gaps WHERE end IS NULL"))
         if self.last_poll:
             self.db.execute("DELETE FROM gaps WHERE end < ?", (self.last_poll - GAPS_KEEP,))
@@ -177,8 +177,8 @@ class Tracker:
         self.db.execute("INSERT OR REPLACE INTO meta VALUES ('last_poll', ?)", (repr(t),))
         for unit in {status.analyser(r["channel"]) for r in rules} - {None}:
             status.not_measuring(unit + "_000", values, t)                    # followed at every poll, break or not
-        self.db.executemany("INSERT OR REPLACE INTO meta VALUES (?, ?)",
-                            [("negative:" + u, repr(x)) for u, x in status.NEGATIVE.items()])
+        self.db.execute("DELETE FROM meta WHERE key LIKE 'negative:%'")
+        self.db.executemany("INSERT INTO meta VALUES (?, ?)", [("negative:" + u, repr(x)) for u, x in status.NEGATIVE.items()])
         self.db.commit()
         return changes
 
@@ -913,6 +913,7 @@ def watched_channels(rules, gdefs=None):
     gdefs = golden.load() if gdefs is None else gdefs
     from . import status
     standby = {f(r["channel"]) for r in rules if r.get("category") == "TurboSpeed" for f in (status.standby_channel, status.set_speed_channel)} - {None}
+    standby |= {c for r in rules for c in status.main_peaks(r["channel"])}          # whether an analyser measures
     return sorted(({r["channel"] for r in rules} | standby | {c for conds in gdefs.values() for c, _ in conds}
                    | set(mains.switch_channels()) | set(mains.channels())) - {mains.SWITCH})  # the switch state is computed here
 
@@ -1767,12 +1768,11 @@ def report(args):
         head, rest = text.split("\n", 1)
         text = head + "\n\n" + cross_line + "\n" + rest.lstrip("\n")
     from . import status
-    off = sorted((u, x) for u, x in status.NEGATIVE.items() if now - x < status.RGA_QUIET)
+    off = sorted(status.NEGATIVE.items())
     if off:                                                     # analysers left out: said, so the silence is not a surprise
         head, rest = text.split("\n", 1)
-        text = head + "\n\nGas analysers not measuring (negative peaks; their limits are not followed until %d h pass without one): %s.\n" % (
-            status.RGA_QUIET // 3600, ", ".join("%s, last negative peak %s UTC" % (
-                u[4:].replace("_", " "), time.strftime("%d %b %H:%M", time.gmtime(x))) for u, x in off)) + rest.lstrip("\n")
+        text = head + "\n\nGas analysers not measuring (main peaks negative as often as positive: noise; their limits are not followed until they read positive again): %s.\n" % (
+            ", ".join("%s, since %s UTC" % (u[4:].replace("_", " "), time.strftime("%d %b %H:%M", time.gmtime(x))) for u, x in off)) + rest.lstrip("\n")
     blind = blind_section(tracker.db, now - days * 86400, now)
     if blind:                                                   # SuAI's own blind spells: first, they qualify the rest
         head, rest = text.split("\n", 1)

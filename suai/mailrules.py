@@ -239,8 +239,8 @@ def mails():
                    m("Pressure watch: <gauge> back to its usual level", "the end of an episode mailed before, with its peak and length",
                      "%d min back at the usual level" % pressurewatch.GAP, "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
                    m("DMS limits: ...", "pumps, valves, cryotraps, RGA peaks and pressures of the nitrogen tanks outside a DMS condition that mails, "
-                     "not shelved there; a gauge pressure from %g x its limit, an RGA peak only above its limit, and not while the analyser reads negative peaks (it does not measure: filament broken) nor for %d h after the last one; a turbo pump in standby is not told while it turns at its own standby speed (from %.0f %% of it)" % (
-                         status.PRESSURE_MARGIN, status.RGA_QUIET // 3600, 100 * status.STANDBY_NEAR),
+                     "not shelved there; a gauge pressure from %g x its limit, an RGA peak only above its limit, and not while the analyser does not measure (filament broken: its peaks 2, 18, 28, 32, 44 read negative a quarter of the time or more over %d h); a turbo pump in standby is not told while it turns at its own standby speed (from %.0f %% of it)" % (
+                         status.PRESSURE_MARGIN, status.RGA_WINDOW // 3600, 100 * status.STANDBY_NEAR),
                      "the DMS condition is false", "half the DMS delay", live + "; %d mails a day at most, a break told once" % dmsmail.MAX_A_DAY, "suai/dmsmail.py"),
                    m("Unsteady reading (vacuum / HVAC / nitrogen tank): ...", "a reading with a DMS limit swings much more than in the week before, "
                      "still inside the limit (WE cryotrap, 19-24 Dec 2026)", "%g x its usual spread in each of the last %d parts of %d h, %.0f %% of the way to the limit" % (
