@@ -7,6 +7,7 @@ A rule file (config/status_rules.csv) has one row per channel: category, label, 
 import csv
 import math
 import re
+import time
 
 from . import jchv
 
@@ -98,6 +99,27 @@ def not_measuring(channel, values, now):
         elif neg <= RGA_ON * n:
             NEGATIVE.pop(unit, None)
     return unit in NEGATIVE
+
+
+def analyser_mail(unit, values, now, back=False):
+    """Mail sent once when an analyser is found not measuring (and once when it measures again)."""
+    name = unit[4:].replace("_", " ")
+    seen = _SEEN.get(unit, [])
+    n, neg = sum(s[1] for s in seen), sum(s[2] for s in seen)
+    peaks = ["  %-28s %s" % (c[4:], values.get(c)) for c in main_peaks(unit + "_000") if values.get(c) is not None]
+    if back:
+        lines = ["The gas analyser %s measures again: its peaks 2, 18, 28, 32, 44 read positive (%d negative of the last %d readings, %d h)." % (
+                     name, neg, n, RGA_WINDOW // 3600),
+                 "Its DMS limits are followed again.", "", "Now:"] + peaks
+        return "[SuAI] Gas analyser: %s measures again" % name, "\n".join(lines) + "\n"
+    lines = ["The gas analyser %s does not seem to measure: its filament may be broken." % name, "",
+             "Its peaks 2, 18, 28, 32, 44, which should never be negative, read negative in %d of the last %d readings (%.0f %%)," % (
+                 neg, n, 100.0 * neg / n if n else 0),
+             "since %s UTC or before: noise around zero, as without emission." % time.strftime("%d %b %Y %H:%M", time.gmtime(NEGATIVE.get(unit, now))),
+             "", "Now:"] + peaks + [
+             "", "Until these peaks read positive again (below %.0f %% negative over %d h), SuAI does not compare this analyser" % (100 * RGA_ON, RGA_WINDOW // 3600),
+             "with its DMS limits: the values mean nothing. A mail will say when it measures again."]
+    return "[SuAI] Gas analyser: %s not measuring, filament possibly broken" % name, "\n".join(lines) + "\n"
 
 
 def _num(v):

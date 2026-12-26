@@ -7,6 +7,8 @@
 pattern;level;once_a_week;comment
 SAFETY ACTION TRIGGERED*;HIGH;yes;Global Safety or LN2 Tank Safety acted
 O2 ALARM*;HIGH;no;oxygen alarm of a building: each alarm mailed by the status watch
+Gas analyser:*measures again;LOW;no;an analyser told as not measuring reads positive peaks again
+Gas analyser:*;MEDIUM;no;an analyser whose main peaks are noise around zero (filament possibly broken): told once
 DMS limits:*;MEDIUM;no;pumps, valves, cryotraps, RGA peaks outside the DMS limits: three mails a day at most, by itself
 Unsteady reading*;MEDIUM;no;a reading swinging far more than usual inside its DMS limits: each told once by itself
 Forecast:*;MEDIUM;no;a DMS limit about to be reached: each forecast mailed once by itself

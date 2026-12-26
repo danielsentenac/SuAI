@@ -111,6 +111,10 @@ def test_an_analyser_whose_main_peaks_are_noise_around_zero_is_not_measuring(mon
         assert not status.not_measuring(bs + "018", dict(good, **({bs + "028": "-1e-12"} if i == 7 else {})), t + 60 * i)
     t += 2400 + status.RGA_WINDOW
     assert any(status.not_measuring(bs + "018", noise(i), t + 60 * i) for i in range(60))           # noise around zero
+    subject, body = status.analyser_mail("VAC_TOWERBS_RGAGd4", noise(1), t + 3600)
+    assert subject == "[SuAI] Gas analyser: TOWERBS RGAGd4 not measuring, filament possibly broken" and "filament may be broken" in body
+    from suai import people
+    assert people.level_of(subject)[0] == "MEDIUM" and people.level_of("[SuAI] Gas analyser: TOWERBS RGAGd4 measures again")[0] == "LOW"
     t += 3600
     assert status.not_measuring(bs + "018", good, t)                                                 # positive now: too soon
     assert not status.not_measuring("VAC_TUBE1200W_RGAGa5_018", {"VAC_TUBE1200W_RGAGa5_018": "1e-11"}, t)   # another analyser

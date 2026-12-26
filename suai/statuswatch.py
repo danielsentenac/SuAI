@@ -541,6 +541,23 @@ def switch_mail(since, values):
     return "[SuAI] POWER: Technical Building changeover switch did not transfer", "\n".join(lines) + "\n"
 
 
+def analysers_mail(db, mail, values, now):
+    """One mail when a gas analyser is found not measuring (suai.status.not_measuring), one when it measures again;
+    what was told is kept in the database, so a restart does not mail again."""
+    from . import mailer, status
+    told = {k.split(":", 1)[1] for k, in db.execute("SELECT key FROM meta WHERE key LIKE 'analyser told:%'")}
+    for unit in sorted(set(status.NEGATIVE) ^ told):
+        back = unit in told
+        if sum(n for _, n, _ in status._SEEN.get(unit, [])) < status.RGA_ENOUGH:
+            continue                              # just restarted: not judged yet
+        mailer.send(mailer.load(mail), *status.analyser_mail(unit, values, now, back))
+        if back:
+            db.execute("DELETE FROM meta WHERE key=?", ("analyser told:" + unit,))
+        else:
+            db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", ("analyser told:" + unit, repr(now)))
+        db.commit()
+
+
 def supply_mail(since, places, values):
     """Mail sent when buildings stay without normal supply while their batteries carry them: no generator took over."""
     from . import mains
@@ -1249,6 +1266,11 @@ def run(args):
                     except (TypeError, ValueError):
                         pass
                 changes = tracker.update(t0, rules, values)
+                if args.mail:                    # an analyser found not measuring (filament?), or measuring again: told once
+                    try:
+                        analysers_mail(tracker.db, args.mail, values, t0)
+                    except Exception as exc:
+                        log.warning("analyser mail failed: %s", str(exc)[:200])
                 # grid gone and no generator: normal supply absent, batteries carrying; mail after SUPPLY_AFTER
                 # (the generators take over in 40-60 s; 11 Nov 2026 and 28 Feb 2026 would have mailed)
                 places = mains.unsupplied(values)

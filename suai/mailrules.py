@@ -242,6 +242,10 @@ def mails():
                      "not shelved there; a gauge pressure from %g x its limit, an RGA peak only above its limit, and not while the analyser does not measure (filament broken: its peaks 2, 18, 28, 32, 44 read negative a quarter of the time or more over %d h); a turbo pump in standby is not told while it turns at its own standby speed (from %.0f %% of it)" % (
                          status.PRESSURE_MARGIN, status.RGA_WINDOW // 3600, 100 * status.STANDBY_NEAR),
                      "the DMS condition is false", "half the DMS delay", live + "; %d mails a day at most, a break told once" % dmsmail.MAX_A_DAY, "suai/dmsmail.py"),
+                   m("Gas analyser: <analyser> not measuring, filament possibly broken", "an analyser whose peaks 2, 18, 28, 32, 44 (never negative when it measures) "
+                     "are noise around zero; its DMS limits are not followed meanwhile; a second mail says when it measures again",
+                     "%.0f %% or more of their readings negative over %d h (again below %.0f %%)" % (100 * status.RGA_OFF, status.RGA_WINDOW // 3600, 100 * status.RGA_ON),
+                     "at once", live + "; once", "suai/status.py"),
                    m("Unsteady reading (vacuum / HVAC / nitrogen tank): ...", "a reading with a DMS limit swings much more than in the week before, "
                      "still inside the limit (WE cryotrap, 19-24 Dec 2026)", "%g x its usual spread in each of the last %d parts of %d h, %.0f %% of the way to the limit" % (
                          swing.RATIO, swing.PARTS, swing.PART // 3600, 100 * swing.SHARE), "%d h" % (swing.PARTS * swing.PART // 3600),
