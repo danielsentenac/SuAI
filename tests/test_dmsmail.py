@@ -97,3 +97,16 @@ def test_an_rga_peak_below_its_dms_limit_is_not_told_but_a_gauge_is_told_from_ha
     conds = {c["channel"]: c for c in dmsmail.conditions(rules).values()}
     assert not dmsmail.broken(conds["VAC_TOWERBS_RGAGd4_018"], "6.64043E-9") and dmsmail.broken(conds["VAC_TOWERBS_RGAGd4_018"], "1.2E-8")
     assert dmsmail.broken(conds["VAC_B_MG1_CH1"], "6E-8")
+
+
+def test_an_analyser_reading_negative_peaks_is_not_measuring_until_it_stays_positive(monkeypatch):
+    from suai import status
+    monkeypatch.setattr(status, "NEGATIVE", {})
+    bs, t = "VAC_TOWERBS_RGAGd4_", 1_000_000.0
+    assert status.analyser(bs + "018") == "VAC_TOWERBS_RGAGd4" and status.analyser(bs + "Control") is None
+    assert not status.not_measuring(bs + "018", {bs + "018": "2e-07", bs + "028": "3e-08"}, t)       # a real high peak is told
+    assert status.not_measuring(bs + "018", {bs + "018": "2e-07", bs + "028": "-2.6E-8"}, t + 60)     # noise around zero
+    assert status.not_measuring(bs + "018", {bs + "018": "2e-07", bs + "028": "3e-08"}, t + 3600)     # no negative now, too soon
+    assert not status.not_measuring(bs + "018", {bs + "018": "2e-07", bs + "028": "3e-08"}, t + 60 + status.RGA_QUIET)
+    assert not status.not_measuring("VAC_TUBE1200W_RGAGa5_018", {bs + "028": "-1e-8"}, t + 120)       # another analyser
+    assert not status.not_measuring("VAC_TOWERBS_G21", {"VAC_TOWERBS_G21": "-1"}, t)                  # not an analyser

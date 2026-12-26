@@ -82,6 +82,8 @@ class Watch:
             b = broken(c, v)
             if b and c["category"] == "TurboSpeed" and status.standby_speed(c["channel"], v, c["lo"], values):
                 b = False                                                     # a pump put in standby turns slower on purpose
+            if b and status.not_measuring(c["channel"], values, now):
+                b = False                                                     # an analyser reading negative peaks does not measure
             if not b:                                                         # within limits, or no reading (its own mail)
                 self.since.pop(k, None)
                 self.saved.pop(k, None)

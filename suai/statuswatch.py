@@ -72,6 +72,9 @@ class Tracker:
         row = self.db.execute("SELECT value FROM meta WHERE key='last_poll'").fetchone()
         self.last_poll = float(row[0]) if row else None
         self.seen = {(c, l) for c, l in self.db.execute("SELECT channel, label FROM rules_seen")}
+        from . import status                     # analysers that read negative peaks: known again after a restart
+        for k, v in self.db.execute("SELECT key, value FROM meta WHERE key LIKE 'negative:%'"):
+            status.NEGATIVE[k.split(":", 1)[1]] = max(float(v), status.NEGATIVE.get(k.split(":", 1)[1], 0))
         self.gaps_open = dict(self.db.execute("SELECT channel, id FROM gaps WHERE end IS NULL"))
         if self.last_poll:
             self.db.execute("DELETE FROM gaps WHERE end < ?", (self.last_poll - GAPS_KEEP,))
@@ -138,6 +141,8 @@ class Tracker:
             b = breaks(r["rule"], v, r.get("limit", ""))
             if b and r.get("category") == "TurboSpeed" and status.standby_speed(r["channel"], v, r.get("limit"), values):
                 b = False                         # a pump put in standby turns slower on purpose
+            if b and status.not_measuring(r["channel"], values, t):
+                b = False                         # an analyser that reads negative peaks does not measure
             kind = "nodata" if b is None else ("anomaly" if b else None)
             sv = None if v is None else str(v)
             if kind == "nodata":
@@ -170,6 +175,10 @@ class Tracker:
         self._record_gaps(t, missing, starting, {r["channel"] for r in rules})
         self.last_poll = t
         self.db.execute("INSERT OR REPLACE INTO meta VALUES ('last_poll', ?)", (repr(t),))
+        for unit in {status.analyser(r["channel"]) for r in rules} - {None}:
+            status.not_measuring(unit + "_000", values, t)                    # followed at every poll, break or not
+        self.db.executemany("INSERT OR REPLACE INTO meta VALUES (?, ?)",
+                            [("negative:" + u, repr(x)) for u, x in status.NEGATIVE.items()])
         self.db.commit()
         return changes
 
@@ -1757,6 +1766,13 @@ def report(args):
     if cross_line:
         head, rest = text.split("\n", 1)
         text = head + "\n\n" + cross_line + "\n" + rest.lstrip("\n")
+    from . import status
+    off = sorted((u, x) for u, x in status.NEGATIVE.items() if now - x < status.RGA_QUIET)
+    if off:                                                     # analysers left out: said, so the silence is not a surprise
+        head, rest = text.split("\n", 1)
+        text = head + "\n\nGas analysers not measuring (negative peaks; their limits are not followed until %d h pass without one): %s.\n" % (
+            status.RGA_QUIET // 3600, ", ".join("%s, last negative peak %s UTC" % (
+                u[4:].replace("_", " "), time.strftime("%d %b %H:%M", time.gmtime(x))) for u, x in off)) + rest.lstrip("\n")
     blind = blind_section(tracker.db, now - days * 86400, now)
     if blind:                                                   # SuAI's own blind spells: first, they qualify the rest
         head, rest = text.split("\n", 1)

@@ -6,6 +6,7 @@ A rule file (config/status_rules.csv) has one row per channel: category, label, 
 """
 import csv
 import math
+import re
 
 from . import jchv
 
@@ -50,6 +51,33 @@ def load_rules(path):
         if (r["channel"], "limit") in over:
             r["limit"], r["file_limit"] = "%g" % over[(r["channel"], "limit")][0], r.get("limit", "")
     return rules
+
+
+RGA_QUIET = 6 * 3600       # an analyser measures again after this long without a negative peak
+NEGATIVE = {}              # analyser -> last time one of its peaks read negative (kept by the status watch)
+
+
+def analyser(channel):
+    """The residual gas analyser whose peak this channel is (VAC_<unit>_RGA<gauge>_<mass>), None for another channel."""
+    m = re.match(r"(VAC_\w+_RGA[A-Za-z0-9]+)_\d{3}$", channel)
+    return m.group(1) if m else None
+
+
+def not_measuring(channel, values, now):
+    """True for a peak of an analyser that does not measure. A partial pressure is never negative: an analyser without
+    emission (BS tower, filament broken, Dec 2026) gives noise around zero, each peak negative half of the time, while
+    no working analyser gave one negative peak in three days. The analyser counts as measuring again once none of its
+    peaks was negative for RGA_QUIET: nobody has to tell SuAI that the filament was replaced."""
+    unit = analyser(channel)
+    if not unit:
+        return False
+    for c, v in values.items():
+        if c.startswith(unit + "_") and analyser(c):
+            x = _num(v)
+            if x is not None and x < 0:
+                NEGATIVE[unit] = now
+                break
+    return now - NEGATIVE.get(unit, float("-inf")) < RGA_QUIET
 
 
 def _num(v):
