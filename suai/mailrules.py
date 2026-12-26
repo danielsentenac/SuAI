@@ -239,7 +239,7 @@ def mails():
                    m("Pressure watch: <gauge> back to its usual level", "the end of an episode mailed before, with its peak and length",
                      "%d min back at the usual level" % pressurewatch.GAP, "next hourly run", "pressure watch, every hour at :10", "suai/pressurewatch.py"),
                    m("DMS limits: ...", "pumps, valves, cryotraps, RGA peaks and pressures of the nitrogen tanks outside a DMS condition that mails, "
-                     "not shelved there; a pressure from %g x its limit; a turbo pump in standby is not told while it turns at its own standby speed (from %.0f %% of it)" % (
+                     "not shelved there; a gauge pressure from %g x its limit, an RGA peak only above its limit; a turbo pump in standby is not told while it turns at its own standby speed (from %.0f %% of it)" % (
                          status.PRESSURE_MARGIN, 100 * status.STANDBY_NEAR),
                      "the DMS condition is false", "half the DMS delay", live + "; %d mails a day at most, a break told once" % dmsmail.MAX_A_DAY, "suai/dmsmail.py"),
                    m("Unsteady reading (vacuum / HVAC / nitrogen tank): ...", "a reading with a DMS limit swings much more than in the week before, "
@@ -434,7 +434,9 @@ def suggest(data, now=None, days=SUGGEST_DAYS):
             if base is None or new == base:
                 continue
             lim = tuning.MAX_STATUS * abs(base)
-            new = float("%.4g" % min(max(new, base - lim), base + lim))         # kept inside the bound of suai.tuning
+            if abs(new - base) > lim:                          # far from the limit: a stop, a cut or a fault (the power of a
+                continue                                       # board at 0 during the supply cuts), not a limit to tune
+            new = float("%.4g" % new)
             basis = ("broke on %d of the last %d days (%d events); %.1f %% of the minute means were %s %s" % (
                 len(days_of[r["channel"]]), days, sum(1 for ch, _ in ev if ch == r["channel"]), SUGGEST_Q, "below" if up else "above", tuning.fmt(q)))
             i = tuning.propose(db, "status_rules.csv", r["channel"], "limit", new, basis, source="learned", now=now, cat=cat)

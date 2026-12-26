@@ -69,7 +69,7 @@ def issues(report, use_model=True):
     got = None
     if model:
         text = "\n\n".join("=== TASK: %s ===\n%s" % (t, c[:logdraft.TEXT_MAX]) for t, c in chapters.items() if c)
-        got = llm.chat(SYSTEM, text, SCHEMA, timeout=1200)
+        got = llm.chat(SYSTEM, text, SCHEMA, timeout=840, think=False)     # the model server cuts a question after 15 min
     if not got:
         return {t: plain_issues(c) for t, c in chapters.items()}, ""
     out = {t: [] for t in chapters}

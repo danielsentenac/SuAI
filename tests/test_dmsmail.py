@@ -32,7 +32,7 @@ def test_dms_limits_are_mailed_once_a_day_before_the_dms(tmp_path, monkeypatch):
     t, (new, known) = run(T + 530, T + 700, dict(bad, VAC_A_V21ST="2"))
     assert t == T + 600 and [k.split()[0] for k, *_ in new] == ["VAC_A_P21_SPEED", "VAC_A_V21ST"] and known == []
     s, body = dmsmail.mail(new, known, conds)
-    assert s == "[SuAI] DMS limits: A_P21_SPEED, A_V21ST" and "DMS: above 590" in body and "0.9 to 1.1" in body
+    assert s == "[SuAI] DMS limits: A_P21_SPEED, A_V21ST" and "DMS: OK when above 590" in body and "0.9 to 1.1" in body
     assert people.level_of(s) == ("MEDIUM", False) and alertlog.task_of(s) == "VACUUM"
     # a later break of the same day is mailed too, GAP after the mail before; 7:00 in Rome = 6:00 UTC
     monkeypatch.setattr(dmsmail, "MAX_A_DAY", 2)
@@ -88,3 +88,12 @@ def test_a_turbo_pump_in_standby_is_not_a_break_unless_it_slows_further(tmp_path
     assert "VAC_A_P21_FSPEED" in __import__("suai.statuswatch").statuswatch.watched_channels(RULES[:1], {})
     assert not status.standby_speed("VAC_A_P21_SPEED", "401", "550", {}) and not status.standby_speed("VAC_A_V21ST", "0", "1", {"VAC_A_V21STYST": "1"})
     assert "VAC_A_P21STYST" in __import__("suai.statuswatch").statuswatch.watched_channels(RULES[:1], {})
+
+
+def test_an_rga_peak_below_its_dms_limit_is_not_told_but_a_gauge_is_told_from_half(monkeypatch):
+    rules = [dict(channel="VAC_TOWERBS_RGAGd4_018", category="Pressure"), dict(channel="VAC_B_MG1_CH1", category="Pressure")]
+    table = {"VAC_TOWERBS_RGAGd4_018": [LIM("VAC_TOWERBS_RGAGd4_018", hi=1e-8)], "VAC_B_MG1_CH1": [LIM("VAC_B_MG1_CH1", hi=1e-7)]}
+    monkeypatch.setattr(dms, "load", lambda *a, **k: table)
+    conds = {c["channel"]: c for c in dmsmail.conditions(rules).values()}
+    assert not dmsmail.broken(conds["VAC_TOWERBS_RGAGd4_018"], "6.64043E-9") and dmsmail.broken(conds["VAC_TOWERBS_RGAGd4_018"], "1.2E-8")
+    assert dmsmail.broken(conds["VAC_B_MG1_CH1"], "6E-8")

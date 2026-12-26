@@ -132,7 +132,7 @@ def draft(data, task, report, t0, t1, use_model=True):
     cands = candidates(data, task, text, t0, t1)
     span = "%s to %s" % (time.strftime("%d %b", time.gmtime(t0)), time.strftime("%d %b %Y", time.gmtime(t1)))
     model = llm.available() if use_model else ""
-    got = llm.chat(SYSTEM, _material(task, t0, t1, text, cands), SCHEMA_OUT, timeout=900) if model and text else None
+    got = llm.chat(SYSTEM, _material(task, t0, t1, text, cands), SCHEMA_OUT, timeout=840, think=False) if model and text else None
     allowed = {e["id"] for e in cands}
     if got and str(got.get("title", "")).strip() and str(got.get("body", "")).strip():
         title, body = str(got["title"]).strip()[:120], _clean(str(got["body"]), allowed)

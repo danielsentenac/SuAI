@@ -1779,8 +1779,16 @@ def report(args):
         previous = kdb.execute("SELECT day, text FROM syntheses WHERE day<? ORDER BY day DESC LIMIT 4", (day,)).fetchall()[::-1]
         from . import tuning
         cat = tuning.catalogue()
-        got = llm.ask(llm.material(text, habits, knowledge.notes(kdb, "accepted"), knowledge.notes(kdb, "proposed"),
-                                   knowledge.notes(kdb, "refused"), previous, tuning.material(cat, text + "\n" + habits)))
+        ask = lambda size, think: llm.ask(llm.material(
+            text, habits, knowledge.notes(kdb, "accepted"), knowledge.notes(kdb, "proposed"), knowledge.notes(kdb, "refused"),
+            previous, tuning.material(cat, text + "\n" + habits), size=size), timeout=840, think=think)
+        got = ask(llm.MAX_REPORT, None)                         # the model server cuts a question after 15 min
+        if not got:                                             # cut or too long: once more, shorter and without silent reasoning
+            print("language model, first try: %s; asked again with half the report" % llm.why_not())
+            got = ask(llm.MAX_REPORT // 2, False)
+        if not got:
+            model_failed = llm.why_not()
+            print("language model: %s" % model_failed)
         if got:
             synth = got[0]
             for q in llm.checked(got[1], text, habits):
@@ -1796,6 +1804,10 @@ def report(args):
     else:                                                       # a plain print shows the synthesis already written for that day
         row = kdb.execute("SELECT model, text FROM syntheses WHERE day=? AND kind=?", (day, kind)).fetchone()
         model, synth = row if row else ("", None)
+    if model and use_model and not synth:                       # said in the report: a silent failure hid it for two weeks
+        head, rest = text.split("\n", 1)
+        text = head + "\n\nSYNTHESIS: none this time, the language model %s was asked twice and %s. No note proposed by it.\n" % (
+            model, locals().get("model_failed") or "wrote nothing") + rest
     if synth:
         head, rest = text.split("\n", 1)
         text = head + "\n\nSYNTHESIS (written by the language model %s on the supervisor computer, from the chapters below; the chapters are the reference)\n%s\n" % (

@@ -15,6 +15,12 @@ INVALID = {"---", "255", "...", ""}
 PRESSURE_MARGIN = 0.5      # pressure upper limits at this fraction of the DMS limit
 
 
+def pressure_margin(channel):
+    """The share of the DMS upper limit from which SuAI tells a pressure: PRESSURE_MARGIN for a gauge; 1 for a peak of a
+    residual gas analyser (VAC_<unit>_RGA<gauge>_<mass>), which is fine as long as it is below its DMS limit."""
+    return 1.0 if "_RGA" in channel else PRESSURE_MARGIN
+
+
 def follow_dms(rules):
     """Numeric limits on the DMS bound of the same side, refreshed every day (suai.dms): SuAI's limits were aligned on
     the DMS on 18 Dec 2026 and follow it since. A rule whose channel has no DMS bound keeps the value of the file.
@@ -24,7 +30,7 @@ def follow_dms(rules):
     for r in rules:
         if r.get("rule") in ("below", "lt_min", "above", "ge_max") and r.get("limit"):
             ref = dms.bound(r["channel"], "lo" if r["rule"] in ("below", "lt_min") else "hi")
-            if ref is not None and r.get("category") == "Pressure" and r["rule"] in ("above", "ge_max"):
+            if ref is not None and r.get("category") == "Pressure" and r["rule"] in ("above", "ge_max") and pressure_margin(r["channel"]) != 1:
                 r["dms_limit"], ref = "%g" % ref, float("%.2g" % (ref * PRESSURE_MARGIN))
             if ref is not None and "%g" % ref != "%g" % float(r["limit"]):
                 if not (r["category"] == "Boiler" and r["rule"] == "above" and ref >= 100):

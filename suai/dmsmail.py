@@ -2,7 +2,8 @@
 
 The conditions are those of the DMS copy (suai.dms) that send a mail there and are not shelved, on the channels of the
 status rules of CATEGORIES. A condition counts once it has been false for half the delay of the DMS, so SuAI speaks
-first; an upper limit on a pressure counts from half its value (status.PRESSURE_MARGIN), as in the status rules.
+first; an upper limit on a gauge pressure counts from half its value (status.PRESSURE_MARGIN), as in the status rules; a peak
+of a residual gas analyser counts only above its DMS limit.
 A new break is mailed at once, MAX_A_DAY mails a day at most and GAP apart; what breaks after that comes in the mail of
 the next morning (the day turns at MORNING, time of Rome). Until 25 Dec 2026 only the first break of a day was mailed at
 once: on 15 Dec the RGA peaks of the BS tower would have been told the morning after, behind the DMS. A break told is not told again until it has been away for REARM; those still
@@ -32,13 +33,13 @@ def followed(channel, category):
 
 def conditions(rules):
     """{key: dict(channel, category, lo, hi, eq, after, text)} of every condition watched."""
-    from .status import PRESSURE_MARGIN
+    from .status import pressure_margin
     out = {}
     for r in rules:
         for l in followed(r["channel"], r["category"]):
             hi = l["hi"]
             if hi is not None and r["category"] == "Pressure":
-                hi *= PRESSURE_MARGIN
+                hi *= pressure_margin(l["channel"])
             ok = ("%g" % l["eq"] if l["eq"] is not None else "%g to %g" % (l["lo"], l["hi"]) if None not in (l["lo"], l["hi"])
                   else "above %g" % l["lo"] if l["lo"] is not None else "below %g" % l["hi"])
             key = l["channel"] + " " + ok
@@ -128,7 +129,7 @@ def short(channel):
 
 def mail(new, known, conds, first=None):
     """Subject and text. first: when the watch started; a break that starts then was there before."""
-    from .status import PRESSURE_MARGIN
+    from .status import PRESSURE_MARGIN, pressure_margin
     when = lambda t: time.strftime("%d %b %H:%M", time.gmtime(t))
     names = list(dict.fromkeys(short(conds[k]["channel"]) for k, _, _, _ in new))
     lines = ["Outside the limits of the DMS (the operators' monitoring), %d new:" % len(new), ""]
@@ -137,9 +138,11 @@ def mail(new, known, conds, first=None):
         for k, start, v, still in new:
             c = conds[k]
             if c["category"] == cat:
-                lines.append("  %-32s = %-10s DMS: %-16s since %s%s UTC%s" % (short(c["channel"]), v, c["text"], "before " if start == first else "", when(start), "" if still else "; back within the limit now"))
-    if any(conds[k]["category"] == "Pressure" for k, _, _, _ in new):
-        lines += ["", "A pressure is told from %g x the DMS limit." % PRESSURE_MARGIN]
+                early = c["category"] == "Pressure" and c["hi"] is not None and pressure_margin(c["channel"]) != 1
+                want = "OK when %s%s" % (c["text"], ", told from %g" % c["hi"] if early else "")      # the limit, then SuAI's earlier one
+                lines.append("  %-32s = %-10s DMS: %-24s since %s%s UTC%s" % (short(c["channel"]), v, want, "before " if start == first else "", when(start), "" if still else "; back within the limit now"))
+    if any(conds[k]["category"] == "Pressure" and pressure_margin(conds[k]["channel"]) != 1 for k, _, _, _ in new):
+        lines += ["", "A gauge pressure is told from %g x the DMS limit, to warn before the DMS; the peak of a gas analyser only above its limit." % PRESSURE_MARGIN]
     if known:
         lines += ["", "Still out, told before: " + ", ".join("%s = %s" % (short(conds[k]["channel"]), v) for k, _, v, _ in known) + "."]
     lines += ["", "Conditions shelved in the DMS are left out (read every 5 min). At most %d such mails a day; what breaks after" % MAX_A_DAY,

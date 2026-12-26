@@ -183,7 +183,7 @@ def link(task, chapter, mine, read):
         " Equipment: %s." % ", ".join(read[e["id"]]["equipment"]) if read[e["id"]]["equipment"] else "",
         " Expected: %s" % read[e["id"]]["effect"] if read[e["id"]]["effect"] else "") for e in mine[:60]]
     got = llm.chat(LINK_SYSTEM, "CHAPTER OF THE TASK %s\n%s\n\n==========\n\nLOGBOOK ENTRIES THAT CONCERN THIS TASK\n%s" % (
-        task, chapter[:30000], "\n".join(lines)), LINK_SCHEMA, timeout=900)
+        task, chapter[:20000], "\n".join(lines)), LINK_SCHEMA, timeout=840, think=False)     # the server cuts at 15 min
     if got is None:
         return None
     ids = {e["id"] for e in mine}

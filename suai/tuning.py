@@ -207,6 +207,12 @@ def check(cat, file, key, field, new, person=False):
     return ""
 
 
+def follows_dms(channel):
+    """True when the DMS has an alarm limit on this channel (not shelved, not a sensor-range check)."""
+    from . import dms
+    return any(not l["shelved"] and l["flag"] not in dms.SANITY for l in dms.limits(channel))
+
+
 def less_sensitive(cat, file, key, field, new):
     c = cat[(file, key, field)]
     return (new > c["value"]) == (c["less"] == "higher")
@@ -218,8 +224,18 @@ def propose(db, file, key, field, new, basis="", source="thor", now=None, cat=No
     new = _num(new)
     if check(cat, file, key, field, new, person=source == "person"):
         return None
+    if source != "person" and file == "status_rules.csv" and follows_dms(key) and less_sensitive(cat, file, key, field, new):
+        return None                                # SuAI follows the DMS: it does not propose to be less strict than it
     if db.execute("SELECT 1 FROM tunings WHERE file=? AND key=? AND field=? AND new=?", (file, key, field, new)).fetchone():
         return None
+    if source != "person":                         # one proposal waiting for a limit: brought up to date, not one more a day
+        row = db.execute("SELECT id FROM tunings WHERE file=? AND key=? AND field=? AND state='proposed' AND source=? ORDER BY id DESC",
+                         (file, key, field, source)).fetchone()
+        if row:
+            db.execute("UPDATE tunings SET old=?, new=?, basis=?, created=? WHERE id=?",
+                       (cat[(file, key, field)]["value"], new, basis, now or time.time(), row[0]))
+            db.commit()
+            return None
     c = db.execute("INSERT INTO tunings (file, key, field, old, new, basis, state, source, created) VALUES (?,?,?,?,?,?,?,?,?)",
                    (file, key, field, cat[(file, key, field)]["value"], new, basis, "proposed", source, now or time.time()))
     db.commit()

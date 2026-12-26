@@ -17,7 +17,10 @@ import urllib.request
 URL = os.environ.get("SUAI_LLM_URL", "http://127.0.0.1:11434")
 MODEL = os.environ.get("SUAI_LLM_MODEL", "")
 KEEP = os.environ.get("SUAI_LLM_KEEP", "24h")
-MAX_REPORT = 60000          # characters of report given to the model
+MAX_REPORT = 30000          # characters of report given to the model: with the layout, the habits and the notes the question
+                            # must leave room for the answer (60000 filled the 32768 tokens on 21 Dec 2026: answer cut, lost)
+MAX_HABITS = 10000
+LAST = {}                   # how the last question ended: prompt tokens, answer tokens, reason ("length": cut), error
 TASKS = ("VACUUM", "CLEAN ROOMS", "O2 SENSORS", "NITROGEN TANKS", "POWER SUPPLIES (UPS)", "AIR CONDITIONING (HVAC)")
 
 SYSTEM = """You assist the people in charge of the vacuum system and of the infrastructure of a gravitational-wave interferometer.
@@ -100,10 +103,24 @@ def dated_value(text):
     return bool(re.search(r"\d", rest))
 
 
-def material(report, habits, known, pending, refused, previous, limits=""):
-    parts = ["REPORT OF THE PERIOD (written by the supervisor program)\n" + report[:MAX_REPORT]]
-    if len(report) > MAX_REPORT:
-        parts[0] += "\n[report cut here: %d more characters]" % (len(report) - MAX_REPORT)
+def shorten(report, size):
+    """The report within `size` characters, every task keeping its share: the head and each chapter are cut at their
+    end (the alerts and the open findings come first in a chapter), what a short chapter leaves goes to the others."""
+    if len(report) <= size:
+        return report
+    parts = re.split(r"(?=\n={78}\n[A-Z][^\n]*\n={78}\n)", report)
+    left, out = size, [None] * len(parts)
+    for i in sorted(range(len(parts)), key=lambda i: len(parts[i])):       # the short ones first: they fit whole
+        share = left // (len(parts) - sum(o is not None for o in out))
+        p = parts[i]
+        out[i] = p if len(p) <= share else p[:max(share - 60, 0)].rsplit("\n", 1)[0] + "\n[chapter cut here: %d more characters]" % (len(p) - share + 60)
+        left -= len(out[i])
+    return "".join(out)
+
+
+def material(report, habits, known, pending, refused, previous, limits="", size=None):
+    parts = ["REPORT OF THE PERIOD (written by the supervisor program)\n" + shorten(report, size or MAX_REPORT)]
+    habits = habits if len(habits or "") <= MAX_HABITS else habits[:MAX_HABITS].rsplit("\n", 1)[0] + "\n[cut]"
     from . import layout
     plan = layout.text()
     if plan:
@@ -131,16 +148,23 @@ def chat(system, text, schema, timeout=1800, ctx=32768, on_text=None, think=None
     if think is not None:
         body["think"] = think
     req = urllib.request.Request(URL + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    LAST.clear()
+    note = lambda j: LAST.update(prompt=j.get("prompt_eval_count"), answer=j.get("eval_count"), reason=j.get("done_reason"))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             if on_text is None:
-                content = json.load(r)["message"]["content"]
+                j = json.load(r)
+                note(j)
+                content = j["message"]["content"]
             else:
                 pieces = []
                 for line in r:                                  # one JSON object per line
                     if not line.strip():
                         continue
-                    piece = json.loads(line).get("message", {}).get("content", "")
+                    j = json.loads(line)
+                    if j.get("done"):
+                        note(j)
+                    piece = j.get("message", {}).get("content", "")
                     if piece:
                         pieces.append(piece)
                         try:
@@ -149,14 +173,22 @@ def chat(system, text, schema, timeout=1800, ctx=32768, on_text=None, think=None
                             on_text = lambda _p: None
                 content = "".join(pieces)
         got = json.loads(content)
-    except Exception:
+    except Exception as exc:
+        LAST.setdefault("error", str(exc)[:160])
         return None
     return got if isinstance(got, dict) else None
 
 
-def ask(text, timeout=1800):
+def why_not():
+    """Why the last question got no usable answer, in plain words."""
+    if LAST.get("reason") == "length":
+        return "its answer was cut: the question took %s of the %d tokens it can hold" % (LAST.get("prompt") or "?", 32768)
+    return "it gave no usable answer (%s)" % (LAST.get("error") or "no reason given")
+
+
+def ask(text, timeout=1800, think=None):
     """Send the material to the local model. Returns (synthesis, proposals, tunings) or None when it cannot answer."""
-    got = chat(SYSTEM, text, SCHEMA, timeout)
+    got = chat(SYSTEM, text, SCHEMA, timeout, think=think)
     if got is None:
         return None
     props = [p for p in got.get("proposals", []) if isinstance(p, dict) and p.get("task") in TASKS and p.get("item") and p.get("text")]
