@@ -219,3 +219,11 @@ def test_counter_errors_mailed_after_30_min_and_return_not_mailed(tmp_path):
     assert len(got) == 1 and got[0][0] == "[SuAI] Particle counter 1500W PC4 (SQZ Lab): FLOW ERROR"
     assert "flow reading did not change (2690" in got[0][1] and "return to OK is not mailed" in got[0][1]
     assert at(400) == [] and at(510) == [] and at(599) == []       # once; back to OK: no mail
+
+
+def test_a_fixed_counter_named_in_the_logbook_is_not_a_mobile_one():
+    from suai import cleanwatch as cw
+    items = [{"id": 1, "start": 10.0, "text": "North arm power cut", "body": "lost the NAB meters, the 1500N particle counter and the RGA"},
+             {"id": 2, "start": 20.0, "text": "NI tower", "body": "mobile particle counter put under the hood"}]
+    assert len(cw.mobile_mentions(items, 0, 100)) == 2
+    assert [x.split()[0] for x in cw.mobile_mentions(items, 0, 100, cw.MOBILE_ONLY)] == ["#2"]

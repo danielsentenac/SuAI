@@ -147,7 +147,7 @@ def safe_channels():
 
 def meaning(category, values):
     """The values of a status rule in words, from the meanings SuAI knows (suai.status.VALUES): for a valve
-    ["0", "3", "4", ...] -> "moving (0), communication error (3), in fault (4, 5, 6, 7)". '' when one value is unknown."""
+    ["0", "3", "4", ...] -> "moving, or status not connected (0); communication error (3); in fault (4, 5, 6, 7)". '' when one value is unknown."""
     from . import status
     known = status.VALUES.get(category, {})
     if not values or any(v not in known for v in values):

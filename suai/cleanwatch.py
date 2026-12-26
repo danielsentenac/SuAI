@@ -511,12 +511,17 @@ def mobile_status(store, mobile, t0, t1):
     return out
 
 
-def mobile_mentions(items, t0, t1):
-    """Logbook slots and entries of the period that speak of a particle counter: the experts say there where a mobile one was put."""
+MOBILE_ONLY = re.compile(r"mobile (particle[ -]?)?counter|portable (particle[ -]?)?counter|\bMOB ?[123]\b|PCOUNTER ?MOB|\bmobile PC\b", re.I)
+
+
+def mobile_mentions(items, t0, t1, words=MOBILE_WORDS):
+    """Logbook slots and entries of the period that speak of a particle counter: the experts say there where a mobile one was put.
+    With words=MOBILE_ONLY, only those that name a mobile counter: 'the 1500N particle counter' of an entry on a power
+    cut is a fixed one (entry 70473, 25 Dec 2026, was told as a mobile counter used without being connected)."""
     out = []
     for it in items:
-        if t0 <= it["start"] < t1 and MOBILE_WORDS.search(it["text"] + " " + it.get("body", "")):
-            hit = MOBILE_WORDS.search(it["text"] + " " + it.get("body", ""))
+        if t0 <= it["start"] < t1 and words.search(it["text"] + " " + it.get("body", "")):
+            hit = words.search(it["text"] + " " + it.get("body", ""))
             text = it["text"] + " " + it.get("body", "")
             out.append("#%d %s %s" % (it["id"], time.strftime("%d %b %H:%M", time.gmtime(it["start"])).lstrip("0"),
                                       " ".join(text[max(0, hit.start() - 80):hit.end() + 120].split())))
@@ -729,7 +734,8 @@ def anomalies(events, hall, levels, rooms):
         top = max(ev, key=lambda e: max(v[1] for sizes in e["particles"].values() for v in sizes.values()))
         out.append((3, ev[0]["start"], "%s: %d particle rises with no pressure dip, %d of them with a logbook mention of the area that day or the %d days after; the largest on %s UTC (%s).%s"
                     % (name(room), len(ev), sum(bool(e.get("logbook") or e.get("later")) for e in ev), LATER,
-                       when(top["start"]).lstrip("0"), _short(top["particles"]), _log(top))))
+                       when(top["start"]).lstrip("0"), _short(top["particles"]),
+                       _log(top) if top.get("logbook") or top.get("later") else "")))     # "no mention" is already said by the count
     return sorted(out, key=lambda x: (x[0], x[1]))
 
 

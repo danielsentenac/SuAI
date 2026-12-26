@@ -221,7 +221,7 @@ NOUN = {"Valve": "valve", "TurboBox": "turbo pump controller", "TurboBoxTemp": "
         "Heating (SICEM)": "bake-out heating", "Compressor": "compressor", "Compress Air": "compressed air", "Boiler": "boiler", "Chilled water": "chilled water", "Air compressor": "air compressor", "Room": "room", "Air handling": "air handling", "Pump state": "state of pump", "Temperature": "temperature", "Clean-room air": "clean room", "Fuel": "fuel", "RGA": "RGA",
         "Instrument com": "communication with", "Rack": "rack", "Safety action": "safety action"}
 VALUES = {
-    "Valve": {"0": "moving", "1": "open", "2": "closed", "3": "communication error", "4": "moving, in fault", "5": "open, in fault",
+    "Valve": {"0": "moving, or status not connected", "1": "open", "2": "closed", "3": "communication error", "4": "moving, in fault", "5": "open, in fault",
               "6": "closed, in fault", "7": "communication error, in fault"},
     "Rack": {"-1": "communication error", "-2": "communication error"},
     "Golden": {"0": "FAILURE, not in its reference state", "-1": "a channel is missing"},

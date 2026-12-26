@@ -151,10 +151,14 @@ def present_state(data, rows):
             ev = []
         finally:
             con.close()
-    last = {}                                                      # the latest event of each channel
-    for e in ev:
-        if e[1] not in last or e[4] > last[e[1]][4]:
-            last[e[1]] = e
+    per = {}                                                       # the events of each channel, oldest first
+    for e in sorted(ev, key=lambda e: e[4]):
+        per.setdefault(e[1], []).append(e)
+
+    def at(c, t):
+        """The event of channel c the alert of time t speaks of: the last one begun by then (a unit that failed again
+        later is another event, with its own alert)."""
+        return next((e for e in reversed(per.get(c, [])) if e[4] <= t + 5), None)
     for i, (t, subject, _st) in enumerate(rows):
         s = subject.replace("[SuAI] ", "", 1)
         if s.startswith("Channel servlet frozen"):
@@ -165,19 +169,21 @@ def present_state(data, rows):
             out[i] = "running"
             continue
         task = alertlog.task_of(subject)
-        chans = {e[1] for e in ev if e[6] is not None and abs(e[6] - t) <= 5 and instability.task_of(e[1], e[2]) == task}
+        told = {e[1]: e for e in ev if e[6] is not None and abs(e[6] - t) <= 5 and instability.task_of(e[1], e[2]) == task}
+        chans = set(told)
         if not chans:                                              # named in the subject: a channel, or a unit (CB_UPS1)
             words = set(re.findall(r"[A-Z][A-Z0-9_]{3,}", s))
-            chans = {c for c in last if c in words or any(c.startswith("INF_%s_" % w) for w in words)}
-            chans = {c for c in chans if last[c][4] <= t + 5}
+            chans = {c for c in per if c in words or any(c.startswith("INF_%s_" % w) for w in words)}
+            chans = {c for c in chans if at(c, t)}
             com = {c for c in chans if c.endswith(("COM_ST", "COMST", "RackStatus"))}
             if com and "communicat" in s:                          # a unit that does not answer: its link, not its values
                 chans = com
         if not chans:
             continue
-        still = sorted(c for c in chans if last[c][5] is None)
+        told = {c: told.get(c) or at(c, t) for c in chans}
+        still = sorted(c for c in chans if told[c][5] is None)
         if not still:
-            out[i] = "over since %s UTC" % stamp(max(last[c][5] for c in chans), "%d %b %H:%M")
+            out[i] = "over since %s UTC" % stamp(max(told[c][5] for c in chans), "%d %b %H:%M")
         elif len(still) == len(chans):
             out[i] = "<b>still present</b>" + (" (all %d)" % len(chans) if len(chans) > 1 else "")
         else:
@@ -199,7 +205,8 @@ def alerts_card(data, name, t0, now):
     note = ('<p class="small">Alerts are kept since %s; earlier ones are not listed.</p>' % stamp(first)) if first > t0 else ""
     note += '<p class="small">What sends a mail for this task, and its thresholds: <a href="../../email_rules.html#%s">Email rules</a>.</p>' % (
         {"vacuum": "vacuum", "cleanrooms": "cleanrooms", "safety": "safety", "power": "power", "hvac": "hvac"}.get(name, ""))
-    return '<section class="card" id="alerts"><h2>Alerts sent by mail, %s to %s</h2>%s%s</section>\n' % (
+    wrap = "<style>#alerts table.list td{white-space:normal;overflow-wrap:anywhere} #alerts table.list td.d{white-space:nowrap}</style>"
+    return wrap + '<section class="card" id="alerts"><h2>Alerts sent by mail, %s to %s</h2>%s%s</section>\n' % (
         stamp(t0, "%d %b"), stamp(now, "%d %b %Y"),
         '<table class="list">%s</table>' % body if rows else "<p>None.</p>", note)
 

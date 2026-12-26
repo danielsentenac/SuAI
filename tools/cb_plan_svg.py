@@ -10,7 +10,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-from suai import cleanwatch, site  # noqa: E402
+from suai import cleanwatch, site, statuswatch  # noqa: E402
 from suai.store import Store  # noqa: E402
 
 ap = argparse.ArgumentParser(description="Clean-room plan with the pressures and particle counts of one period (default: the last 7 full days).")
@@ -252,8 +252,9 @@ for d in mobile:
         span = "%s to %s UTC" % (stamp(d["first"]), stamp(d["last"]))
         found.append((3, d["first"], "%s in use, %s (%d min connected). Logbook: %s" % (d["name"], span, d["minutes"], " | ".join(mentions[:3]) + "\u2026")) if mentions
                      else (2, d["first"], "%s in use, %s (%d min connected), but no logbook entry of the period says where it was placed." % (d["name"], span, d["minutes"])))
-if mentions and not any(d["used"] for d in mobile):
-    found.append((3, t0, "The logbook speaks of a particle counter while no mobile counter was connected: %s\u2026" % " | ".join(mentions[:3])))
+named = cleanwatch.mobile_mentions(items_all, t0, t1, cleanwatch.MOBILE_ONLY)     # a fixed counter named in an entry is not one
+if named and not any(d["used"] for d in mobile):
+    found.append((3, t1, "The logbook speaks of a mobile particle counter while none was connected in the period: %s\u2026" % " | ".join(named[:3])))
 # fixed counters in instrument error now (flow, laser...): they do not count properly
 _end = t1 if (args.end or args.end_time) else time.time()
 for d in cleanwatch.counter_states(Store(args.status_data or args.data),
@@ -453,6 +454,28 @@ pc_rows = ""
 for st, label, pcs in STATIONS:
     r = rack(st, pcs)
     pc_rows += rack_row(label, r, len(pcs)) + "".join(counter_row(st, i, r) for i in pcs)
+
+
+def lone_counter(st, label, where):
+    """The row of a counter that has no rack programme (1500 N clean room: one counter read alone): how long its
+    link was normal in the period, from its rack status. It is mailed when it stops communicating, so it has its row."""
+    got = Store(args.status_data or args.data).read_minutes(["VAC_PCOUNTER%s_RackStatus" % st], t0, t1)
+    rk = np.asarray(got["mean"], float)[:, 0] if len(got["t"]) else np.array([])
+    seen = np.isfinite(rk)
+    if not seen.any():
+        return '<tr class="rack"><th>%s</th><td>%s</td><td class="num">–</td><td class="num">–</td><td>%s</td><td class="small">no data from the counter</td></tr>\n' % (label, where, pill("note", "no data"))
+    bad = seen & (np.abs(rk) >= 0.5)
+    total = max(1.0, (t1 - t0) / 60.0)                           # a minute without any reading is not a normal one
+    good = float((seen & ~bad).sum())
+    ok = min(100.0, 100.0 * good / total)
+    tt = np.asarray(got["t"], float)
+    note = "not communicating or without data for %s%s" % (statuswatch._dur(60.0 * (total - good)),
+                                                           ", first on %s UTC" % stamp(tt[bad][0]) if bad.any() else "") if ok < 99 else ""
+    return '<tr class="rack"><th>%s</th><td>%s</td><td class="num">–</td><td class="num">–</td><td>%s <span class="small" style="display:block">link normal %.0f %%</span></td><td class="small">%s</td></tr>\n' % (
+        label, where, pill("good", "communicating") if ok >= 99 else pill("warn", "partly") if ok >= 50 else pill("crit", "not communicating"), ok, note)
+
+
+pc_rows += lone_counter("1500N", "1500 N building", "one counter, 1500 N clean room: read alone, no rack programme")
 tables = '''<div class="tables">
     <section class="card">
       <h2>Differential-pressure sensors</h2>
@@ -483,7 +506,7 @@ tables = '''<div class="tables">
 if wx is not None:
     k1 = names.index("VAC_DELTAP1_PRESSURE")
     by_speed, by_dir = cleanwatch.hall_by_wind(tm[week], m["mean"][week, k1] * 1000, m["min"][week, k1] * 1000, m["max"][week, k1] * 1000, wx)
-    pa = lambda v: ("%+.0f Pa" % v).replace("-", "\u2212")
+    pa = lambda v: "0 Pa" if abs(v) < 0.5 else ("%+.0f Pa" % v).replace("-", "\u2212")
     row = lambda r: "          <tr><td>%s</td><td class=\"num\">%d</td><td class=\"num\">%s</td><td class=\"num\">%.0f Pa</td></tr>\n" % (r[0], r[1], pa(r[2]), r[3])
     strong = int((wx["wind"] >= cleanwatch.WIND_STRONG).sum() / 60)
     head = "Temperature %.0f to %.0f \u00b0C (mean %.0f). Wind: mean %.0f km/h, strongest gust %.0f km/h, %d h at %d km/h or more." % (

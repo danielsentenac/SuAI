@@ -23,7 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from suai import gaugetrend, leakwatch, o2watch, pressurewatch, site, siteevents, tanks, ups  # noqa: E402
 from suai import hvac as hvac_task  # noqa: E402
-from suai import status, statuswatch  # noqa: E402
+from suai import instability, status, statuswatch  # noqa: E402
 from suai.store import Store  # noqa: E402
 
 esc = html.escape
@@ -311,6 +311,8 @@ def vacuum(args):
     if "detail" in [c[1] for c in con.execute("PRAGMA table_info(events)")]:
         cols += ("detail",)
     events = [dict(zip(cols, r)) for r in con.execute("SELECT %s FROM events WHERE end IS NULL OR end>=?" % ", ".join(cols), (t0,))]
+    absent = instability.not_installed(str(ROOT / "config" / "not_installed.txt"))
+    events = [e for e in events if not e["channel"].startswith(absent)]      # stations not installed: nothing to report
     first = con.execute("SELECT value FROM meta WHERE key='first_poll'").fetchone()
     first = float(first[0]) if first else t0
     open_ev = {e["channel"]: e for e in events if e["end"] is None}
@@ -532,10 +534,9 @@ def vacuum(args):
     # --- anomalies
     items = []
     for r in leaks:
-        p = rga_place.get(r["prefix"])
-        if p and r["status"] in ("alarm", "rising"):
+        if r["status"] in ("alarm", "rising"):          # every analyser of the leak watch, drawn on a plan or not
             items.append((1, 0, "%s, RGA: %s" % (r["label"], r["text"]), LEAK))
-        elif p and r["status"] in ("stuck", "silent"):
+        elif r["status"] in ("stuck", "silent"):
             items.append((2, 0, "%s, RGA: %s" % (r["label"], r["text"]), LEAK))
     pfile = pathlib.Path(args.data) / "pressure.sqlite"
     if pfile.exists():
@@ -548,7 +549,7 @@ def vacuum(args):
         if s["high"] is not None and v not in ("TUBEN", "TUBEW"):
             items.append((2, 0, "%s is %s (%.2g mbar)." % (place_name(v), pressurewatch.operation(s["high"]), s["high"]), PRES))
         elif s["seen"] and not s["valid"] and not s["wrong"]:
-            items.append((2, now, "%s: none of its %d gauges gives a valid reading." % (place_name(v), s["n"]), PRES))
+            items.append((2, now, ("%s: its only gauge gives no valid reading." % place_name(v)) if s["n"] == 1 else "%s: none of its %d gauges gives a valid reading." % (place_name(v), s["n"]), PRES))
         if re.match(r"T\d", v) or not v.startswith("TUBE"):
             for p, g in s["wrong"]:
                 items.append((2, now, "%s: gauge %s (%s) says it is valid and reads %.1e mbar%s. A cold cathode cannot read there: gauge in error." % (
@@ -618,7 +619,7 @@ def vacuum(args):
     body += '<div class="pair"><figure><h2>North End building</h2>%s</figure><figure><h2>West End building</h2>%s</figure></div>' % (
         svg(480, 450, "Vacuum volumes, separation valves and instruments of the North End building", ne),
         svg(480, 270, "Vacuum volumes, separation valves and instruments of the West End building", we))
-    body += '<figure><h2>North and West tunnels</h2>%s<figcaption>The 3 km tubes with their pumping stations, by distance from the Central Building. Under each station: the hot-cathode reading (Ga4) in mbar when it measures, otherwise the lowest cold cathode, then its instruments. At 1500 m West only the RGA on the main tube is shown; the cryogenic and small-tube experiments there, the 1500 N lab and the squeezing line along the North tunnel are left out.</figcaption></figure>' % (
+    body += '<figure><h2>North and West tunnels</h2>%s<figcaption>The 3 km tubes with their pumping stations, by distance from the Central Building. Under each station: the hot-cathode reading (Ga4) in mbar when it measures, otherwise the lowest cold cathode, then its instruments. At 1500 m West only the RGA on the main tube is shown; the cryogenic and small-tube experiments there, the 1500 N lab and the squeezing line along the North tunnel are left out. The 300 m stations of both tunnels and the 0 m station West are not installed: drawn dashed, nothing is reported for them.</figcaption></figure>' % (
         svg(1060, 400, "Pumping stations of the North and West tunnels with their pressures and instrument statuses", tun))
     tfile = pathlib.Path(args.data) / "gaugetrend.sqlite"
     if tfile.exists():                                          # evolution of the link gauges over three months
@@ -782,7 +783,7 @@ def safety(args):
                     else:
                         when = ", last on %s UTC" % stamp(tt[nz][-1])
                     items.append((1 if c in ("ALARM", "SIREN_ST", "GSS_ALRM_ST") else 2, 0, "%s: %s %s%s." % (
-                        title, label, "is on now (value %d), seen on for %d min of the period covered by the buffer" % (last, on) if last != 0 else "was on for %d min in the period" % on, when), SYST))
+                        title, label, "is on now (value %d), seen on for %s of the period covered by the buffer" % (last, duration_min(on)) if last != 0 else "was on for %d min in the period" % on, when), SYST))
         x = 30
         for label, value, state in sysline:
             inner += dot(x + 6, 28, state) + txt(x + 18, 32, "%s: %s" % (label, value), 12, "start", state == "bad", COLOR[state] if state == "bad" else "currentColor")
@@ -958,6 +959,7 @@ def power(args):
     suffixes = ["UBCL", "RBT", "COM_ST"] + [f[0] for f in UPS_FLAGS]
     d = Data(Store(args.data), ["INF_%s_%s" % (u["name"], s) for u in units for s in suffixes], now, days)
     items, rows = [], {}
+    brief = {}                                       # units on battery for a minute or two at the same moment
     for u in units:
         ch = lambda s: "INF_%s_%s" % (u["name"], s)
         where = "%s, %s" % (PLACE_NAME.get(u["place"], "Squeezing line %s m" % u["place"][1:] if u["place"] in SQZ_LINE else
@@ -981,6 +983,10 @@ def power(args):
         rbt0, rbt1 = (rbt0, rbt1) if np.isfinite(rbt0) and np.isfinite(rbt1) else (None, None)
         if onb or nom:
             k = np.where((d.col(ch("BATTERY_WORK_ST"), "max") == 1) | (d.col(ch("INPUT_MAIN_ST"), "min") == 0))[0]
+            short = max(onb, nom) <= 2 and not (cmin is not None and cmin < ups.CHARGE_DROP)
+            if short:                                             # a dip of a minute: told once for all its units
+                brief.setdefault(int(d.t[k[-1]]) // 120, []).append((d.t[k[-1]], where, onb, nom))
+        if (onb or nom) and not short:
             items.append((1, d.t[k[-1]], "%s: %d min on battery, %d min without input mains in the period, last on %s UTC%s." % (
                 where, onb, nom, stamp(d.t[k[-1]]), "; charge went down to %.0f %% on %s UTC" % (cmin, stamp(cmin_at)) if cmin is not None and cmin < ups.CHARGE_DROP else ""), MAINS))
         elif cmin is not None and cmin < ups.CHARGE_DROP:         # a few points are the reading, not a discharge
@@ -988,8 +994,9 @@ def power(args):
                 where, cmin, stamp(cmin_at)), MAINS))
         if rbt0 and rbt1 and abs(rbt1 - rbt0) / rbt0 >= 0.15:
             when = ups.change_at(np.asarray(d.t, float), y, rbt0, rbt1)
-            items.append((2 if rbt1 < rbt0 else 3, when or now, "%s: remaining battery time (daily median) went from %.0f to %.0f min (%+.0f %%)%s." % (
-                where, rbt0, rbt1, 100 * (rbt1 - rbt0) / rbt0, " on %s UTC" % stamp(when) if when else " in the period"), AUTONOMY))
+            items.append((2 if rbt1 < rbt0 else 3, when or now, "%s: remaining battery time (daily median) went from %.0f to %.0f min (%+.0f %%)%s%s." % (
+                where, rbt0, rbt1, 100 * (rbt1 - rbt0) / rbt0, " on %s UTC" % stamp(when) if when else " in the period",
+                "" if rbt1 < rbt0 else ": a longer time, as with a lower load behind the UPS; no fault"), AUTONOMY))
         if charge is None or (com is not None and round(com) != 0):
             since = ""
             c = d.col(ch("COM_ST"))
@@ -1006,6 +1013,15 @@ def power(args):
         tip = "%s (%s%s): %s" % (where, u["name"], ", " + u["label"] if u["label"] else "",
                                  "no answer" if charge is None else "charge %.0f %%, remaining %.0f min%s" % (charge, rbt or 0, "".join("; " + w for _, w in why)))
         rows[u["name"]] = {"state": state, "charge": charge, "rbt": rbt, "tip": tip, "where": where, "onb": onb, "nom": nom, "cmin": cmin, "rbt0": rbt0, "rbt1": rbt1}
+
+    for group in brief.values():
+        if len(group) == 1:
+            t, where, onb, nom = group[0]
+            items.append((1, t, "%s: %d min on battery, %d min without input mains in the period, last on %s UTC." % (where, onb, nom, stamp(t)), MAINS))
+        else:                                                    # the same minute on several units: one dip of the mains, one line
+            t = max(g[0] for g in group)
+            items.append((1, t, "%d UPS on battery for a minute or two together on %s UTC, a short dip of the mains: %s." % (
+                len(group), stamp(t), "; ".join(g[1] for g in group)), MAINS))
 
     at = {}
     for u in units:
@@ -1276,7 +1292,7 @@ def plant_card(args, now, days):
             mark = '<svg width="16" height="16" viewBox="0 0 16 16">%s</svg>' % loop_chip(1, 8, {"label": ""}, {"state": state, "text": "", "tip": ""})
             n = lambda x: "–" if x is None else "%.1f" % x
             trs += "<tr><td>%s</td><td>%s%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
-                mark, esc(r["label"]), note, r["channel"], n(v), n(lo), n(hi))
+                mark, esc(re.sub(r" (low|high)$", r" (\1 limit)", r["label"])), note, r["channel"], n(v), n(lo), n(hi))   # "... water out low" is the name of a rule, not a state
         out += '<h3>%s</h3><div class="scroll"><table class="list"><thead><tr><th></th><th>Reading</th><th>Channel</th><th class=n>Now</th><th class=n>Lowest</th>' \
                '<th class=n>Highest</th></tr></thead><tbody>%s</tbody></table></div>' % (esc(cat), trs)
     return '<section class="card" id="plant"><h2>Plant: boilers, chilled water, compressed air, rooms</h2>%s<p class="small">Read from the infrastructure monitoring ' \
@@ -1379,7 +1395,7 @@ def hvac(args):
     g += box(AX - 240, AY - 40, 340, "CEB", 2, sub="Eurotherm") + box(734, 780, 350, "MCB", 2, sub="Eurotherm")
     g += box(14, 780, 350, "INJ", 2, sub="BACnet") + box(374, 780, 350, "DET", 2, sub="BACnet")
     g += box(734, 892, 190, "OPT", sub="Eurotherm") + box(934, 892, 250, "COB", sub="Eurotherm")
-    g += '<line x1="380" y1="%d" x2="380" y2="%d" stroke="var(--line)" stroke-width="1.4"/>' % (AY - 66, AY) + box(220, AY - 330, 300, "WAB", 2, sub="BACnet 2")
+    g += '<line x1="380" y1="%d" x2="380" y2="%d" stroke="var(--line)" stroke-width="1.4"/>' % (AY - 66, AY) + box(170, AY - 330, 350, "WAB", 2, sub="BACnet 2")
     g = g.replace(">1500 W building (clean rooms)<", ">1500 W clean rooms<").replace(">Squeezing end bench (FCEB)<", ">SQZ end bench<").replace(">Squeezing input bench (FCIB)<", ">SQZ input bench<").replace(">Mode Cleaner building<", ">Mode Cleaner<")
     figure = '<figure><h2>Air conditioning on the site</h2>%s<figcaption>Schematic, not to scale. One mark per regulation loop: measured value / setpoint, then the output of its regulator in per cent. ' \
              'A line without setpoint is a value that is only read. The injection and detection laboratories are in the Central Building. State on %s UTC.</figcaption></figure>' % (
