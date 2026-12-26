@@ -119,6 +119,7 @@ class Tracker:
 
     def update(self, t, rules, values):
         """values: dict channel -> raw value. Returns the list of (what, rule, kind, value) changes."""
+        from . import status
         fresh = self.first_poll is None
         if fresh:
             self.first_poll = t
@@ -135,6 +136,8 @@ class Tracker:
                 new = not seeding
             v = values.get(r["channel"])
             b = breaks(r["rule"], v, r.get("limit", ""))
+            if b and r.get("category") == "TurboSpeed" and status.standby_speed(r["channel"], v, r.get("limit"), values):
+                b = False                         # a pump put in standby turns slower on purpose
             kind = "nodata" if b is None else ("anomaly" if b else None)
             sv = None if v is None else str(v)
             if kind == "nodata":
@@ -899,7 +902,9 @@ def watched_channels(rules, gdefs=None):
     """The channels the status watch reads at every pass."""
     from . import golden, mains
     gdefs = golden.load() if gdefs is None else gdefs
-    return sorted(({r["channel"] for r in rules} | {c for conds in gdefs.values() for c, _ in conds}
+    from . import status
+    standby = {status.standby_channel(r["channel"]) for r in rules if r.get("category") == "TurboSpeed"} - {None}
+    return sorted(({r["channel"] for r in rules} | standby | {c for conds in gdefs.values() for c, _ in conds}
                    | set(mains.switch_channels()) | set(mains.channels())) - {mains.SWITCH})  # the switch state is computed here
 
 

@@ -68,3 +68,20 @@ def test_every_condition_added_from_the_dms_is_followed_and_1_or_below_accepts_1
     assert status.breaks(fan["rule"], "0", fan["limit"]) and fan["category"] in sw.HVAC_CATEGORIES      # a stopped fan is no gap
     flow = next(r for r in rules if r["channel"] == "INF_NEB_HEATER_REFL_FLOW")
     assert status.breaks(flow["rule"], "0", flow["limit"]) is False and sw.hvac_after(flow["category"], flow["channel"]) == 30
+
+
+def test_a_turbo_pump_in_standby_is_not_a_break_unless_it_slows_further(tmp_path, monkeypatch):
+    from suai import status
+    table = {"VAC_A_P21_SPEED": [LIM("VAC_A_P21_SPEED", lo=550.0)], "VAC_C_P21_SPEED": [LIM("VAC_C_P21_SPEED", lo=550.0)]}
+    monkeypatch.setattr(dms, "load", lambda *a, **k: table)
+    conds = dmsmail.conditions(RULES)
+    w = dmsmail.Watch(tmp_path / "d.sqlite")
+    values = {"VAC_A_P21_SPEED": "401", "VAC_A_P21STYST": "1", "VAC_C_P21_SPEED": "401", "VAC_C_P21STYST": "0"}
+    for dt in (0, 400, 800):
+        since = w.update(T + dt, conds, values)
+    assert [conds[k]["channel"] for k in since] == ["VAC_C_P21_SPEED"]          # A is in standby, C is not
+    since = w.update(T + 900, conds, dict(values, VAC_A_P21_SPEED="120"))
+    assert sorted(conds[k]["channel"] for k in since) == ["VAC_A_P21_SPEED", "VAC_C_P21_SPEED"]      # standby, but far too slow
+    assert status.standby_speed("VAC_A_P21_SPEED", "401", "550", {"VAC_A_P21STYST": "1"})
+    assert not status.standby_speed("VAC_A_P21_SPEED", "401", "550", {}) and not status.standby_speed("VAC_A_V21ST", "0", "1", {"VAC_A_V21STYST": "1"})
+    assert "VAC_A_P21STYST" in __import__("suai.statuswatch").statuswatch.watched_channels(RULES[:1], {})

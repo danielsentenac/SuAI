@@ -70,6 +70,7 @@ class Watch:
 
     def update(self, now, conds, values):
         """Follow the conditions at this reading. Returns {key: (start, value)} of the breaks going on."""
+        from . import status
         self.first = now if self.first is None else self.first
         for k in [k for k in self.since if k not in conds]:                   # shelved, removed or changed in the DMS
             del self.since[k]
@@ -78,6 +79,8 @@ class Watch:
         for k, c in conds.items():
             v = values.get(c["channel"])
             b = broken(c, v)
+            if b and c["category"] == "TurboSpeed" and status.standby_speed(c["channel"], v, c["lo"], values):
+                b = False                                                     # a pump put in standby turns slower on purpose
             if not b:                                                         # within limits, or no reading (its own mail)
                 self.since.pop(k, None)
                 self.saved.pop(k, None)

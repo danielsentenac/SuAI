@@ -54,6 +54,25 @@ def _num(v):
     return None if math.isnan(x) else x
 
 
+STANDBY_SHARE = 0.5         # a turbo pump in standby turns slower on purpose: its low limit is this share of the usual one
+
+
+def standby_channel(channel):
+    """The standby status of the turbo pump whose speed this channel is (1 = standby on), None for another channel."""
+    return channel[:-len("_SPEED")] + "STYST" if channel.endswith("_SPEED") else None
+
+
+def standby_speed(channel, value, low, values):
+    """True for a speed below its limit that is normal: the pump is in standby (people put it there) and still turns
+    above STANDBY_SHARE of the limit. A pump in standby that slows further, or stops, is still reported."""
+    name, x = standby_channel(channel), _num(value)
+    try:
+        low = float(low)
+    except (TypeError, ValueError):
+        return False
+    return bool(name) and x is not None and _num(values.get(name)) == 1 and x > STANDBY_SHARE * low
+
+
 def breaks(rule, value, limit=""):
     """True if `value` breaks `rule`; None if the value is missing or invalid."""
     s = "" if value is None else str(value).strip()
