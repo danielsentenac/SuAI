@@ -136,8 +136,19 @@ def test_one_note_for_a_group_of_channels(tmp_path):
     _, notes = knowweb.teach(db, tmp_path, "VACUUM", "venting flows", chans, ask=fake)
     assert [n["unknown"] for n in notes] == [False, True]
     report = "  Flow  WI  VAC_CB1_TOWI_AIRFLOW = 2.1\n  Hum  DET  VAC_CB2_TODET_HUMIDITY = 60"
-    i = knowledge.add(db, "VACUUM", "VAC_CB*_TO*_AIRFLOW", "Venting flow of each CB tower.")
+    i = knowledge.add(db, "VACUUM", "VAC_CB*_TO*_AIRFLOW", "Venting flow of each CB tower.", who="Ada")
     out = knowledge.annotate(report, knowledge.notes(db, "accepted")).split("\n")
     assert out[0].endswith("[known: note %d]" % i) and "known" not in out[1]
     props = [{"task": "VACUUM", "item": "VAC_CB*_TO*_AIRFLOW", "text": "flow 2.1 L/s on 18 Dec", "basis": ""}]
     assert llm.checked(props, report, "", absent=[]) == props
+
+
+def test_a_note_and_a_decision_always_hold_the_name_of_a_person(tmp_path):
+    import pytest
+    db = knowledge.open_db(tmp_path)
+    with pytest.raises(ValueError):
+        knowledge.add(db, "VACUUM", "VAC_X", "a fact without a name")
+    i = knowledge.add(db, "VACUUM", "VAC_X", "a fact from the model", source="thor")
+    with pytest.raises(ValueError):
+        knowledge.decide(db, [i], "accepted")
+    assert knowledge.decide(db, [i], "accepted", who="Ada") == 1 and knowledge.notes(db)[0]["who"] == "Ada"

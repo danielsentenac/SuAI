@@ -261,9 +261,9 @@ def test_knowledge_habits_notes_and_report_marks(tmp_path):
     line = "    Valve  V72 TOWERBS  VAC_TOWERBS_V72ST = 0 (moving)   for at least 4 days"
     assert knowledge.annotate(line, knowledge.notes(db, "accepted")) == line          # a proposal changes nothing
     assert "WAITING FOR YOUR DECISION (1)" in knowledge.chapter(db)
-    assert knowledge.decide(db, [i], "accepted") == 1
+    assert knowledge.decide(db, [i], "accepted", who="Ada") == 1
     assert knowledge.annotate(line, knowledge.notes(db, "accepted")).endswith("[known: note %d]" % i)
-    j = knowledge.add(db, "VACUUM", "PR tower", "Gd1 is in sensor error; Gc1 gives the state")
+    j = knowledge.add(db, "VACUUM", "PR tower", "Gd1 is in sensor error; Gc1 gives the state", who="Ada")
     assert [n["state"] for n in knowledge.notes(db)] == ["accepted", "accepted"] and j
     props = [{"task": "VACUUM", "item": "VAC_INVENTED_ST", "text": "x = 2 on 14 Dec", "basis": ""},
              {"task": "VACUUM", "item": "VAC_X_ST", "text": "reads 0 since 14 Dec", "basis": ""},

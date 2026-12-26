@@ -106,7 +106,7 @@ The supervisor keeps what it learns in `knowledge.sqlite`, next to its data. Two
 - **Habits**, by code (`suai/knowledge.py`): after every report, for each status, in which weeks it left its
   normal value, how often and for how long.
 - **Notes**: facts about the tasks, in sentences. A person adds one with
-  `python3 -m suai.knowledge add --task VACUUM --item CHANNEL "text"`. The language model proposes others.
+  `python3 -m suai.knowledge add --who "Your Name" --task VACUUM --item CHANNEL "text"`. The language model proposes others. Every note and every decision holds the name of a person.
   A proposal changes nothing until a person accepts it (`accept N`, `refuse N`); lines of a report that name
   the channel of an accepted note are marked `[known: note N]`.
 

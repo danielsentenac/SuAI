@@ -11,7 +11,7 @@ The language model, when it is installed, reads the week's report, the habits an
 short synthesis for the top of the report and proposes new notes. Without it everything else still works.
 
 Run:  python3 -m suai.knowledge list --data /var/lib/suai
-      python3 -m suai.knowledge accept 3 [4 ...]      refuse 5      add --task VACUUM --item CHANNEL "text"
+      python3 -m suai.knowledge accept 3 [4 ...] --who "Your Name"      refuse 5      add --task VACUUM --item CHANNEL "text"
       python3 -m suai.knowledge learn --data /var/lib/suai           (habits, from the status events)
 """
 import argparse
@@ -151,8 +151,10 @@ def notes(db, state=None):
 
 
 def add(db, task, item, text, source="person", basis="", state=None, now=None, who=None):
-    """Add a note. A person's note is accepted at once; one from the language model waits for a decision.
+    """Add a note. A person's note is accepted at once and holds the name of that person (who), always; one from the language model waits for a decision.
     The same text for the same item is not proposed twice, whatever was decided the first time."""
+    if source == "person" and not (who or "").strip():
+        raise ValueError("a note needs the name of the person who gives it")
     now = now or time.time()
     text = " ".join(text.split())
     if db.execute("SELECT 1 FROM notes WHERE item=? AND lower(text)=lower(?)", (item, text)).fetchone():
@@ -165,6 +167,8 @@ def add(db, task, item, text, source="person", basis="", state=None, now=None, w
 
 
 def decide(db, ids, state, now=None, who=None):
+    if not (who or "").strip():
+        raise ValueError("a decision needs the name of the person who takes it")
     done = 0
     for i in ids:
         done += db.execute("UPDATE notes SET state=?, decided=?, who=? WHERE id=?", (state, now or time.time(), who, i)).rowcount
@@ -215,7 +219,7 @@ def chapter(db, new_ids=()):
         if n["basis"]:
             out.append("          drawn from: %s" % n["basis"])
     if prop:
-        out.append("  To decide, on the supervisor computer:  python3 -m suai.knowledge accept N [N ...]   or   refuse N [N ...]")
+        out.append("  To decide, on the supervisor computer:  python3 -m suai.knowledge accept N [N ...] --who \"Your Name\"   or   refuse N [N ...]")
         out.append("  A proposal changes nothing in the reports until it is accepted.")
     return "\n".join(out) + "\n"
 
@@ -227,16 +231,19 @@ def main():
     p.add_argument("--data", default="/var/lib/suai")
     p.add_argument("--task", default="VACUUM")
     p.add_argument("--item", default="general")
+    p.add_argument("--who", default="", help="your name: every note and every decision holds the name of a person")
     a = p.parse_intermixed_args()
     db = open_db(a.data)
+    if a.cmd in ("accept", "refuse", "add") and not a.who.strip():
+        p.error("--who \"Your Name\" is needed: every note and every decision holds the name of a person")
     if a.cmd == "list":
         print(chapter(db), end="")
         for n in notes(db, "refused"):
             print("  refused: note %d  %s, %s: %s" % (n["id"], n["task"], n["item"], n["text"]))
     elif a.cmd in ("accept", "refuse"):
-        print("%d note(s) %s" % (decide(db, [int(x) for x in a.args], a.cmd + ("ed" if a.cmd == "accept" else "d")), a.cmd + ("ed" if a.cmd == "accept" else "d")))
+        print("%d note(s) %s" % (decide(db, [int(x) for x in a.args], a.cmd + ("ed" if a.cmd == "accept" else "d"), who=a.who), a.cmd + ("ed" if a.cmd == "accept" else "d")))
     elif a.cmd == "add":
-        i = add(db, a.task, a.item, " ".join(a.args))
+        i = add(db, a.task, a.item, " ".join(a.args), who=a.who)
         print("note %s added" % i if i else "already there")
     if a.cmd in ("accept", "refuse", "add"):                # the page shows it at once, as after a decision taken on it
         try:
