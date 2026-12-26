@@ -58,8 +58,9 @@ RGA_WINDOW = 6 * 3600      # an analyser is judged on the readings of its main p
 RGA_MAIN = ("002", "018", "028", "032", "044")   # the peaks that should never read negative (said 26 Dec 2026)
 RGA_OFF = 0.25             # not measuring from this share of negative readings (noise around zero gives a half)
 RGA_ON = 0.05              # measuring again below this share
-RGA_ENOUGH = 30            # readings needed to judge
+RGA_ENOUGH = 50            # readings needed to judge (ten scans of the five peaks)
 NEGATIVE = {}              # analyser -> time since which it is taken as not measuring (kept by the status watch)
+_SCAN = {}                 # analyser -> its main peaks at the last scan counted
 _SEEN = {}                 # analyser -> [(time, main peaks read, of which negative)] over the window
 
 
@@ -88,7 +89,8 @@ def not_measuring(channel, values, now):
     if not seen or seen[-1][0] != now:
         xs = [_num(values.get("%s_%s" % (unit, m))) for m in RGA_MAIN]
         xs = [x for x in xs if x is not None]
-        if xs:
+        if xs and xs != _SCAN.get(unit):          # a new scan: the watch reads faster than the analyser scans
+            _SCAN[unit] = xs
             seen.append((now, len(xs), sum(x < 0 for x in xs)))
         while seen and seen[0][0] <= now - RGA_WINDOW:
             seen.pop(0)

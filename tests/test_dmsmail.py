@@ -103,22 +103,25 @@ def test_an_analyser_whose_main_peaks_are_noise_around_zero_is_not_measuring(mon
     from suai import status
     monkeypatch.setattr(status, "NEGATIVE", {})
     monkeypatch.setattr(status, "_SEEN", {})
+    monkeypatch.setattr(status, "_SCAN", {})
     bs, t = "VAC_TOWERBS_RGAGd4_", 1_000_000.0
     assert status.analyser(bs + "018") == "VAC_TOWERBS_RGAGd4" and status.analyser(bs + "Control") is None
-    good = {bs + "018": "2e-07", bs + "028": "3e-08", bs + "099": "-1e-13"}
-    noise = lambda i: {bs + "018": "2e-07", bs + "028": "-2.6E-8" if i % 2 else "3e-08"}
+    good = lambda i: {bs + "018": "2.%03de-07" % i, bs + "028": "3e-08", bs + "099": "-1e-13"}
+    noise = lambda i: {bs + "018": "2.%03de-07" % i, bs + "028": "-2.6E-8" if i % 2 else "3e-08"}
     for i in range(40):                                          # a working analyser, one stray negative reading
-        assert not status.not_measuring(bs + "018", dict(good, **({bs + "028": "-1e-12"} if i == 7 else {})), t + 60 * i)
+        assert not status.not_measuring(bs + "018", dict(good(i), **({bs + "028": "-1e-12"} if i == 7 else {})), t + 60 * i)
     t += 2400 + status.RGA_WINDOW
-    assert any(status.not_measuring(bs + "018", noise(i), t + 60 * i) for i in range(60))           # noise around zero
+    assert not any(status.not_measuring(bs + "018", noise(1), t + 10 * i) for i in range(60))       # one scan read 60 times: one reading
+    assert any(status.not_measuring(bs + "018", noise(i), t + 600 + 60 * i) for i in range(60))     # noise around zero
+    t += 600
     subject, body = status.analyser_mail("VAC_TOWERBS_RGAGd4", noise(1), t + 3600)
     assert subject == "[SuAI] Gas analyser: TOWERBS RGAGd4 not measuring, filament possibly broken" and "filament may be broken" in body
     from suai import people
     assert people.level_of(subject)[0] == "MEDIUM" and people.level_of("[SuAI] Gas analyser: TOWERBS RGAGd4 measures again")[0] == "LOW"
     t += 3600
-    assert status.not_measuring(bs + "018", good, t)                                                 # positive now: too soon
+    assert status.not_measuring(bs + "018", good(0), t)                                              # positive now: too soon
     assert not status.not_measuring("VAC_TUBE1200W_RGAGa5_018", {"VAC_TUBE1200W_RGAGa5_018": "1e-11"}, t)   # another analyser
     assert not status.not_measuring("VAC_TOWERBS_G21", {"VAC_TOWERBS_G21": "-1"}, t)                 # not an analyser
     for i in range(1, 6 * 60 + 5):                                # filament replaced: positive for the whole window
-        last = status.not_measuring(bs + "018", good, t + 60 * i)
+        last = status.not_measuring(bs + "018", good(i), t + 60 * i)
     assert not last and not status.NEGATIVE
