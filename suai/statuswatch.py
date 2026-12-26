@@ -1120,6 +1120,7 @@ def run(args):
     from . import dms
     dms_mtime = lambda: dms.default_path().stat().st_mtime if dms.default_path().exists() else 0
     tuned, tuned_check = (tuning.version(root), dms_mtime()), 0.0
+    dms.follow(args.data, log=log)                              # the limits, the shelving and the red flags of the DMS, every 5 min
     tuning.apply_settings(root)                                 # thresholds changed on the Email rules page
     last_ok = None                                              # time of the last reading from the buffer
     while True:

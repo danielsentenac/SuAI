@@ -28,7 +28,7 @@ HEADER = ["# Limits of the DMS (Detector Monitoring System), VACUUM and INFRASTR
 
 
 def data_copy():
-    """The copy refreshed every day on the supervisor computer (the one in config/ is the starting point)."""
+    """The copy refreshed every few minutes on the supervisor computer (the one in config/ is the starting point)."""
     return pathlib.Path(os.environ.get("SUAI_DATA", "/var/lib/suai")) / "dms_limits.csv"
 
 
@@ -178,8 +178,15 @@ def flags_of_rows(grid, rows=ROWS):
 
 def fetch(base, get=_get):
     """The lines of dms_limits.csv, read now from the DMS (base: its address). Recipients are left out on purpose."""
+    return read(base, get)[0]
+
+
+def read(base, get=_get):
+    """(lines of dms_limits.csv, state of every condition) read now from the DMS. A state is dict(flag, sub_flag,
+    condition, color ('r' red, 'y' yellow, 'g' green, 'n' none), value, shelved, mail_s)."""
     q = lambda x: str(x if x is not None else "").replace(";", " ").replace("\n", " ")
     lines = [HEADER[0] % time.strftime("%Y-%m-%d", time.gmtime())] + HEADER[1:]
+    states = []
     page = get(base.rstrip("/") + "/ajax/ajax_DMSpage.php")
     for row, flags in flags_of_rows(page.get("grid", "")).items():
         for f in flags:
@@ -193,7 +200,9 @@ def fetch(base, get=_get):
                 d = delay.get(c.get("sub_flag"), ("", ""))
                 lines.append(";".join(map(q, (row, f, c.get("sub_flag"), d[0], d[1], c.get("threshold"), c.get("comment") or "",
                                               1 if c.get("shelved") else 0, 1 if c.get("muted") else 0))))
-    return lines
+                states.append(dict(flag=f, sub_flag=q(c.get("sub_flag")), condition=q(c.get("threshold")), color=str(c.get("color") or ""),
+                                   value=q(c.get("value")), shelved=bool(c.get("shelved")), mail_s=d[0] if d[0] != "" else None))
+    return lines, states
 
 
 def _rows(lines):
@@ -231,19 +240,157 @@ def update(data, base, get=_get, now=None):
     """Refresh the copy in the data folder; the differences are added to dms_changes.log. Returns the changes."""
     data = pathlib.Path(data)
     dest, log = data / "dms_limits.csv", data / "dms_changes.log"
-    new = fetch(base, get)
+    new, states = read(base, get)
     if len(new) < 4:
         raise SystemExit("the DMS gave no condition: copy kept")
     old = dest.read_text().splitlines() if dest.exists() else (ROOT / "config" / "dms_limits.csv").read_text().splitlines()
     found = changes(old, new)
-    tmp = dest.with_suffix(".new")
-    tmp.write_text("\n".join(new) + "\n")
-    tmp.replace(dest)
+    if new != old or not dest.exists():           # written only when something differs (the date, once a day): the
+        tmp = dest.with_suffix(".new")            # watch reads its rules again each time this file changes
+        tmp.write_text("\n".join(new) + "\n")
+        tmp.replace(dest)
+    record(data, states, now or time.time())
     if found:
         stamp = time.strftime("%Y-%m-%d %H:%M", time.gmtime(now or time.time()))
         with open(log, "a") as f:
             f.writelines("%s  %s\n" % (stamp, c) for c in found)
     return found
+
+
+# ---------------------------------------------------------------- the state of the DMS, followed during the day
+
+EVERY = 300                 # s between two readings of the DMS by the watch (one request per flag, about 15 s in all)
+GAP = 900                   # after a longer time without reading, when a flag turned red is not known
+STATE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS reds (key TEXT, flag TEXT, sub_flag TEXT, condition TEXT, channel TEXT, start REAL, end REAL,
+                                 before INTEGER, mail_s REAL, shelved INTEGER, value TEXT);
+CREATE INDEX IF NOT EXISTS reds_key ON reds (key, end);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+"""
+
+
+def state_db(data):
+    import sqlite3
+    db = sqlite3.connect(str(pathlib.Path(data) / "dmsstate.sqlite"), timeout=30)
+    db.executescript(STATE_SCHEMA)
+    return db
+
+
+def record(data, states, now):
+    """Keep the red spells of the conditions: start (when first seen red), end, whether it was shelved, the delay of
+    its mail. before = 1 when it was already red at the first reading or after a time without reading."""
+    db = state_db(data)
+    last = db.execute("SELECT value FROM meta WHERE key='last'").fetchone()
+    before = 1 if last is None or now - float(last[0]) > GAP else 0
+    red = {}
+    for s in states:
+        if s["color"] == "r":
+            red[s["sub_flag"] + "|" + re.sub(NUM, "#", s["condition"])] = s
+    open_ = {k: rowid for rowid, k in db.execute("SELECT rowid, key FROM reds WHERE end IS NULL")}
+    for k, rowid in open_.items():
+        if k not in red:
+            db.execute("UPDATE reds SET end=? WHERE rowid=?", (now, rowid))
+        else:
+            db.execute("UPDATE reds SET value=?, shelved=min(shelved, ?) WHERE rowid=?", (red[k]["value"], int(red[k]["shelved"]), rowid))
+    for k, s in red.items():
+        if k not in open_:
+            lim = parse(s["condition"])
+            db.execute("INSERT INTO reds VALUES (?,?,?,?,?,?,NULL,?,?,?,?)", (
+                k, s["flag"], s["sub_flag"], s["condition"], lim["channel"] if lim else "", now, before,
+                float(s["mail_s"]) if s["mail_s"] not in (None, "") else None, int(s["shelved"]), s["value"]))
+    db.execute("INSERT OR REPLACE INTO meta VALUES ('last', ?)", (repr(now),))
+    db.commit()
+    db.close()
+
+
+def follow(data, every=EVERY, log=None):
+    """Start reading the DMS every few minutes, beside the watch (a thread that only reads the DMS and writes the copy
+    and the red spells). Returns the thread, None when the address of the DMS is not set."""
+    import threading
+    from . import site
+    base = site.get("SUAI_DMS_URL")
+    if not base:
+        return None
+
+    def loop():
+        failed = 0.0
+        while True:
+            try:
+                found = update(data, base)
+                if found and log:
+                    log.info("DMS changed: %s", "; ".join(found)[:300])
+            except BaseException as exc:                     # the DMS away must never stop the watch
+                if log and time.time() - failed > 3600:
+                    failed = time.time()
+                    log.warning("DMS not read: %s", str(exc)[:200])
+            time.sleep(every)
+    th = threading.Thread(target=loop, name="dms", daemon=True)
+    th.start()
+    return th
+
+
+def spoke_first(data, t0, t1, rules=()):
+    """Lines for the report: the conditions that turned red in the DMS in the period and for which the DMS mails,
+    with when SuAI recorded the same and when it mailed. The times of the DMS are known within one reading (5 min)."""
+    import sqlite3
+    data = pathlib.Path(data)
+    if not (data / "dmsstate.sqlite").exists():
+        return []
+    db = state_db(data)
+    rows = db.execute("SELECT flag, sub_flag, condition, channel, start, end, before, mail_s, shelved FROM reds "
+                      "WHERE start < ? AND (end IS NULL OR end >= ?) AND before = 0 ORDER BY start", (t1, t0)).fetchall()
+    first = db.execute("SELECT min(start) FROM reds").fetchone()[0]
+    db.close()
+    ro = lambda name: sqlite3.connect("file:%s?mode=ro" % (data / name), uri=True, timeout=30) if (data / name).exists() else None
+    st, dm = ro("status.sqlite"), ro("dmsmail.sqlite")
+    known = {r["channel"] for r in rules}
+    when = lambda t: time.strftime("%d %b %H:%M", time.gmtime(t))
+    out, n, ahead = [], 0, 0
+    for flag, sub, cond, ch, start, end, _before, mail_s, shelved in rows:
+        if shelved or mail_s is None or start < t0:
+            continue
+        due = start + mail_s
+        mailed = end is None or end >= due
+        seen = told = None
+        if ch and st is not None:                            # what SuAI recorded on the same channel around that time
+            r = st.execute("SELECT e.start, m.t FROM events e LEFT JOIN mailed m ON m.event_id = e.id WHERE e.channel=? AND e.kind='anomaly' "
+                           "AND e.start <= ? AND (e.end IS NULL OR e.end >= ?) ORDER BY e.start DESC LIMIT 1", (ch, (end or t1) + 600, start - 600)).fetchone()
+            if r:
+                seen, told = r
+        if ch and dm is not None:
+            try:
+                r = dm.execute("SELECT start, told FROM breaks WHERE key LIKE ? AND told IS NOT NULL AND told >= ? AND told <= ? ORDER BY told LIMIT 1",
+                               (ch + " %", start - 86400, (end or t1) + 3600)).fetchone()
+            except sqlite3.Error:
+                r = None
+            if r:
+                seen, told = min(seen, r[0]) if seen else r[0], min(told, r[1]) if told else r[1]
+        n += 1
+        if not mailed:
+            dms_text = "red %s to %s UTC, back before its mail (%d s)" % (when(start), when(end)[-5:], mail_s)
+        else:
+            dms_text = "red %s UTC, mail of the DMS due %s" % (when(start), when(due)[-5:])
+        if told is not None:
+            lead = (due - told) / 60
+            suai = "SuAI mailed %s (%s)" % (when(told), "%.0f min before the DMS" % lead if lead >= 1 else "%.0f min after the DMS" % -lead if lead <= -1
+                                            else "at the same time") if mailed else "SuAI mailed %s" % when(told)
+            ahead += 1 if mailed and lead >= 1 else 0
+        elif seen is not None:
+            suai = "SuAI recorded it %s, no mail" % when(seen)
+        elif ch and ch not in known:
+            suai = "SuAI has no rule on this channel"
+        elif not ch:
+            suai = "a kind of condition SuAI does not compute"
+        else:
+            suai = "SuAI saw nothing"
+        out.append("    %s / %s: %s | %s | %s" % (flag, sub, cond, dms_text, suai))
+    for c in (st, dm):
+        if c is not None:
+            c.close()
+    head = "  DMS conditions that turned red in the period (read every %d min; those shelved or without mail left out): %d" % (EVERY // 60, n)
+    if first is not None and first > t0:
+        head += "; followed since %s UTC" % when(first)
+    return [head] + out if out else [head]
 
 
 def recent_changes(data, days=7, now=None):
@@ -273,6 +420,10 @@ def chapter(data, rules, days=7, now=None):
         m.group(1) if m else "?", len(load()))]
     ch = recent_changes(data, days, now)
     out += ["  changes of the last %d days:" % days] + ["    %s  %s" % c for c in ch] if ch else ["  no change in the last %d days" % days]
+    try:
+        out += spoke_first(data, (now or time.time()) - days * 86400, now or time.time(), rules)
+    except Exception as exc:
+        out.append("  red conditions of the DMS not read: %s" % str(exc)[:120])
     margin = [r for r in rules if r.get("dms_limit")]          # pressure limits set at a share of the DMS (status.follow_dms)
     if margin:
         from . import status

@@ -142,6 +142,6 @@ def mail(new, known, conds, first=None):
         lines += ["", "A pressure is told from %g x the DMS limit." % PRESSURE_MARGIN]
     if known:
         lines += ["", "Still out, told before: " + ", ".join("%s = %s" % (short(conds[k]["channel"]), v) for k, _, v, _ in known) + "."]
-    lines += ["", "Conditions shelved in the DMS are left out (copy of last night). At most %d such mails a day; what breaks after" % MAX_A_DAY,
+    lines += ["", "Conditions shelved in the DMS are left out (read every 5 min). At most %d such mails a day; what breaks after" % MAX_A_DAY,
               "them comes tomorrow morning. A stop decided by the operators is listed too: SuAI does not know the reason."]
     return "[SuAI] DMS limits: %s%s" % (", ".join(names[:4]), " and %d more" % (len(names) - 4) if len(names) > 4 else ""), "\n".join(lines) + "\n"

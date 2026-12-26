@@ -50,3 +50,30 @@ def test_daily_update_logs_changes(tmp_path):
     assert found == ["changed, flag Tank: mean(VAC..CB3_LN2_LEVEL,10) > 10  ->  mean(VAC..CB3_LN2_LEVEL,10) > 12"]
     assert dms.recent_changes(tmp_path)[0][1] == found[0]
     assert "changes of the last 7 days" in dms.chapter(tmp_path, [])
+
+
+def test_red_conditions_of_the_dms_are_followed_and_set_against_suai(tmp_path):
+    import sqlite3
+    T = 1798225200.0
+    st = lambda color, cond="VAC_A..P21_SPEED > 550", shelved=False: dict(flag="TubePumps", sub_flag="Pumps", condition=cond, color=color, value="1",
+                                                                         shelved=shelved, mail_s=600)
+    dms.record(tmp_path, [st("r", "VAC_Z..G21 < 1e-07")], T - 300)                  # red at the first reading: start unknown
+    dms.record(tmp_path, [st("g"), st("r", "VAC_Z..G21 < 1e-07")], T)
+    dms.record(tmp_path, [st("r"), st("r", "VAC_Z..G21 < 1e-07")], T + 300)
+    dms.record(tmp_path, [st("r", "VAC_A..P21_SPEED > 500")], T + 1500)             # the limit moves: the same spell goes on
+    db = dms.state_db(tmp_path)
+    assert db.execute("SELECT channel, start, end, before FROM reds ORDER BY start").fetchall() == [
+        ("VAC_Z_G21", T - 300, T + 1500, 1), ("VAC_A_P21_SPEED", T + 300, None, 0)]
+    db.close()
+    dm = sqlite3.connect(str(tmp_path / "dmsmail.sqlite"))
+    dm.execute("CREATE TABLE breaks(key TEXT PRIMARY KEY, start REAL, seen REAL, value TEXT, told REAL)")
+    dm.execute("INSERT INTO breaks VALUES ('VAC_A_P21_SPEED above 550', ?, ?, '1', ?)", (T + 290, T + 600, T + 600))
+    dm.commit()
+    got = dms.spoke_first(tmp_path, T - 3600, T + 3600, [dict(channel="VAC_A_P21_SPEED")])
+    assert len(got) == 2 and "that turned red in the period" in got[0] and got[0].endswith(": 1; followed since 25 Dec 18:55 UTC")
+    assert "mail of the DMS due 19:15 | SuAI mailed 25 Dec 19:10 (5 min before the DMS)" in got[1]
+    dms.record(tmp_path, [], T + 1800)
+    dms.record(tmp_path, [st("r", "VAC_B..X > 1")], T + 9000)                        # after two hours without reading
+    db = dms.state_db(tmp_path)
+    assert db.execute("SELECT before, end FROM reds WHERE channel='VAC_B_X'").fetchone() == (1, None)
+    assert db.execute("SELECT end FROM reds WHERE channel='VAC_A_P21_SPEED'").fetchone() == (T + 1800,)
