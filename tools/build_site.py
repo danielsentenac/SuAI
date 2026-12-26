@@ -446,6 +446,8 @@ TASK_TITLES = {"VACUUM": ("vacuum", "Vacuum"), "CLEAN ROOMS": ("cleanrooms", "Cl
                "NITROGEN TANKS": ("safety", "Nitrogen tanks"), "POWER SUPPLIES (UPS)": ("power", "Power supplies (UPS)"),
                "AIR CONDITIONING (HVAC)": ("hvac", "Air conditioning (HVAC)")}
 RULES_CSS = """
+.weekfold{display:none} .weekfold.open, body.finding .weekfold{display:block} body.finding button.fold{display:none}
+button.fold{padding:4px 12px;font:inherit;font-size:14px;cursor:pointer}
 .rules td.v{white-space:normal;min-width:90px;max-width:260px;font-variant-numeric:tabular-nums;font-weight:600}
 .rules td{vertical-align:top} .rules td:nth-child(3){white-space:normal;min-width:120px} .rules td:first-child{min-width:130px;max-width:220px;overflow-wrap:anywhere} .rules th{white-space:normal} .rules td:last-child{min-width:150px;max-width:170px}
 .rules td.h{font-size:12.5px;color:var(--muted);min-width:70px}
@@ -468,6 +470,18 @@ table.list.rules{width:100%} .rules td:nth-child(2){min-width:200px} .rules td:n
 
 
 FIND_JS = """<script>
+(function () {                                   // the tables that send no mail: folded, opened by their button or by a link to a row
+  function label(b, open) { b.textContent = (open ? "Hide the " : "Show the ") + b.getAttribute("data-n") + " limits that send no mail"; }
+  document.querySelectorAll("button.fold").forEach(function (b) {
+    b.addEventListener("click", function () { var d = b.parentNode.nextElementSibling; label(b, d.classList.toggle("open")); });
+  });
+  function target() {
+    var e = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+    var d = e && e.closest ? e.closest(".weekfold") : null;
+    if (d && !d.classList.contains("open")) { d.classList.add("open"); label(d.previousElementSibling.querySelector("button.fold"), true); e.scrollIntoView(); }
+  }
+  window.addEventListener("hashchange", target); target();
+})();
 (function () {
   var box = document.getElementById("find"), out = document.getElementById("found");
   if (!box) { return; }
@@ -485,6 +499,7 @@ FIND_JS = """<script>
   function show(els, on) { els.forEach(function (x) { x.style.display = on ? "" : "none"; }); }
   function run() {
     var q = box.value.trim().toLowerCase(), total = 0, where = [];
+    document.body.classList.toggle("finding", !!q);          // the folded tables are searched too
     cards.forEach(function (c) {
       var n = 0, h = c.querySelector("h2");
       c.querySelectorAll("div.scroll").forEach(function (div) {
@@ -656,15 +671,17 @@ def email_rules_page(out, data, now):
                 who_cell(a, fv) if a else "trained on the readings (file %s Pa)" % esc(fv), "", proposal(p), setter("cleanroom_thresholds.csv", k, f, v)) for k, f, v, fv, a, p, _l in sizes)
             week += ('<h3>Weekly Reports Thresholds, clean-room door passages: %d pressure sizes</h3><div class="scroll"><table class="list rules"><thead><tr><th>Sensor</th><th>Size</th><th>Now</th><th>Set by</th>'
                      '<th>Suggested by SuAI</th><th>%s</th></tr></thead><tbody>%s</tbody></table></div>') % (len(sizes), "Change" if know else "", trs)
-        if week:
-            sec += '<h3 class="part">Weekly Reports</h3><p class="small">These mark the task page and the weekly report; they send no mail.</p>' + week
+        if week:                                  # folded: about a thousand limits that send no mail hid the ones that do
+            n_week = week.count("<tr id=")
+            sec += ('<h3 class="part">Weekly Reports</h3><p class="small">These mark the task page and the weekly report; they send no mail.</p>'
+                    '<p><button type="button" class="fold" data-n="%d">Show the %d limits that send no mail</button></p><div class="weekfold">%s</div>') % (n_week, n_week, week)
         body += '<section class="card" id="%s"><h2>%s</h2>%s<p class="small">Mails of this task go to the people registered for its alert level on the <a href="settings.html">settings page</a>; ' \
                 'the anomalies are on the <a href="tasks/%s/index.html">task page</a>.</p></section>' % (anchor, esc(title), sec or "<p>No mail condition.</p>", TASK_TITLES[t][0])
     body += ('<section class="card" id="all"><h2>Every task</h2><div class="scroll"><table class="list"><thead><tr><th>Mail</th><th>Sent when</th><th>After</th>'
              '<th>Level</th></tr></thead><tbody>%s</tbody></table></div><p class="small">The level of a mail comes from its subject (<code>config/alert_levels.csv</code>): '
              'a person registered at HIGH receives only the HIGH mails, at MEDIUM the HIGH and MEDIUM ones, at LOW all of them. A mail marked "once a week" is not sent '
-             'again with the same subject in the same week (Monday to Sunday). Every mail, sent or not, is listed in the alerts card of its task page.</p>%s</section>') % ("".join(
-        "<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s<br><span class=small>%s</span></td></tr>" % (esc(x["subject"]), esc(x["when"]), esc(x["after"]), esc(x["level"]), esc(x["once"])) for x in mails["ALL"]), codes_table(codes.get("ALL", [])))
+             'again with the same subject in the same week (Monday to Sunday). Every mail, sent or not, is listed in the alerts card of its task page.</p>%s%s</section>') % ("".join(
+        "<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s<br><span class=small>%s</span></td></tr>" % (esc(x["subject"]), esc(x["when"]), esc(x["after"]), esc(x["level"]), esc(x["once"])) for x in mails["ALL"]), lowered_levels(data), codes_table(codes.get("ALL", [])))
     n = sum(len(v) for v in th.values())
     waiting = sum(1 for v in th.values() for r in v if r["proposal"]) + sum(1 for x in sizes + tols if x[5])
     lead = ("Task by task, what sends an alert mail and what only marks the task page and the weekly report: the mails, the thresholds that "
@@ -677,6 +694,25 @@ def email_rules_page(out, data, now):
         page = page.replace("</style>", TEACH_CSS + "</style>", 1).replace("</body>", TEACH_JS + "</body>", 1)
     (out / "email_rules.html").write_text(page)
     return n, waiting
+
+
+def lowered_levels(data):
+    """The alerts whose level a person lowered because they repeat (suai.tuning, file alert_levels), and how it is done."""
+    from suai import tuning
+    db = tuning.open_db(data)
+    rows = [r for r in tuning.rows(db) if r["file"] == tuning.LEVEL_FILE]
+    db.close()
+    act, wait = [r for r in rows if r["state"] == "active"], [r for r in tuning.newest(rows) if r["state"] == "proposed"]
+    trs = "".join('<tr><td><code>%s</code></td><td><b>%s &rarr; %s</b></td><td class="small">%s, %s%s</td></tr>' % (
+        esc(r["key"]), tuning.show(r["file"], r["old"]), tuning.show(r["file"], r["new"]),
+        esc("accepted by %s" % (r["who"] or "?")), stamp(r["decided"] or r["created"], "%d %b %Y"), esc(": " + r["basis"]) if r["basis"] else "") for r in act)
+    return ('<h3>Levels lowered for an alert that repeats: %d</h3><p class="small">The level above is the one of the kind of mail. When the same alert about the '
+            'same unit is told again from one week to the next while nothing went back to normal in between, the language model may propose a lower level for it '
+            '(HIGH to MEDIUM or LOW, MEDIUM to LOW); a person accepts or refuses on the <a href="knowledge.html">knowledge page</a>%s. A mail naming several units '
+            'keeps the highest level among them. A new event (a UPS on battery again after it recharged, a new pressure episode, a leak, a loss of data) is not a '
+            'repetition, and safety actions and oxygen alarms never change level.</p>%s') % (
+        len(act), " (%d waiting there)" % len(wait) if wait else "",
+        '<div class="scroll"><table class="list"><thead><tr><th>Alert, unit</th><th>Level</th><th></th></tr></thead><tbody>%s</tbody></table></div>' % trs if trs else "")
 
 
 def who_select(data):

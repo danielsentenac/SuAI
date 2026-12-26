@@ -58,10 +58,12 @@ def thresholds(data=None, rules_path=None):
     for c in changes:
         by_key[c["key"]].append(c)
     dms_log = []
-    try:
-        dms_log = dms.recent_changes(data or tuning.data_dir(), 3650)
+    try:                                           # as on the knowledge page: a limit shown in turn is not a change
+        dms_log = [(when, line.replace("..", "_")) for when, line in dms.folded(dms.recent_changes(data or tuning.data_dir(), 3650))]
     except Exception:
         pass
+    from . import status
+    named = lambda channel, line: re.search(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(channel), line) is not None
     out = collections.defaultdict(list)
     for r in raw:
         if r.get("rule") not in NUMERIC or not r.get("limit"):
@@ -71,29 +73,33 @@ def thresholds(data=None, rules_path=None):
             continue
         side = "lo" if r["rule"] in ("below", "lt_min") else "hi"
         ref = dms.bound(r["channel"], side)
-        follows = ref is not None and "%g" % ref != "%g" % float(r["limit"]) and not (r["category"] == "Boiler" and r["rule"] == "above" and ref >= 100)
-        base = "%g" % ref if follows else "%g" % float(r["limit"])
+        used = status.follow_dms([dict(r)])[0]     # the limit the watch uses: the DMS one, half of it for a gauge pressure
+        base = "%g" % float(used["limit"])
+        follows = base != "%g" % float(r["limit"])
+        early = used.get("dms_limit")
         mine = by_key.get(r["channel"], [])
         active = next((c for c in mine if c["state"] == "active"), None)
         prop = next((c for c in sorted(mine, key=lambda c: -c["created"]) if c["state"] == "proposed"), None)
         history = []
-        if follows:
-            history.append(("before 18 Dec 2026", r["limit"], "SuAI's own value, before it followed the DMS"))
+        if ref is not None and "%g" % ref != "%g" % float(r["limit"]) and not (r["category"] == "Boiler" and r["rule"] == "above" and ref >= 100):
+            history.append(("configuration file", r["limit"], "not used: SuAI follows the DMS since 18 Dec 2026 (the value written in the file "
+                            "then, in some cases the warning limit the DMS was showing)"))
         for c in sorted(mine, key=lambda c: c["decided"] or c["created"]):
             if c["state"] == "reverted":
                 history.append((_day(c["decided"] or c["created"]), tuning.fmt(c["new"]), "in force until then (%s), reverted%s" % (
                     "set by a person" if c["source"] == "person" else "suggested by SuAI", " by %s" % c["who"] if c["who"] else "")))
         for when, line in dms_log:
-            if r["channel"] in line:
+            if named(r["channel"], line):
                 history.append((when, "", "DMS: " + line))
         if active:
             source = "%s, %s%s" % ("set by %s" % active["who"] if active["source"] == "person" else "suggested by SuAI, accepted by %s" % (active["who"] or "a person"),
                                    _day(active["decided"] or active["created"]), (": " + active["basis"]) if active["basis"] else "")
             now = tuning.fmt(active["new"])
         else:
-            source = ("DMS (%s)" % dms.summary(r["channel"])) if follows else "configuration file, same as the DMS" if ref is not None else "configuration file"
+            source = (("%g x the DMS limit %s, to tell before the DMS (%s)" % (status.PRESSURE_MARGIN, early, dms.summary(r["channel"]))) if early
+                      else ("DMS (%s)" % dms.summary(r["channel"])) if follows else "configuration file, same as the DMS" if ref is not None else "configuration file")
             now = base
-        out[task].append(dict(category=r["category"], label=r["label"], channel=r["channel"], rule=r["rule"], now=now, file=r["limit"],
+        out[task].append(dict(category=r["category"], label=re.sub(r" (from|below) \S+ \(DMS\)$", "", r["label"]), channel=r["channel"], rule=r["rule"], now=now, file=r["limit"],
                               base=base, dms=dms.summary(r["channel"]), source=source, history=history, proposal=prop, active=active,
                               effect=mailed(r["channel"], r["category"], r["rule"])[0]))
     for v in out.values():
@@ -174,7 +180,7 @@ def state_rules(rules_path=None):
         if kind == "in":
             cond = meaning(r["category"], r["rule"][3:].split("|")) or cond % r["rule"][3:].replace("|", ", ")
         brk, nod = mailed(r["channel"], r["category"], r["rule"])
-        out[task].append(dict(category=r["category"], label=r["label"], channel=r["channel"], condition=cond,
+        out[task].append(dict(category=r["category"], label=re.sub(r" (from|below) \S+ \(DMS\)$", "", r["label"]), channel=r["channel"], condition=cond,
                               effect="" if kind == "data" else brk, nodata=nod))
     return out
 
@@ -260,6 +266,10 @@ def mails():
                      "the last 2 days, or half of the last 21", "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
                    m("Air-leak watch: RGA without usable data: ...", "an analyser gives no clean data: the leak watch is blind there (and 'RGA data back' when it is evaluated again)",
                      "%d days without clean data" % leakwatch.STALE, "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
+                   m("Air-leak watch: RGA data back: ...", "an analyser told as without usable data is evaluated again", "clean data again",
+                     "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
+                   m("Air-leak watch: alarm ended: ...", "the air masses of an analyser told as a possible leak are back at their baseline",
+                     "air ratio and air peak back below their thresholds", "next daily run", "leak watch, every day at 03:30", "suai/leakwatch.py"),
                    m("Tower venting: venting change", "the venting airflow of a tower starts or stops", "%g L/s for %d min" % (ventwatch.VENT_ON, ventwatch.MIN_VENT),
                      "%d min" % ventwatch.MIN_VENT, "venting watch, every 10 min", "suai/ventwatch.py"),
                    m("Tower venting: ...", "humidity or temperature of the venting air moves more than usual",
@@ -306,6 +316,8 @@ def mails():
                   "comes back from a time without readings, the mail is \"Found missing after SuAI's N min without readings\": "
                   "when they stopped is unknown",
                   "%d s apart at most" % statuswatch.LOST_TOGETHER, "%d min" % comm, live, "suai/statuswatch.py"),
+                m("Found missing after SuAI's N min without readings: ...", "units found silent when SuAI reads again after a time without readings "
+                  "(its network, the servlet, a restart): when they stopped is unknown; one mail for all", "silent at the first reading", "%d min" % comm, live, "suai/statuswatch.py"),
                 m("Channel servlet frozen: no new data for N min", "SuAI receives no new data at all", "no new value", "%d min" % (buffer.STALE // 60),
                   "buffer, continuously", "suai/buffer.py"),
                 m("Channel servlet back", "data come again", "", "at once", "buffer, continuously", "suai/buffer.py"),
