@@ -83,5 +83,8 @@ def test_a_turbo_pump_in_standby_is_not_a_break_unless_it_slows_further(tmp_path
     since = w.update(T + 900, conds, dict(values, VAC_A_P21_SPEED="120"))
     assert sorted(conds[k]["channel"] for k in since) == ["VAC_A_P21_SPEED", "VAC_C_P21_SPEED"]      # standby, but far too slow
     assert status.standby_speed("VAC_A_P21_SPEED", "401", "550", {"VAC_A_P21STYST": "1"})
+    sb = lambda speed, wanted: status.standby_speed("VAC_A_P21_SPEED", speed, "550", {"VAC_A_P21STYST": "1", "VAC_A_P21_FSPEED": wanted})
+    assert sb("401", "400") and sb("520", "546") and not sb("401", "546") and not sb("300", "400")      # each pump its own standby speed
+    assert "VAC_A_P21_FSPEED" in __import__("suai.statuswatch").statuswatch.watched_channels(RULES[:1], {})
     assert not status.standby_speed("VAC_A_P21_SPEED", "401", "550", {}) and not status.standby_speed("VAC_A_V21ST", "0", "1", {"VAC_A_V21STYST": "1"})
     assert "VAC_A_P21STYST" in __import__("suai.statuswatch").statuswatch.watched_channels(RULES[:1], {})

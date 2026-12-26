@@ -54,7 +54,9 @@ def _num(v):
     return None if math.isnan(x) else x
 
 
-STANDBY_SHARE = 0.5         # a turbo pump in standby turns slower on purpose: its low limit is this share of the usual one
+STANDBY_NEAR = 0.95         # a turbo pump in standby turns slower on purpose: its speed is normal from this share of its
+                            # own set speed (400 for the link pumps, 546 for those of the squeezing detection, Dec 2026)
+STANDBY_SHARE = 0.5         # without a set speed: from this share of the usual low limit
 
 
 def standby_channel(channel):
@@ -62,15 +64,24 @@ def standby_channel(channel):
     return channel[:-len("_SPEED")] + "STYST" if channel.endswith("_SPEED") else None
 
 
+def set_speed_channel(channel):
+    """The speed the pump is asked to reach (the standby speed while in standby), None for another channel."""
+    return channel[:-len("_SPEED")] + "_FSPEED" if channel.endswith("_SPEED") else None
+
+
 def standby_speed(channel, value, low, values):
-    """True for a speed below its limit that is normal: the pump is in standby (people put it there) and still turns
-    above STANDBY_SHARE of the limit. A pump in standby that slows further, or stops, is still reported."""
+    """True for a speed below its limit that is normal: the pump is in standby (people put it there) and turns at its
+    standby speed, which differs from pump to pump. A pump in standby that slows below it, or stops, is still reported."""
     name, x = standby_channel(channel), _num(value)
+    if not name or x is None or _num(values.get(name)) != 1:
+        return False
+    wanted = _num(values.get(set_speed_channel(channel)))
+    if wanted is not None and wanted > 0 and wanted != 255:
+        return x >= STANDBY_NEAR * wanted
     try:
-        low = float(low)
+        return x > STANDBY_SHARE * float(low)
     except (TypeError, ValueError):
         return False
-    return bool(name) and x is not None and _num(values.get(name)) == 1 and x > STANDBY_SHARE * low
 
 
 def breaks(rule, value, limit=""):

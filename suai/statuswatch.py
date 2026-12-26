@@ -903,7 +903,7 @@ def watched_channels(rules, gdefs=None):
     from . import golden, mains
     gdefs = golden.load() if gdefs is None else gdefs
     from . import status
-    standby = {status.standby_channel(r["channel"]) for r in rules if r.get("category") == "TurboSpeed"} - {None}
+    standby = {f(r["channel"]) for r in rules if r.get("category") == "TurboSpeed" for f in (status.standby_channel, status.set_speed_channel)} - {None}
     return sorted(({r["channel"] for r in rules} | standby | {c for conds in gdefs.values() for c, _ in conds}
                    | set(mains.switch_channels()) | set(mains.channels())) - {mains.SWITCH})  # the switch state is computed here
 
