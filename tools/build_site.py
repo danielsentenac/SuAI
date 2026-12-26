@@ -756,16 +756,45 @@ def settings_page(out, data, now):
     know = site.get("SUAI_KNOW_URL").rstrip("/")
     ps = people.everyone(data)
     levels = "".join("<option%s>%s</option>" % (" selected" if l == "MEDIUM" else "", l) for l in people.LEVELS)
-    body = ('<section class="card"><h2>Alert levels</h2><table class="list"><tbody>'
-            '<tr><td><b>HIGH</b></td><td>only the alerts that need someone now: a building on batteries, a UPS on battery, a safety action, '
-            'a nitrogen tank, oxygen, an air leak, SuAI blind (channel servlet frozen). Fewest mails.</td></tr>'
-            '<tr><td><b>MEDIUM</b></td><td>also what should be looked at within the day: air conditioning, pressures, clean rooms, '
-            'a particle counter in error (it does not count properly), tower venting started or stopped, several UPS or a vacuum rack not communicating.</td></tr>'
-            '<tr><td><b>LOW</b></td><td>every alert, also the informative ones: one instrument or UPS not communicating, the other particle counter messages, '
-            'humidity and temperature of the venting air, the channel servlet back.</td></tr></tbody></table>'
-            '<p class="small">An alert is mailed once a week at most (Monday to Sunday): the same alert again in the week, even with other '
-            'figures, is not mailed, and the weekly report still lists it. The reports (weekly, monthly and the short weekly mail) go to '
-            'everyone registered, whatever the level. The level of each alert is set in <code>config/alert_levels.csv</code>.</p></section>')
+    # the kinds of mail of each level, from the list of the Email rules page (the levels file), so that it cannot go stale
+    from suai import alertlog, mailrules
+    kinds = {l: [] for l in people.LEVELS}
+    how = {"once a week": 0, "once a day": 0, "each new item": 0}
+    for ms in mailrules.mails().values():
+        for x in ms:
+            name = re.sub(r"\s*(:\s*)?\.\.\.$", "", x["subject"]).strip()
+            if name not in kinds[x["level"]]:
+                kinds[x["level"]].append(name)
+                how[x["once"]] = how.get(x["once"], 0) + 1
+    sent = {7: dict.fromkeys(people.LEVELS, 0), 30: dict.fromkeys(people.LEVELS, 0)}
+    first = now
+    try:
+        first, rows = alertlog.between(data, now - 30 * 86400, now)
+        for t, subject, status in rows:
+            m = re.match(r"sent \((HIGH|MEDIUM|LOW)", status)
+            if status.startswith("sent"):
+                for d in sent:
+                    if t > now - d * 86400:
+                        sent[d][m.group(1) if m else people.level_of(subject)[0]] += 1
+    except Exception:
+        pass
+    got = lambda d, l: sum(sent[d][x] for x in people.LEVELS[:people.LEVELS.index(l) + 1])       # a level receives the ones above it too
+    long = "the last 30 days" if now - first > 29 * 86400 else "since %s" % stamp(first, "%d %b")
+    what = {"HIGH": "only the alerts that need someone now. Fewest mails.", "MEDIUM": "also what should be looked at within the day.",
+            "LOW": "every alert, also the informative ones."}
+    body = ('<section class="card"><h2>Alert levels</h2><div class="scroll"><table class="list"><thead><tr><th>Level</th><th>What you receive</th>'
+            '<th>Alert mails, last 7 days</th><th>Alert mails, %s</th></tr></thead><tbody>%s</tbody></table></div>'
+            '<p class="small">Each level also receives the mails of the levels above it; the numbers count them. Every kind of mail, with its condition and '
+            'its level, is on the <a href="email_rules.html">Email rules page</a>. How often a mail comes again: %d kinds are mailed once a week at most '
+            '(Monday to Sunday; the same alert again in the week, even with other figures, is not mailed), %d once a day (a UPS on battery, a nitrogen tank below '
+            'its limit), and %d mail each new item once (a new pressure episode, a new forecast). The weekly report lists them all. The reports (weekly, monthly '
+            'and the short weekly mail) go to everyone registered, whatever the level.</p>'
+            '<p class="small">The level of a kind of mail is set in <code>config/alert_levels.csv</code>. The level of one alert about one unit may be lowered '
+            'when it is told again week after week with nothing new: the language model proposes it and a person decides on the '
+            '<a href="knowledge.html">knowledge page</a>. Safety actions and oxygen alarms never change level.</p></section>') % (
+        esc(long), "".join('<tr><td><b>%s</b></td><td>%s<br><span class="small">%s%d kinds: %s</span></td><td>%d</td><td>%d</td></tr>' % (
+            l, esc(what[l]), "" if l == "HIGH" else "The ones above, and ", len(kinds[l]), esc("; ".join(kinds[l])), got(7, l), got(30, l)) for l in people.LEVELS),
+        how["once a week"], how["once a day"], how["each new item"])
     rows = "".join("<tr><td>%s</td><td>%s</td><td><b>%s</b></td><td class=\"d\">%s</td></tr>" % (
         esc(p["name"]), esc(people.mask(p["email"])), p["level"], stamp(p["changed"], "%d %b %Y")) for p in ps)
     body += ('<section class="card"><h2>Registered: %d</h2>%s</section>' % (len(ps), (
