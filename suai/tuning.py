@@ -247,13 +247,13 @@ def as_subject(key):
 
 def repeated(data=None, now=None):
     """{alert key: (times raised in the last 7 days, in the 7 days before)} of the alerts raised in both, the ones
-    whose level never changes (people.FIXED) left out."""
+    whose level never changes (people.FIXED) and the ones that tell a new event each time (people.EVENTS) left out."""
     from . import people
     now = now or time.time()
     out = {}
     for key, ts in alert_times(data, 2 * REPEAT, now).items():
         a, b = sum(t > now - REPEAT for t in ts), sum(t <= now - REPEAT for t in ts)
-        if a and b and not people.fixed(as_subject(key)):
+        if a and b and not people.fixed(as_subject(key)) and not people.event(as_subject(key)):
             out[key] = (a, b)
     return out
 

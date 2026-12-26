@@ -92,11 +92,14 @@ def test_the_level_of_an_alert_that_repeats_can_be_lowered_by_a_person(tmp_path,
     con.commit()
     con.close()
     from suai import alertlog
-    ups = lambda *names: people.Subject("[SuAI] UPS on battery: %s" % ", ".join(names), "UPS on battery", names)
-    alertlog.record(tmp_path, now - 8 * 86400, ups("N1500_UPS1", "N1200_UPS"), "sent")           # units named: one key each
-    alertlog.record(tmp_path, now - 3600, ups("N1500_UPS1"), "sent")
-    key, unit = people.key_of(worse), "ups on battery | n1500_ups1"
-    assert sorted(tuning.repeated()) == [key, unit] and tuning.repeated()[key] == (1, 1)
+    ups = lambda *names: people.Subject("[SuAI] HVAC loops: %s" % "; ".join(names), "HVAC loops", names)
+    alertlog.record(tmp_path, now - 8 * 86400, ups("OPT cold loop", "FCEB humidity"), "sent")    # units named: one key each
+    alertlog.record(tmp_path, now - 3600, ups("OPT cold loop"), "sent")
+    bat = people.Subject("[SuAI] UPS on battery: N1500_UPS1", "UPS on battery", ["N1500_UPS1"])
+    alertlog.record(tmp_path, now - 8 * 86400, bat, "sent")                                      # a new discharge each time:
+    alertlog.record(tmp_path, now - 3600, bat, "sent")                                           # an event, not a repetition
+    key, unit = people.key_of(worse), "hvac loops | opt cold loop"
+    assert sorted(tuning.repeated()) == sorted([key, unit]) and tuning.repeated()[key] == (1, 1)
     cat = tuning.catalogue(CONFIG)
     k = (tuning.LEVEL_FILE, key, "level")
     assert cat[k]["value"] == 3 and key in tuning.level_material(cat) and "o2 alarm" not in tuning.level_material(cat)
@@ -112,8 +115,8 @@ def test_the_level_of_an_alert_that_repeats_can_be_lowered_by_a_person(tmp_path,
     assert tuning.decide(db, i, "reverted", "someone") and people.level_of(worse)[0] == "HIGH"
     cat = tuning.catalogue(CONFIG)
     assert tuning.propose(db, *k, 3, "x", cat=cat) is None                        # SuAI never proposes the same or a higher level
-    high = people.level_of(ups("N1500_UPS1"))[0]
-    j = tuning.propose(db, tuning.LEVEL_FILE, unit, "level", 1, "this UPS goes on battery every week", cat=cat)
+    high = people.level_of(ups("OPT cold loop"))[0]
+    j = tuning.propose(db, tuning.LEVEL_FILE, unit, "level", 1, "this loop is away from its setpoint every week", cat=cat)
     assert high != "LOW" and j and tuning.decide(db, j, "active", "someone")
-    assert people.level_of(ups("N1500_UPS1"))[0] == "LOW"                         # the unit alone: lowered
-    assert people.level_of(ups("N1500_UPS1", "N1200_UPS"))[0] == high             # with another unit: the highest level
+    assert people.level_of(ups("OPT cold loop"))[0] == "LOW"                      # the unit alone: lowered
+    assert people.level_of(ups("OPT cold loop", "FCEB humidity"))[0] == high      # with another unit: the highest level

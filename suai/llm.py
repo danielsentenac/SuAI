@@ -51,7 +51,11 @@ alert less sensitive. A person decides each change. The same list may hold lines
 to the next, with its level (3 = HIGH, 2 = MEDIUM, 1 = LOW; the level decides who receives the mail). When the material shows that \
 such an alert repeats with nothing new (the same item in the same state, explained by an accepted note or by the logbook), propose \
 a lower level for it: "file", "key" and "field" exactly as listed, "value" 2 or 1, never a higher one, and in "basis" what repeats \
-and why it no longer needs that level. Do not lower an alert whose repetition shows something getting worse.
+and why it no longer needs that level. Repeating means the same state told again while it never went back to normal in between: a unit still silent, a loop \
+still away from its setpoint. An alert that comes again after the item went back to normal is a new event, not a repetition, and \
+keeps its level: a battery that recharged and discharges again, a pressure that came down and rises again. An alert that says \
+something is definitely wrong (an analyser reading negative peaks) keeps its level too. Do not lower an alert whose repetition \
+shows something getting worse.
 
 Rules: use only what is in the material you are given; never invent a channel, a value, a cause or a date. \
 "At least", "already so when SuAI started watching it" and "before SuAI watched it" mean the true start is unknown: the date \

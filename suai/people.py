@@ -117,11 +117,19 @@ def rules(path=CONFIG):
 
 FIXED = ("safety action triggered*", "o2 alarm*")       # alerts whose level is never lowered from what was learned
 NAMES = {3: "HIGH", 2: "MEDIUM", 1: "LOW"}
+# Alerts that tell a new event each time, never the same state again: a UPS that goes on battery after it recharged is a
+# new discharge, however often it comes (three times from 100 % on 21-24 Dec 2026). They are not "repeating" (said 26 Dec 2026).
+EVENTS = ("ups on battery*", "ups battery low*", "power:*")
 
 
 def fixed(subject):
     s = subject.replace("[SuAI] ", "", 1).lower()
     return any(fnmatch.fnmatchcase(s, p) for p in FIXED)
+
+
+def event(subject):
+    s = subject.replace("[SuAI] ", "", 1).lower()
+    return any(fnmatch.fnmatchcase(s, p) for p in EVENTS)
 
 
 def file_level(subject, table=None):
