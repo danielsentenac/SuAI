@@ -364,6 +364,16 @@ form.know button.yes { border-color:var(--good); color:var(--good); } form.know 
 """
 
 
+def drawn(basis, short=140):
+    """What a note or a change is drawn from: on the line when short, folded behind a link when long."""
+    if not basis:
+        return ""
+    text = esc(" ".join(basis.split()))
+    if len(text) <= short:
+        return '<br><span class="when">drawn from: %s</span>' % text
+    return '<details class="when"><summary>drawn from (show)</summary>%s</details>' % text
+
+
 def dms_card(data):
     """The copy of the DMS limits that SuAI follows, and its changes of the last 30 days."""
     from suai import dms
@@ -371,10 +381,10 @@ def dms_card(data):
     if not p.exists():
         return ""
     m = re.search(r"read (\d{4}-\d\d-\d\d)", p.read_text().splitlines()[0])
-    ch = dms.recent_changes(data, 30)
+    ch = dms.folded(dms.recent_changes(data, 30))
     rows = "".join("<tr><td class='d'>%s</td><td>%s</td></tr>" % (esc(t), esc(c)) for t, c in ch[-60:])
     return ('<section class="card"><h2>Limits of the DMS</h2><p>The limits of the DMS (VACUUM and INFRASTRUCTURES rows) are read every '
-            'night at 03:30; SuAI\'s numeric limits follow them, and the language model sees them next to each limit. Copy read on %s: '
+            '5 minutes by the status watch; SuAI\'s numeric limits follow them within minutes, and the language model sees them next to each limit. Copy read on %s: '
             '%d channels.</p>%s</section>') % (m.group(1) if m else "?", len(dms.load()),
                                                '<h3>Changes in the DMS, last 30 days</h3><div class="scroll"><table class="list"><tbody>%s</tbody></table></div>' % rows
                                                if rows else "<p>No change in the DMS in the last 30 days.</p>")
@@ -386,6 +396,8 @@ def limits_section(data, know, day):
     db = tuning.open_db(data)
     rows, cat = tuning.rows(db), tuning.catalogue()
     db.close()
+    older = len(rows) - len(tuning.newest(rows))
+    rows = [r for r in tuning.newest(rows) if tuning.REPLACED not in (r["who"] or "")]
     if not rows:
         return ('<section class="card"><h2>Limits changed from what was learned: none</h2><p>The language model may propose to change a '
                 'limit of the configuration (a status limit, a loop tolerance, a clean-room dip or peak size) when the notes and the weeks '
@@ -401,21 +413,24 @@ def limits_section(data, know, day):
         out = ""
         for r in rs:
             c = cat.get((r["file"], r["key"], r["field"]))
-            less = c is not None and tuning.less_sensitive(cat, r["file"], r["key"], r["field"], r["new"])
+            less = c is not None and tuning.less_sensitive(cat, r["file"], r["key"], r["field"], r["new"], r["old"])
             words = ("fewer people receive it", "more people receive it") if r["file"] == tuning.LEVEL_FILE else ("alert less sensitive", "alert more sensitive")
             effect = ('<span class="flag">%s</span>' % words[0] if less else '<span class="flag note">%s</span>' % words[1]) if c else '<span class="flag note">no longer in the file</span>'
             out += ('<tr id="change%d"><td>%d</td><td><code>%s</code><br><span class="when">%s, %s</span></td><td>%s</td><td><b>%s &rarr; %s</b> %s%s</td><td>%s</td>%s</tr>') % (
                 r["id"], r["id"], esc(r["key"]), esc(r["file"]), esc(r["field"]), esc(c["label"]) if c else "",
-                tuning.show(r["file"], r["old"]), tuning.show(r["file"], r["new"]), effect, '<br><span class="when">drawn from: %s</span>' % esc(r["basis"]) if r["basis"] else "",
+                tuning.show(r["file"], r["old"]), tuning.show(r["file"], r["new"]), effect, drawn(r["basis"]),
                 esc("%s %s%s" % ({"proposed": "proposed on", "active": "in force since", "refused": "refused on", "reverted": "reverted on"}[r["state"]],
                                  day(r["decided"] or r["created"]), " by %s" % r["who"] if r["who"] else "")),
                 "<td>%s</td>" % btn(r, *acts) if know and acts else "")
-        return ('<div class="scroll"><table class="list"><thead><tr><th>Change</th><th>Limit</th><th>What it does</th><th>File value &rarr; new value</th><th></th>%s</tr></thead><tbody>%s</tbody></table></div>'
+        return ('<div class="scroll"><table class="list"><thead><tr><th>Change</th><th>Limit</th><th>What it does</th><th>Value when proposed &rarr; new value</th><th></th>%s</tr></thead><tbody>%s</tbody></table></div>'
                 % ("<th>Decide</th>" if know and acts else "", out))
     by = lambda s: [r for r in rows if r["state"] == s]
     body = ""
     if by("proposed"):
         body += '<h3>Proposed by the Thor, waiting for a decision: %d</h3>%s' % (len(by("proposed")), table(by("proposed"), (("tune-accept", "Accept", "yes"), ("tune-refuse", "Refuse", "no"))))
+        if older:
+            body += ('<p class="small">%d older proposal%s for the same limits not shown: each was replaced by the one above, and is closed with it '
+                     'when you decide.</p>') % (older, "" if older == 1 else "s")
     body += '<h3>In force: %d</h3>%s' % (len(by("active")), table(by("active"), (("tune-revert", "Revert to the file", "no"),)) if by("active") else "<p>None: every limit is the one of the configuration files.</p>")
     old = by("refused") + by("reverted")
     if old:
@@ -766,7 +781,7 @@ def knowledge_page(out, data, now):
             return "<p>None.</p>"
         rows = "".join('<tr id="note%d"><td>%d</td><td>%s</td><td><code>%s</code></td><td>%s%s</td><td>%s</td>%s</tr>' % (
             n["id"], n["id"], esc(n["task"].capitalize()), esc(n["item"]), esc(n["text"]),
-            '<br><span class="when">drawn from: %s</span>' % esc(n["basis"]) if n["basis"] else "", esc(last(n)),
+            drawn(n["basis"]), esc(last(n)),
             "<td>%s</td>" % buttons(n, *acts) if know and acts else "") for n in ns)
         return '<div class="scroll"><table class="list"><thead><tr><th>Note</th><th>Task</th><th>Item</th><th>What is known</th><th></th>%s</tr></thead><tbody>%s</tbody></table></div>' % (
             "<th>Decide</th>" if know and acts else "", rows)
@@ -799,9 +814,24 @@ def knowledge_page(out, data, now):
             esc(syn[1].capitalize()), esc(syn[0]), esc(syn[2]), esc(syn[3]))
     if ref:
         body += '<section class="card"><h2>Refused: %d</h2>%s</section>' % (len(ref), table(ref, lambda n: "refused on %s%s" % (day(n["decided"]), by(n)), ("accept", "Accept after all", "yes")))
-    habits = knowledge.habits_text(db, limit=200)
-    if habits:
-        body += '<section class="card"><h2>Habits of the statuses</h2><pre class="report">%s</pre></section>' % esc(habits)
+    habits = knowledge.habits_rows(db)
+    if habits:                                    # by task; the standing states folded: they are not habits that come and go
+        from suai import statuswatch
+        task_of = {c: t for t, subs in statuswatch.TASKS for _, cats in subs for c in cats}
+        head = knowledge.habits_text(db, limit=0).split("\n")[0]
+        parts = ""
+        for task in list(llm.TASKS) + ["OTHER"]:
+            mine = [(c, l, a) for c, l, a in habits if task_of.get(c, "OTHER") == task]
+            if not mine:
+                continue
+            moving, standing = [l for c, l, a in mine if not a], ["%s %s" % (c, l) for c, l, a in mine if a]
+            parts += '<h3>%s: %d that come and go, %d standing</h3>' % (esc(task.capitalize()), len(moving), len(standing))
+            if moving:
+                parts += '<pre class="report">%s</pre>' % esc("\n".join("%s %s" % (c, l) for c, l, a in mine if not a))
+            if standing:
+                parts += ('<details><summary>%d not normal since SuAI started watching them, all the time (show)</summary>'
+                          '<pre class="report">%s</pre></details>') % (len(standing), esc("\n".join(standing)))
+        body += '<section class="card"><h2>Habits of the statuses</h2><p>%s</p>%s</section>' % (esc(head), parts)
     lead = ("What the supervisor has learned week after week: facts taught by a person, facts proposed by the language model of the "
             "supervisor computer and accepted, and how often each status leaves its normal value. Page built on %s." % stamp(now))
     page = shell("SuAI: knowledge", lead, body, "")

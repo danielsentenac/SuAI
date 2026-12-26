@@ -16,6 +16,7 @@ import argparse
 import csv
 import os
 import pathlib
+import re
 import sqlite3
 import time
 
@@ -67,7 +68,8 @@ def catalogue(config=None):
                 if r.get("rule") in ("below", "lt_min", "above", "ge_max") and v is not None:
                     low = r["rule"] in ("below", "lt_min")
                     out[("status_rules.csv", r["channel"], "limit")] = dict(
-                        value=v, label="%s, %s: alert when %s %g%s" % (r["category"], r["label"], "below" if low else "at or above", v,
+                        value=v, label="%s, %s: alert when %s %g%s" % (r["category"], re.sub(r" from \S+ \(DMS\)$", "", r["label"]),
+                                                                     "below" if low else "at or above", v,
                                                                      "; DMS: " + dms_text(r["channel"]) if dms_text(r["channel"]) else ""),
                         less="lower" if low else "higher", kind="status")
     p = config / "hvac.csv"
@@ -309,9 +311,19 @@ def follows_dms(channel):
     return any(not l["shelved"] and l["flag"] not in dms.SANITY for l in dms.limits(channel))
 
 
-def less_sensitive(cat, file, key, field, new):
+def less_sensitive(cat, file, key, field, new, old=None):
+    """old: the value the change was proposed against (the limit may have moved since), else the value of today."""
     c = cat[(file, key, field)]
-    return (new > c["value"]) == (c["less"] == "higher")
+    return (new > (c["value"] if old is None else old)) == (c["less"] == "higher")
+
+
+def newest(rows):
+    """The waiting proposals with only the newest of each limit and source: the older ones were replaced by it."""
+    last = {}
+    for r in rows:
+        if r["state"] == "proposed":
+            last[(r["file"], r["key"], r["field"], r["source"])] = r["id"]
+    return [r for r in rows if r["state"] != "proposed" or last[(r["file"], r["key"], r["field"], r["source"])] == r["id"]]
 
 
 def propose(db, file, key, field, new, basis="", source="thor", now=None, cat=None):
@@ -338,6 +350,9 @@ def propose(db, file, key, field, new, basis="", source="thor", now=None, cat=No
     return c.lastrowid
 
 
+REPLACED = "older proposal, replaced by"
+
+
 def rows(db, state=None):
     cols = ("id", "file", "key", "field", "old", "new", "basis", "state", "source", "created", "decided", "who")
     q = "SELECT %s FROM tunings %s ORDER BY id" % (", ".join(cols), "WHERE state=?" if state else "")
@@ -357,6 +372,9 @@ def decide(db, i, state, who, now=None):
     if state == "active":
         db.execute("UPDATE tunings SET state='reverted', decided=?, who=? WHERE file=? AND key=? AND field=? AND state='active'",
                    (now, who, r[0], r[1], r[2]))
+    if r[3] == "proposed":                         # the older proposals still waiting for the same limit go with it
+        db.execute("UPDATE tunings SET state='refused', decided=?, who=? WHERE file=? AND key=? AND field=? AND state='proposed' AND id<?",
+                   (now, "%s (%s change %d)" % (who, REPLACED, i), r[0], r[1], r[2], i))
     db.execute("UPDATE tunings SET state=?, decided=?, who=? WHERE id=?", (state, now, who, i))
     db.commit()
     return True
@@ -394,7 +412,7 @@ def fmt(v):
 def describe(r, cat=None):
     cat = cat if cat is not None else catalogue()
     c = cat.get((r["file"], r["key"], r["field"]))
-    less = c is not None and less_sensitive(cat, r["file"], r["key"], r["field"], r["new"])
+    less = c is not None and less_sensitive(cat, r["file"], r["key"], r["field"], r["new"], r["old"])
     words = ("fewer people receive it", "more people receive it") if r["file"] == LEVEL_FILE else ("alert LESS sensitive", "alert more sensitive")
     return "%s %s %s: %s -> %s%s%s" % (r["file"], r["key"], r["field"], show(r["file"], r["old"]), show(r["file"], r["new"]),
                                        "  (%s)" % words[0] if less else "  (%s)" % words[1] if c else "",
@@ -411,7 +429,7 @@ def material(cat, text, limit=60):
 def chapter(db, cat=None):
     """Lines for the KNOWLEDGE chapter of a report: changes in force and changes waiting."""
     cat = cat if cat is not None else catalogue()
-    act, prop = rows(db, "active"), rows(db, "proposed")
+    act, prop = rows(db, "active"), newest(rows(db, "proposed"))
     if not act and not prop:
         return ""
     out = ["", "LIMITS CHANGED FROM THE CONFIGURATION FILES (%d in force; the watch, the report and the pages use them)" % len(act)]

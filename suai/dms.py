@@ -471,3 +471,32 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def folded(changes):
+    """The changes of the log with those that were undone folded into one line each. The DMS shows the warning limit
+    of a condition while it is yellow: read at that moment, a limit seemed to change, and to change back at a later
+    reading (cryolink traps 22-23 Dec 2026, BS analyser mass 99). A condition whose limit came back to a value it had
+    before did not change: one line says so, with the values shown in turn."""
+    seq, order = {}, []
+    for stamp, what in changes:
+        m = re.match(r"changed, flag (.+?): (.+?)  ->  (.+)$", what)
+        key = (m.group(1), shape(m.group(2))) if m else None
+        if key is None or shape(m.group(3)) != key[1]:
+            order.append((stamp, what, None))
+            continue
+        if key not in seq:
+            seq[key] = []
+            order.append((stamp, what, key))
+        seq[key].append((stamp, m.group(2), m.group(3)))
+    out = []
+    for stamp, what, key in order:
+        steps = seq.get(key, [])
+        values = [steps[0][1]] + [b for _, _, b in steps] if steps else []
+        if key is None or len(set(values)) == len(values):          # each value new: real changes, one line each
+            out += [(stamp, what)] if key is None else [(t, "changed, flag %s: %s  ->  %s" % (key[0], a, b)) for t, a, b in steps]
+            continue
+        shown = list(dict.fromkeys(values))
+        out.append((stamp, "not a change, flag %s: %s shown in turn (%d readings, until %s): the DMS shows its warning limit while the "
+                           "condition is yellow" % (key[0], "  and  ".join(shown), len(steps), steps[-1][0])))
+    return sorted(out, key=lambda x: x[0])

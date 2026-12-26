@@ -122,6 +122,26 @@ def habits_text(db, limit=60):
     return "\n".join(out)
 
 
+def habits_rows(db):
+    """The habits as rows for the page: [(category, line, always)], always = already so when SuAI started and all the
+    time since (a standing state, not a habit that comes and goes)."""
+    weeks = weeks_followed(db)
+    if not weeks:
+        return []
+    first, last = db.execute("SELECT first, last FROM span").fetchone() or (0, len(weeks) * WEEK)
+    out = []
+    for ch, cat, label, kind, nw, n, s in db.execute(
+            "SELECT channel, category, label, kind, COUNT(DISTINCT week), SUM(n), SUM(seconds) FROM habits"
+            " GROUP BY channel, kind ORDER BY COUNT(DISTINCT week) DESC, SUM(seconds) DESC"):
+        share = s / max(1.0, last - first)
+        out.append((cat, "%s (%s)%s: not normal in %d of %d weeks, %s, %s" % (
+            label, ch, " [no data]" if kind == "nodata" else "", nw, len(weeks),
+            "already so when SuAI started watching it" if n == 0 else "once" if n == 1 else "%d times" % n,
+            "all the time" if share > 0.97 else "%.0f h in total" % (s / 3600) if s >= 5400 else "%d min in total" % round(s / 60)),
+            n == 0 and share > 0.97))
+    return out
+
+
 # ---------------------------------------------------------------- notes
 
 def notes(db, state=None):
@@ -218,7 +238,13 @@ def main():
     elif a.cmd == "add":
         i = add(db, a.task, a.item, " ".join(a.args))
         print("note %s added" % i if i else "already there")
-    elif a.cmd == "learn":
+    if a.cmd in ("accept", "refuse", "add"):                # the page shows it at once, as after a decision taken on it
+        try:
+            from . import knowweb
+            knowweb.republish(a.data)
+        except Exception as exc:
+            print("knowledge page not rebuilt: %s" % str(exc)[:200])
+    if a.cmd == "learn":
         from .statuswatch import Tracker
         tr = Tracker(pathlib.Path(a.data) / "status.sqlite")
         print("%d week(s) of habits" % learn(db, tr.events(), tr.first_poll, tr.last_poll or time.time()))

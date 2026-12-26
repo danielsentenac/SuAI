@@ -97,3 +97,16 @@ def test_a_yellow_condition_shows_its_warning_limit_and_the_copy_keeps_the_alarm
     now["a"] = ("VAC_TOWERBS_RGAGd4..018 < 5e-08", "g")                           # a real change, on one mass only
     assert dms.update(tmp_path, "http://dms.example", get) == ["changed, flag CryoTrap: VAC_TOWERBS_RGAGd4..018 < 1e-07  ->  VAC_TOWERBS_RGAGd4..018 < 5e-08"]
     assert dms.shape("mean(VAC..CB3_LN2_LEVEL,10) > 10") == "mean(VAC..CB3_LN2_LEVEL,#) > #" and dms.shape("1.5 > X..Y2 > -3e-2") == "# > X..Y2 > #"
+
+
+def test_changes_undone_at_a_later_reading_are_folded_into_one_line():
+    from suai import dms
+    log = [("2026-12-19 02:30", "changed, flag O2_Sensors: mean(VAC..CB_O2_ZONE_B_H170,60) > 20  ->  mean(VAC..CB_O2_ZONE_B_H170,60) > 19"),
+           ("2026-12-22 02:30", "changed, flag CryoTrap: VAC_CRYOLINKIB..T7 < 100  ->  VAC_CRYOLINKIB..T7 < 82"),
+           ("2026-12-22 02:30", "changed, flag CryoTrap: VAC_CRYOLINKDET..TL < 115  ->  VAC_CRYOLINKDET..TL < 80.5"),
+           ("2026-12-23 02:30", "changed, flag CryoTrap: VAC_CRYOLINKIB..T7 < 82  ->  VAC_CRYOLINKIB..T7 < 100"),
+           ("2026-12-24 02:30", "new, flag X: something else")]
+    out = dms.folded(log)
+    assert len(out) == 4 and out[0] == log[0] and out[2] == log[2] and out[3] == log[4]      # real changes and other lines kept
+    assert out[1][0] == "2026-12-22 02:30" and out[1][1].startswith("not a change, flag CryoTrap: VAC_CRYOLINKIB..T7 < 100  and  VAC_CRYOLINKIB..T7 < 82")
+    assert "2 readings, until 2026-12-23 02:30" in out[1][1]

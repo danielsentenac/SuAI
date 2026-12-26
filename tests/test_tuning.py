@@ -84,9 +84,9 @@ def test_the_level_of_an_alert_that_repeats_can_be_lowered_by_a_person(tmp_path,
     now = time.time()
     con = sqlite3.connect(str(tmp_path / "alerts.sqlite"))
     con.execute("CREATE TABLE alerts(t REAL, subject TEXT, status TEXT)")
-    worse = "[SuAI] Pressure watch: TUBEW 1200W G21 WORSE: 3.1e-07 mbar"
+    worse = "[SuAI] Nitrogen tank West End building: pressure 3.1 bar above its limit"
     con.executemany("INSERT INTO alerts VALUES (?,?,?)", [
-        (now - 9 * 86400, worse, "sent (HIGH, 2 recipients)"), (now - 86400, worse.replace("3.1e-07", "4e-07"), "sent (HIGH, 2 recipients)"),
+        (now - 9 * 86400, worse, "sent (HIGH, 2 recipients)"), (now - 86400, worse.replace("3.1", "3.4"), "sent (HIGH, 2 recipients)"),
         (now - 9 * 86400, "[SuAI] O2 ALARM: CB", "sent"), (now - 86400, "[SuAI] O2 ALARM: CB", "sent"),      # never lowered
         (now - 86400, "[SuAI] UPS on battery: TB_UPS1", "sent")])                                              # once: no repeat
     con.commit()
@@ -106,12 +106,12 @@ def test_the_level_of_an_alert_that_repeats_can_be_lowered_by_a_person(tmp_path,
     assert tuning.check(cat, *k, 2) == "" and tuning.check(cat, *k, 1) == "" and "level" in tuning.check(cat, *k, 2.5)
     db = tuning.open_db(tmp_path)
     assert people.level_of(worse)[0] == "HIGH"
-    i = tuning.propose(db, *k, 2, "the same gauge, explained by note 4", cat=cat)
+    i = tuning.propose(db, *k, 2, "the same tank, the same state", cat=cat)
     assert i and people.level_of(worse)[0] == "HIGH"                              # proposed: nothing changes yet
     assert "HIGH -> MEDIUM" in tuning.describe(tuning.rows(db)[-1], cat) and "fewer people" in tuning.chapter(db, cat)
     assert tuning.decide(db, i, "active", "someone")
-    assert people.level_of(worse.replace("3.1e-07", "9e-07"))[0] == "MEDIUM"      # the same alert, other figures
-    assert people.level_of("[SuAI] Pressure watch: TUBEN 1200N G21 WORSE: 3e-07 mbar")[0] == "HIGH"       # another gauge keeps its level
+    assert people.level_of(worse.replace("3.1", "3.9"))[0] == "MEDIUM"      # the same alert, other figures
+    assert people.level_of("[SuAI] Nitrogen tank North End building: pressure 3.1 bar above its limit")[0] == "HIGH"   # another tank keeps its level
     assert tuning.decide(db, i, "reverted", "someone") and people.level_of(worse)[0] == "HIGH"
     cat = tuning.catalogue(CONFIG)
     assert tuning.propose(db, *k, 3, "x", cat=cat) is None                        # SuAI never proposes the same or a higher level
@@ -120,3 +120,20 @@ def test_the_level_of_an_alert_that_repeats_can_be_lowered_by_a_person(tmp_path,
     assert high != "LOW" and j and tuning.decide(db, j, "active", "someone")
     assert people.level_of(ups("OPT cold loop"))[0] == "LOW"                      # the unit alone: lowered
     assert people.level_of(ups("OPT cold loop", "FCEB humidity"))[0] == high      # with another unit: the highest level
+
+
+def test_only_the_newest_waiting_proposal_of_a_limit_is_shown_and_the_older_go_with_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("SUAI_DATA", str(tmp_path))
+    cat = tuning.catalogue(CONFIG)
+    db = tuning.open_db(tmp_path)
+    k = ("hvac.csv",) + next(x for x in cat if x[0] == "hvac.csv")[1:]
+    v = cat[k]["value"]
+    for i, new in enumerate((v * 1.2, v * 1.3, v * 1.4)):          # as before the one-proposal rule: three waiting for one limit
+        db.execute("INSERT INTO tunings (file, key, field, old, new, basis, state, source, created) VALUES (?,?,?,?,?,?,?,?,?)",
+                   k + (v / 2 if i == 0 else v, new, "b", "proposed", "learned", 100.0 + i))
+    db.commit()
+    rows = tuning.rows(db)
+    assert [r["new"] for r in tuning.newest(rows)] == [v * 1.4] and "change 3" in tuning.chapter(db, cat) and "change 2" not in tuning.chapter(db, cat)
+    assert tuning.less_sensitive(cat, *k, v * 1.2, v / 2) and not tuning.less_sensitive(cat, *k, v * 0.8, v)      # against the value proposed against
+    assert tuning.decide(db, 3, "refused", "someone")
+    assert [r["state"] for r in tuning.rows(db)] == ["refused"] * 3 and tuning.REPLACED in tuning.rows(db)[0]["who"]

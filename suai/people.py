@@ -119,7 +119,7 @@ FIXED = ("safety action triggered*", "o2 alarm*")       # alerts whose level is 
 NAMES = {3: "HIGH", 2: "MEDIUM", 1: "LOW"}
 # Alerts that tell a new event each time, never the same state again: a UPS that goes on battery after it recharged is a
 # new discharge, however often it comes (three times from 100 % on 21-24 Dec 2026). They are not "repeating" (said 26 Dec 2026).
-EVENTS = ("ups on battery*", "ups battery low*", "power:*")
+EVENTS = ("ups on battery*", "ups battery low*", "power:*", "lost at once*", "channel servlet frozen*", "pressure watch*", "air-leak watch*")
 
 
 def fixed(subject):
