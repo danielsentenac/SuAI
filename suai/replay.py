@@ -6,6 +6,7 @@ the runs of minutes where it breaks become events, and the events are summed up 
 many weeks, standing or not. A rule is judged on the extremes of the minute, so a state held for a second is seen;
 the 10 s poll of the live watch may miss it. Read-only: files in, one sqlite file and a text out.
 
+    python3 -m suai.replay channels [--task VACUUM]                          (the channels to extract from the archive)
     python3 -m suai.replay run --archive FOLDER [FOLDER ...] --out replay.sqlite [--task VACUUM]
     python3 -m suai.replay report --out replay.sqlite [--live /var/lib/suai]
 """
@@ -84,17 +85,49 @@ def load(folders):
     return t, cols
 
 
+def extra_channels(rules):
+    """Channels the rules need beside their own: the standby status and the set speed of each turbo pump."""
+    from . import status
+    return sorted({f(r["channel"]) for r in rules if r["category"] == "TurboSpeed" and r["rule"] == "lt_min"
+                   for f in (status.standby_channel, status.set_speed_channel)} - {None})
+
+
+def in_standby(channel, limit, lo, cols):
+    """Per minute: True where a turbo speed below its limit is normal, the pump being in standby at its own standby
+    speed (as suai.status.standby_speed). None when the archive does not hold the standby status of the pump."""
+    from . import status
+    st = cols.get(status.standby_channel(channel) or "")
+    if st is None:
+        return None
+    lo = np.asarray(lo, float)
+    on = (np.asarray(st[0], float) == 1) & (np.asarray(st[1], float) == 1)
+    wanted = cols.get(status.set_speed_channel(channel) or "")
+    with np.errstate(invalid="ignore"):
+        fine = lo > status.STANDBY_SHARE * float(limit)
+        if wanted is not None:
+            w = np.asarray(wanted[0], float)
+            fine = np.where(np.isfinite(w) & (w > 0) & (w != 255), lo >= status.STANDBY_NEAR * w, fine)
+    return on & fine
+
+
 def run(db, rules, t, cols, task=""):
-    """Judge the rules on the minutes and store events and the summary of each rule. Returns the number of rules judged."""
+    """Judge the rules on the minutes and store events and the summary of each rule. Returns the number of rules judged.
+    A turbo pump in standby at its standby speed does not break its speed rule, as in the live watch."""
     db.executescript(SCHEMA)
     db.execute("DELETE FROM events")
     db.execute("DELETE FROM rules")
-    n = 0
+    n, blind = 0, []
     for r in rules:
         if r["channel"] not in cols:
             continue
         lo, hi = cols[r["channel"]]
         bad, seen = broken(r["rule"], r.get("limit", ""), lo, hi)
+        if r["category"] == "TurboSpeed" and r["rule"] == "lt_min":
+            ok = in_standby(r["channel"], r.get("limit", ""), lo, cols)
+            if ok is None:
+                blind.append(r["channel"])
+            else:
+                bad &= ~ok
         ev = runs(bad)
         for a, b in ev:
             db.execute("INSERT INTO events VALUES (?,?,?,?,?,?)", (r["channel"], r["category"], r["label"], "anomaly", float(t[a]), float(t[b]) + 60))
@@ -107,6 +140,8 @@ def run(db, rules, t, cols, task=""):
         n += 1
     db.execute("INSERT OR REPLACE INTO span VALUES (1, ?, ?, ?)", (float(t[0]), float(t[-1]) + 60, task))
     db.commit()
+    if blind:
+        print("%d turbo speed rules judged without the standby status of their pump (not in the archive)" % len(blind))
     return n
 
 
@@ -173,18 +208,26 @@ def report(db, live=None):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=("run", "report"))
+    p.add_argument("what", choices=("run", "report", "channels"))
     p.add_argument("--archive", nargs="+", default=[])
-    p.add_argument("--out", required=True)
+    p.add_argument("--out", help="the sqlite file of the replay (run, report)")
     p.add_argument("--task", default="VACUUM")
     p.add_argument("--rules", default=str(pathlib.Path(__file__).resolve().parent.parent / "config" / "status_rules.csv"))
     p.add_argument("--live", default=None, help="data folder of the live watch, to compare with")
     a = p.parse_args()
+    if a.what in ("run", "channels"):
+        from . import instability, status, statuswatch
+        skip, out = instability.not_installed(), statuswatch.not_virgo()
+        rules = [r for r in status.load_rules(a.rules) if instability.task_of(r["channel"], r["category"]) == a.task
+                 and not r["channel"].startswith(skip)
+                 and (r["channel"].endswith("_RackStatus") or not out(r["channel"]))]     # not Virgo: only the rack is told
+    if a.what == "channels":                                                              # the list to extract from the archive
+        print("\n".join(sorted({r["channel"] for r in rules} | set(extra_channels(rules)))))
+        return
+    if not a.out:
+        p.error("--out is needed")
     db = sqlite3.connect(a.out)
     if a.what == "run":
-        from . import instability, status
-        skip = instability.not_installed()
-        rules = [r for r in status.load_rules(a.rules) if instability.task_of(r["channel"], r["category"]) == a.task and not r["channel"].startswith(skip)]
         t, cols = load(a.archive)
         print("%d rules judged of %d, on %d minutes" % (run(db, rules, t, cols, a.task), len(rules), len(t)))
     print(report(db, a.live))

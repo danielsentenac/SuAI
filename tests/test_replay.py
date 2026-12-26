@@ -29,3 +29,18 @@ def test_events_and_the_summary_of_each_rule():
     assert (got["VAC_X_V1ST"]["events"], got["VAC_X_V1ST"]["broken"], got["VAC_X_V1ST"]["longest"]) == (2, 13, 10)
     assert [replay.kind_of(got[c]) for c in cols] == ["events", "standing", "no data"]
     assert "2 ev" in replay.report(db) and "1 standing" in replay.report(db)
+
+
+def test_a_turbo_pump_in_standby_at_its_standby_speed_does_not_break_its_rule():
+    t = 1.8e9 + 60 * np.arange(6)
+    speed = np.array([600, 401, 401, 300, 401, 0.0])
+    stand = np.array([0, 1, 1, 1, 0, 1.0])
+    cols = {"VAC_LINK_PR_P21_SPEED": (speed, speed), "VAC_LINK_PR_P21STYST": (stand, stand), "VAC_LINK_PR_P21_FSPEED": (np.full(6, 400.0),) * 2}
+    rule = [{"channel": "VAC_LINK_PR_P21_SPEED", "category": "TurboSpeed", "label": "x", "rule": "lt_min", "limit": "550"}]
+    assert replay.extra_channels(rule) == ["VAC_LINK_PR_P21STYST", "VAC_LINK_PR_P21_FSPEED"]
+    db = sqlite3.connect(":memory:")
+    replay.run(db, rule, t, cols)
+    assert db.execute("SELECT broken, events FROM rules").fetchone() == (3, 1)          # slowed below it, not in standby, stopped
+    del cols["VAC_LINK_PR_P21STYST"]                                                    # no standby status in the archive: the plain rule
+    replay.run(db, rule, t, cols)
+    assert db.execute("SELECT broken FROM rules").fetchone() == (5,)

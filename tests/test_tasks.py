@@ -224,7 +224,9 @@ def test_golden_state_names_the_condition_that_fails():
     assert golden.failing(north, values, golden.names()) == ["gauge 1800N Ga4: VAC_TUBELAL1800N_Ga4ST = 0 (must be 1)"]
     station = defs["VAC_TUBELAL1200N_GOLDENST"]
     values = {"VAC_TUBELAL1200N_P21_SPEED": "820", "VAC_TUBELAL1200N_P23ST": "1", "VAC_TUBELAL1200N_V22ST": "2"}
-    assert golden.failing(station, values) == ["VAC_TUBELAL1200N_P21_SPEED = 820 Hz (must be below 400)", "VAC_TUBELAL1200N_AIRP gives no value"]
+    assert golden.failing(station, values) == ["VAC_TUBELAL1200N_AIRP gives no value"]        # a pump at full speed is fine
+    values["VAC_TUBELAL1200N_P21_SPEED"] = "0"
+    assert golden.failing(station, values) == ["VAC_TUBELAL1200N_P21_SPEED = 0 Hz (must be at least 400)", "VAC_TUBELAL1200N_AIRP gives no value"]
     assert golden.failing(defs["VAC_SAFE_CENTRAL_GOLDENST"], {"VAC_TOWERBS_MG2_CH2ST": "1", "VAC_CRYONI_MG1_CH3ST": "0", "VAC_CRYOWI_MG1_CH3ST": "0"}) == []
 
 
@@ -1177,23 +1179,24 @@ def test_a_status_rule_says_its_values_in_words():
 
 def test_a_rack_just_back_still_covers_its_instruments(tmp_path):
     """21 Dec 2026: rack TUBE1500W mailed at 08:39, back at 08:53; four of its instruments silent from 09:07 to 09:23
-    made a mail of their own at 09:17. Within an hour of the rack's return they are no mail of their own."""
+    made a mail of their own at 09:17. Within an hour of the rack's return they are no mail of their own.
+    (Told here on a rack of Virgo: the instruments of that station, not part of Virgo, no longer make a mail at all.)"""
     from suai import statuswatch as sw
-    rules = [dict(category="Rack", label="TUBE1500W", channel="VAC_TUBE1500W_RackStatus", rule="in:-1|-2", limit=""),
-             dict(category="Instrument com", label="TUBE1500W MG", channel="VAC_TUBE1500W_MG_COMST", rule="in:1", limit="")]
+    rules = [dict(category="Rack", label="TOWERBS", channel="VAC_TOWERBS_RackStatus", rule="in:-1|-2", limit=""),
+             dict(category="Instrument com", label="TOWERBS MG", channel="VAC_TOWERBS_MG_COMST", rule="in:1", limit="")]
     tr, t0 = sw.Tracker(tmp_path / "s.sqlite"), 1.8e9
-    tr.update(t0, rules, {"VAC_TUBE1500W_RackStatus": "0", "VAC_TUBE1500W_MG_COMST": "0"})
+    tr.update(t0, rules, {"VAC_TOWERBS_RackStatus": "0", "VAC_TOWERBS_MG_COMST": "0"})
     for t in range(10, 640, 10):
-        tr.update(t0 + t, rules, {"VAC_TUBE1500W_RackStatus": "-1", "VAC_TUBE1500W_MG_COMST": "0"})
+        tr.update(t0 + t, rules, {"VAC_TOWERBS_RackStatus": "-1", "VAC_TOWERBS_MG_COMST": "0"})
     due = tr.comm_silent(t0 + 640)["VACUUM"][0]
     tr.mark_mailed([e[0] for e in due], t0 + 640)
-    tr.update(t0 + 1500, rules, {"VAC_TUBE1500W_RackStatus": "0", "VAC_TUBE1500W_MG_COMST": "0"})      # the rack is back
+    tr.update(t0 + 1500, rules, {"VAC_TOWERBS_RackStatus": "0", "VAC_TOWERBS_MG_COMST": "0"})      # the rack is back
     for t in range(2300, 3400, 10):                                                                   # an instrument is not
-        tr.update(t0 + t, rules, {"VAC_TUBE1500W_RackStatus": "0", "VAC_TUBE1500W_MG_COMST": "1"})
+        tr.update(t0 + t, rules, {"VAC_TOWERBS_RackStatus": "0", "VAC_TOWERBS_MG_COMST": "1"})
     assert tr.comm_silent(t0 + 3400) == {}
     for t in range(3400, 5200, 10):                                  # still silent an hour after the rack came back: mailed
-        tr.update(t0 + t, rules, {"VAC_TUBE1500W_RackStatus": "0", "VAC_TUBE1500W_MG_COMST": "1"})
-    assert [e[1] for e in tr.comm_silent(t0 + 5200)["VACUUM"][0]] == ["VAC_TUBE1500W_MG_COMST"]
+        tr.update(t0 + t, rules, {"VAC_TOWERBS_RackStatus": "0", "VAC_TOWERBS_MG_COMST": "1"})
+    assert [e[1] for e in tr.comm_silent(t0 + 5200)["VACUUM"][0]] == ["VAC_TOWERBS_MG_COMST"]
 
 
 def test_channels_of_one_process_are_named_once_in_the_subject():
@@ -1478,3 +1481,11 @@ def test_hvac_mails_come_before_the_dms():
     assert sw.hvac_after("Air compressor", "INF_FCB_COMP_PRES") == 120                           # 300 s
     assert sw.hvac_after("Air compressor", "INF_WEB_AIR_COMP1_PRES") == 30                       # 60 s
     assert [sw.delay_text(x) for x in (30, 60, 90, 300)] == ["30 s", "1 min", "90 s", "5 min"]
+
+
+def test_no_communication_mail_for_equipment_that_is_not_virgo_except_its_rack():
+    from suai import statuswatch
+    assert statuswatch.comm_task("VAC_LAB1500N_2_MAXIGAUGE2COMST", "Instrument com", "anomaly") is None
+    assert statuswatch.comm_task("VAC_CRYO1500W_CP900_COMST", "Instrument com", "anomaly") is None
+    assert statuswatch.comm_task("VAC_LAB1500N_2_RackStatus", "Rack", "anomaly") == "VACUUM"
+    assert statuswatch.comm_task("VAC_TOWERBS_MG_COMST", "Instrument com", "anomaly") == "VACUUM"

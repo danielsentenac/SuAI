@@ -1,6 +1,6 @@
 # Golden states of the vacuum server (ModbusVac, GOLDENSTATECHANNEL): the reference configuration of a station or of a safety.
 # A golden channel reads 1 when every condition holds, 0 (FAILURE) otherwise. Condition: channel and the value(s) it must have;
-# for a pump speed (..._SPEED) the value is a limit the speed must stay below.
+# for a pump speed (..._SPEED) the value is the speed the pump must at least have (below it the pump is stopped or slowing).
 channel;conditions
 VAC_TUBELAL600W_GOLDENST;VAC_TUBELAL600W_P21_SPEED 400|VAC_TUBELAL600W_P23ST 1|VAC_TUBELAL600W_V22ST 2|VAC_TUBELAL600W_AIRP 1
 VAC_TUBELAL1200W_GOLDENST;VAC_TUBELAL1200W_P21_SPEED 400|VAC_TUBELAL1200W_P23ST 1|VAC_TUBELAL1200W_V22ST 2|VAC_TUBELAL1200W_AIRP 1

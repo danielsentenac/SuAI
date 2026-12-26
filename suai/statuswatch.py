@@ -630,6 +630,8 @@ def comm_task(channel, category, kind):
     from . import instability
     if channel.startswith(instability.not_installed()):
         return None                       # stations not installed yet
+    if not channel.endswith("_RackStatus") and not_virgo()(channel):
+        return None                       # equipment that is not Virgo: only the communication of its rack is told
     m = re.match(r"VAC_PCOUNTER(\w+?)_PC(\d+)_", channel)
     if m and (m.group(1), m.group(2)) not in installed_counters():
         return None                       # a counter position without a counter never answers
@@ -1709,13 +1711,20 @@ def task_report(events, sections, now, days=7, known_days=21, full=False, first_
 
 
 def not_virgo(path="config/not_virgo.txt"):
-    """Test telling whether a channel belongs to equipment left out of the reports (see the file)."""
+    """Test telling whether a channel belongs to equipment that is not Virgo (see the file): left out of the reports,
+    and of the alert mails except for the communication of its rack."""
     import pathlib
     import re
-    f = pathlib.Path(path)
-    pats = [l.strip() for l in f.read_text().splitlines() if l.strip() and not l.startswith("#")] if f.exists() else []
-    rx = re.compile("|".join("(?:%s)" % x for x in pats)) if pats else None
-    return lambda channel: bool(rx and rx.match(channel))
+    f = pathlib.Path(path).resolve()
+    key = (str(f), f.stat().st_mtime if f.exists() else None)
+    if _NOT_VIRGO.get("key") != key:
+        pats = [l.strip() for l in f.read_text().splitlines() if l.strip() and not l.startswith("#")] if f.exists() else []
+        rx = re.compile("|".join("(?:%s)" % x for x in pats)) if pats else None
+        _NOT_VIRGO.update(key=key, test=lambda channel: bool(rx and rx.match(channel)))
+    return _NOT_VIRGO["test"]
+
+
+_NOT_VIRGO = {}
 
 
 def month_period(now):

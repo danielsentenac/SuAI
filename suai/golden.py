@@ -44,8 +44,8 @@ def failing(conds, values, labels=None):
             out.append("%s gives no value" % short)
             continue
         if ch.endswith("_SPEED"):
-            if not v < float(want):
-                out.append("%s = %g Hz (must be below %s)" % (short, v, want))
+            if v < float(want):                                   # the pump must turn: stopped or slowed below the value
+                out.append("%s = %g Hz (must be at least %s)" % (short, v, want))
         elif all(v != float(w) for w in want.split(",")):
             out.append("%s = %g (must be %s)" % (short, v, want.replace(",", " or ")))
     return out
