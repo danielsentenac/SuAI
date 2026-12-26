@@ -1,0 +1,5 @@
+# Status rules put aside by a person: the status says nothing, so its rule is not judged (no event, no mail, no line in
+# a report). One line per channel; remove the line to judge the rule again. The name of the person is kept in the
+# knowledge notes, not here.
+channel;reason;since
+VAC_CRYOLINK_MG_COMST;the cryolink gauges have no status: the PLC never implemented it, the channel always reads an error;26 Dec 2026

@@ -1489,3 +1489,19 @@ def test_no_communication_mail_for_equipment_that_is_not_virgo_except_its_rack()
     assert statuswatch.comm_task("VAC_CRYO1500W_CP900_COMST", "Instrument com", "anomaly") is None
     assert statuswatch.comm_task("VAC_LAB1500N_2_RackStatus", "Rack", "anomaly") == "VACUUM"
     assert statuswatch.comm_task("VAC_TOWERBS_MG_COMST", "Instrument com", "anomaly") == "VACUUM"
+
+
+def test_a_shelved_rule_is_not_judged_and_its_open_event_is_closed(tmp_path):
+    from suai import status, statuswatch as sw
+    (tmp_path / "status_rules.csv").write_text("category,label,channel,rule,limit\nInstrument com,A,VAC_A_MG_COMST,in:1,\nInstrument com,B,VAC_B_MG_COMST,in:1,\n")
+    rules = status.load_rules(str(tmp_path / "status_rules.csv"))
+    tr, t0 = sw.Tracker(tmp_path / "s.sqlite"), 1.8e9
+    tr.update(t0, rules, {"VAC_A_MG_COMST": "1", "VAC_B_MG_COMST": "1"})
+    assert len(tr.open) == 2
+    (tmp_path / "shelved.csv").write_text("channel;reason;since\nVAC_A_MG_COMST;no status wired;27 Dec 2026\n")
+    assert status.shelved(tmp_path / "shelved.csv") == {"VAC_A_MG_COMST": ("no status wired", "27 Dec 2026", "")}
+    rules = status.load_rules(str(tmp_path / "status_rules.csv"))
+    assert [r["channel"] for r in rules] == ["VAC_B_MG_COMST"]
+    tr.update(t0 + 10, rules, {"VAC_A_MG_COMST": "1", "VAC_B_MG_COMST": "1"})
+    assert [k[0] for k in tr.open] == ["VAC_B_MG_COMST"]
+    assert tr.db.execute("SELECT end FROM events WHERE channel='VAC_A_MG_COMST'").fetchone() == (t0 + 10,)

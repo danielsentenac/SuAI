@@ -172,6 +172,9 @@ class Tracker:
             elif kind and cur[2] != sv:
                 self.db.execute("UPDATE events SET last_value=? WHERE id=?", (sv, cur[0]))
                 self.open[key] = (cur[0], kind, sv)
+        watched = {r["channel"] for r in rules}
+        for key in [k for k in self.open if k[0] not in watched]:     # its rule was removed or shelved: nothing is open on it
+            self.db.execute("UPDATE events SET end=? WHERE id=?", (t, self.open.pop(key)[0]))
         self._record_gaps(t, missing, starting, {r["channel"] for r in rules})
         self.last_poll = t
         self.db.execute("INSERT OR REPLACE INTO meta VALUES ('last_poll', ?)", (repr(t),))

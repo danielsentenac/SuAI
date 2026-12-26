@@ -40,13 +40,27 @@ def follow_dms(rules):
     return rules
 
 
+def shelved(path="config/shelved.csv"):
+    """{channel: (reason, who, since)} of the rules put aside by a person (config/shelved.csv): a status that says
+    nothing, the plant never having wired it. A shelved rule is not judged: no event, no mail, no line in a report."""
+    import pathlib
+    p, out = pathlib.Path(path), {}
+    if p.exists():
+        for line in p.read_text().splitlines():
+            part = [x.strip() for x in line.split(";")]
+            if len(part) >= 2 and part[0] and not line.startswith("#") and part[0] != "channel":
+                out[part[0]] = tuple((part[1:] + ["", ""])[:3])
+    return out
+
+
 def load_rules(path):
     """The rules of the file, on the limits of the DMS (follow_dms), with the limits changed from what was learned
     (suai.tuning) laid over them."""
     import pathlib
     from . import tuning
+    off = shelved(pathlib.Path(path).parent / "shelved.csv")
     with open(path, newline="") as f:
-        rules = follow_dms(list(csv.DictReader(f)))
+        rules = follow_dms([r for r in csv.DictReader(f) if r["channel"] not in off])
     over = tuning.overlay(pathlib.Path(path).name)
     for r in rules:
         if (r["channel"], "limit") in over:
