@@ -77,3 +77,23 @@ def test_red_conditions_of_the_dms_are_followed_and_set_against_suai(tmp_path):
     db = dms.state_db(tmp_path)
     assert db.execute("SELECT before, end FROM reds WHERE channel='VAC_B_X'").fetchone() == (1, None)
     assert db.execute("SELECT end FROM reds WHERE channel='VAC_A_P21_SPEED'").fetchone() == (T + 1800,)
+
+
+def test_a_yellow_condition_shows_its_warning_limit_and_the_copy_keeps_the_alarm_limit(tmp_path):
+    grid = '<div class="slabel r">Vacuum</div><div class="cell g">CryoTrap</div>'
+    now = {"lt": ("40 < VAC_LN2WE..LT01_PS_LEVEL < 60", "g"), "a": ("VAC_TOWERBS_RGAGd4..018 < 1e-07", "g"), "b": ("VAC_TOWERBS_RGAGd4..028 < 1e-07", "g")}
+
+    def get(url):
+        if url.endswith("ajax_DMSpage.php"):
+            return {"grid": grid}
+        return {"sub_flags": [{"name": "S", "alarms": [{"type": "mail", "persistence_s": 300}]}],
+                "condition_flags": [{"sub_flag": "S", "threshold": t, "color": c, "shelved": False} for t, c in now.values()]}
+    dms.update(tmp_path, "http://dms.example", get)
+    now["lt"] = ("45 < VAC_LN2WE..LT01_PS_LEVEL < 55", "y")                       # yellow: the page shows the warning limit
+    now["b"] = ("VAC_TOWERBS_RGAGd4..028 < 1e-08", "y")
+    assert dms.update(tmp_path, "http://dms.example", get) == []                  # no change of the alarm limits
+    text = (tmp_path / "dms_limits.csv").read_text()
+    assert "40 < VAC_LN2WE..LT01_PS_LEVEL < 60" in text and "RGAGd4..028 < 1e-07" in text and "RGAGd4..018 < 1e-07" in text
+    now["a"] = ("VAC_TOWERBS_RGAGd4..018 < 5e-08", "g")                           # a real change, on one mass only
+    assert dms.update(tmp_path, "http://dms.example", get) == ["changed, flag CryoTrap: VAC_TOWERBS_RGAGd4..018 < 1e-07  ->  VAC_TOWERBS_RGAGd4..018 < 5e-08"]
+    assert dms.shape("mean(VAC..CB3_LN2_LEVEL,10) > 10") == "mean(VAC..CB3_LN2_LEVEL,#) > #" and dms.shape("1.5 > X..Y2 > -3e-2") == "# > X..Y2 > #"

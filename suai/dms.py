@@ -176,14 +176,24 @@ def flags_of_rows(grid, rows=ROWS):
     return out
 
 
+def shape(cond):
+    """A condition with its limits taken out, to know it again when a limit moves. The digits inside a channel name
+    (the mass of an RGA peak, VAC_TOWERBS_RGAGd4..018) stay: they tell one condition from another."""
+    return re.sub(r"(?<![\w.])" + NUM + r"(?![\w.])", "#", cond)
+
+
 def fetch(base, get=_get):
     """The lines of dms_limits.csv, read now from the DMS (base: its address). Recipients are left out on purpose."""
     return read(base, get)[0]
 
 
-def read(base, get=_get):
+def read(base, get=_get, old=()):
     """(lines of dms_limits.csv, state of every condition) read now from the DMS. A state is dict(flag, sub_flag,
-    condition, color ('r' red, 'y' yellow, 'g' green, 'n' none), value, shelved, mail_s)."""
+    condition, color ('r' red, 'y' yellow, 'g' green, 'n' none), value, shelved, mail_s).
+    A condition has two limits in the DMS, a warning one and the alarm one, and the page shows the warning one while the
+    condition is yellow (seen on 26 Dec 2026: 45 < LT01_PS_LEVEL < 55 at 55.3, yellow; 40 < ... < 60 at 54.9, green, 24 s
+    later). The copy keeps the alarm limit: for a yellow condition, the limit of the copy before (old: its lines)."""
+    before = {k: f[5] for k, f in _rows(old).items()}
     q = lambda x: str(x if x is not None else "").replace(";", " ").replace("\n", " ")
     lines = [HEADER[0] % time.strftime("%Y-%m-%d", time.gmtime())] + HEADER[1:]
     states = []
@@ -198,6 +208,8 @@ def read(base, get=_get):
                 delay[sf.get("name")] = (pick("mail"), pick("sms"))
             for c in j.get("condition_flags") or []:
                 d = delay.get(c.get("sub_flag"), ("", ""))
+                if c.get("color") == "y":                    # the warning limit is shown: the alarm limit is the one known
+                    c = dict(c, threshold=before.get((q(c.get("sub_flag")), shape(q(c.get("threshold")))), c.get("threshold")))
                 lines.append(";".join(map(q, (row, f, c.get("sub_flag"), d[0], d[1], c.get("threshold"), c.get("comment") or "",
                                               1 if c.get("shelved") else 0, 1 if c.get("muted") else 0))))
                 states.append(dict(flag=f, sub_flag=q(c.get("sub_flag")), condition=q(c.get("threshold")), color=str(c.get("color") or ""),
@@ -212,7 +224,7 @@ def _rows(lines):
         if l.startswith(("#", "row;")) or not l.strip():
             continue
         f = l.split(";")
-        out[(f[2], re.sub(NUM, "#", f[5]))] = f
+        out[(f[2], shape(f[5]))] = f
     return out
 
 
@@ -240,10 +252,10 @@ def update(data, base, get=_get, now=None):
     """Refresh the copy in the data folder; the differences are added to dms_changes.log. Returns the changes."""
     data = pathlib.Path(data)
     dest, log = data / "dms_limits.csv", data / "dms_changes.log"
-    new, states = read(base, get)
+    old = dest.read_text().splitlines() if dest.exists() else (ROOT / "config" / "dms_limits.csv").read_text().splitlines()
+    new, states = read(base, get, old)
     if len(new) < 4:
         raise SystemExit("the DMS gave no condition: copy kept")
-    old = dest.read_text().splitlines() if dest.exists() else (ROOT / "config" / "dms_limits.csv").read_text().splitlines()
     found = changes(old, new)
     if new != old or not dest.exists():           # written only when something differs (the date, once a day): the
         tmp = dest.with_suffix(".new")            # watch reads its rules again each time this file changes
@@ -285,7 +297,7 @@ def record(data, states, now):
     red = {}
     for s in states:
         if s["color"] == "r":
-            red[s["sub_flag"] + "|" + re.sub(NUM, "#", s["condition"])] = s
+            red[s["sub_flag"] + "|" + shape(s["condition"])] = s
     open_ = {k: rowid for rowid, k in db.execute("SELECT rowid, key FROM reds WHERE end IS NULL")}
     for k, rowid in open_.items():
         if k not in red:
