@@ -117,6 +117,13 @@ at most five notes. It has no tool: it cannot read a channel or act on anything,
 computer. The chapters written by code remain the reference. Without a model the reports are simply sent
 without synthesis. The model is chosen by `SUAI_LLM_MODEL` in the report units.
 
+The model may also propose to lower the level of an alert that is raised again from one week to the next (HIGH
+to MEDIUM or LOW, MEDIUM to LOW; `suai/tuning.py`, file name `alert_levels`): the program finds the alerts
+raised in the last 7 days and in the 7 days before, per unit when the mail names its units, and the model says
+which ones repeat with nothing new. A person accepts or refuses on the knowledge page; an accepted change can be
+reverted there, and the report says when a lowered alert has not been raised for four weeks. A mail naming
+several units keeps the highest level among them. Safety actions and oxygen alarms never change level.
+
 To install the model server: unpack the Ollama release for your architecture into the folder `ollama` next to
 the project folder, pull the model, and deploy.
 

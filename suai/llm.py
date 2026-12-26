@@ -41,13 +41,17 @@ short name), "text" (one sentence, a statement, not an instruction) and "basis" 
 it is drawn from). Every note gives at least one value and one date taken from the material (in "text" or "basis"); \
 a note without both is dropped. Do not repeat a note already listed as accepted, proposed or refused. Propose nothing rather than something weak.
 
-3. "tunings": at most 3 changes of a limit of the configuration, only from the list LIMITS THAT CAN CHANGE, and only when the \
+3. "tunings": at most 5 changes of a limit of the configuration, only from the list LIMITS THAT CAN CHANGE, and only when the \
 material shows that the limit does not fit the plant. The limits of the DMS, shown next to each limit, are those of the \
 operators on shift and SuAI follows them: propose to depart from a DMS limit only with strong evidence, and say so: an alert that is raised week after week while an accepted note says that \
 state is normal, or a reading that crosses the limit in normal operation. Each has "file", "key" and "field" exactly as listed, \
 "value" (the new number) and "basis" (the notes, lines and numbers that show it, and what the alert will do with the new value). \
 Prefer a note to a change of limit; propose no change rather than a weak one, and say so in the basis when a change makes an \
-alert less sensitive. A person decides each change.
+alert less sensitive. A person decides each change. The same list may hold lines of the file alert_levels: an alert raised again from one week \
+to the next, with its level (3 = HIGH, 2 = MEDIUM, 1 = LOW; the level decides who receives the mail). When the material shows that \
+such an alert repeats with nothing new (the same item in the same state, explained by an accepted note or by the logbook), propose \
+a lower level for it: "file", "key" and "field" exactly as listed, "value" 2 or 1, never a higher one, and in "basis" what repeats \
+and why it no longer needs that level. Do not lower an alert whose repetition shows something getting worse.
 
 Rules: use only what is in the material you are given; never invent a channel, a value, a cause or a date. \
 "At least", "already so when SuAI started watching it" and "before SuAI watched it" mean the true start is unknown: the date \
@@ -55,7 +59,7 @@ given then is when SuAI began to watch the channel, never the date of an event; 
 cause, say that it is a supposition. Never tell anyone to operate a valve, a pump or any equipment. Plain sentences, no markdown."""
 
 SCHEMA = {"type": "object", "required": ["synthesis", "proposals", "tunings"], "properties": {
-    "tunings": {"type": "array", "maxItems": 3, "items": {"type": "object", "required": ["file", "key", "field", "value", "basis"], "properties": {
+    "tunings": {"type": "array", "maxItems": 5, "items": {"type": "object", "required": ["file", "key", "field", "value", "basis"], "properties": {
         "file": {"type": "string"}, "key": {"type": "string"}, "field": {"type": "string"}, "value": {"type": "number"},
         "basis": {"type": "string"}}}},
     "synthesis": {"type": "string"},
@@ -193,7 +197,7 @@ def ask(text, timeout=1800, think=None):
         return None
     props = [p for p in got.get("proposals", []) if isinstance(p, dict) and p.get("task") in TASKS and p.get("item") and p.get("text")]
     tunes = [t for t in got.get("tunings", []) if isinstance(t, dict) and all(k in t for k in ("file", "key", "field", "value"))]
-    return str(got.get("synthesis", "")).strip(), props[:5], tunes[:3]
+    return str(got.get("synthesis", "")).strip(), props[:5], tunes[:5]
 
 
 def checked(props, report, habits, absent=None):

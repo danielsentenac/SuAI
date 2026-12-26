@@ -402,10 +402,11 @@ def limits_section(data, know, day):
         for r in rs:
             c = cat.get((r["file"], r["key"], r["field"]))
             less = c is not None and tuning.less_sensitive(cat, r["file"], r["key"], r["field"], r["new"])
-            effect = ('<span class="flag">alert less sensitive</span>' if less else '<span class="flag note">alert more sensitive</span>') if c else '<span class="flag note">no longer in the file</span>'
+            words = ("fewer people receive it", "more people receive it") if r["file"] == tuning.LEVEL_FILE else ("alert less sensitive", "alert more sensitive")
+            effect = ('<span class="flag">%s</span>' % words[0] if less else '<span class="flag note">%s</span>' % words[1]) if c else '<span class="flag note">no longer in the file</span>'
             out += ('<tr id="change%d"><td>%d</td><td><code>%s</code><br><span class="when">%s, %s</span></td><td>%s</td><td><b>%s &rarr; %s</b> %s%s</td><td>%s</td>%s</tr>') % (
                 r["id"], r["id"], esc(r["key"]), esc(r["file"]), esc(r["field"]), esc(c["label"]) if c else "",
-                tuning.fmt(r["old"]), tuning.fmt(r["new"]), effect, '<br><span class="when">drawn from: %s</span>' % esc(r["basis"]) if r["basis"] else "",
+                tuning.show(r["file"], r["old"]), tuning.show(r["file"], r["new"]), effect, '<br><span class="when">drawn from: %s</span>' % esc(r["basis"]) if r["basis"] else "",
                 esc("%s %s%s" % ({"proposed": "proposed on", "active": "in force since", "refused": "refused on", "reverted": "reverted on"}[r["state"]],
                                  day(r["decided"] or r["created"]), " by %s" % r["who"] if r["who"] else "")),
                 "<td>%s</td>" % btn(r, *acts) if know and acts else "")
@@ -421,7 +422,9 @@ def limits_section(data, know, day):
         body += '<h3>Refused or reverted: %d</h3>%s' % (len(old), table(old, (("tune-accept", "Accept after all", "yes"),)))
     return ('<section class="card"><h2>Limits changed from what was learned</h2><p>A change accepted here is used at once by the watch, the '
             'reports and the pages, in place of the value of the configuration file; the file itself is not touched. A status limit moves by '
-            'at most %.0f %%, a tolerance or a trained size by at most a factor %g.</p>%s</section>') % (100 * tuning.MAX_STATUS, tuning.MAX_FACTOR, body)
+            'at most %.0f %%, a tolerance or a trained size by at most a factor %g. The level of an alert raised again from one week to the next '
+            '(file alert_levels: the same subject without its figures) may be lowered, HIGH to MEDIUM or LOW, MEDIUM to LOW: fewer people then receive that mail; '
+            'safety actions and oxygen alarms never change level.</p>%s</section>') % (100 * tuning.MAX_STATUS, tuning.MAX_FACTOR, body)
 
 
 TASK_TITLES = {"VACUUM": ("vacuum", "Vacuum"), "CLEAN ROOMS": ("cleanrooms", "Clean rooms"), "O2 SENSORS": ("safety", "O2 sensors"),

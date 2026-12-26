@@ -115,14 +115,38 @@ def rules(path=CONFIG):
     return out
 
 
-def level_of(subject, table=None):
-    """(level, once) of an alert from its subject, once being "week", "day" or False; MEDIUM and once a week when no
-    line matches."""
+FIXED = ("safety action triggered*", "o2 alarm*")       # alerts whose level is never lowered from what was learned
+NAMES = {3: "HIGH", 2: "MEDIUM", 1: "LOW"}
+
+
+def fixed(subject):
+    s = subject.replace("[SuAI] ", "", 1).lower()
+    return any(fnmatch.fnmatchcase(s, p) for p in FIXED)
+
+
+def file_level(subject, table=None):
+    """(level, once) of an alert from its subject as config/alert_levels.csv gives it, once being "week", "day" or
+    False; MEDIUM and once a week when no line matches."""
     s = subject.replace("[SuAI] ", "", 1)
     for pattern, level, once in (rules() if table is None else table):
         if fnmatch.fnmatchcase(s.lower(), pattern.lower()):
             return (level if level in LEVELS else "MEDIUM"), once
     return "MEDIUM", "week"
+
+
+def level_of(subject, table=None):
+    """(level, once) of an alert: the level of the file, or the one a person accepted because the alert repeats week
+    after week (suai.tuning, file "alert_levels"). A change of level is kept per unit (keys_of: "ups on battery |
+    n1500_ups1"); a mail that names several units has the highest level among them, so it is lowered only when
+    every unit it names was."""
+    level, once = file_level(subject, table)
+    if table is None and not fixed(subject):
+        from . import tuning
+        over = tuning.overlay(tuning.LEVEL_FILE)
+        if over:
+            got = [NAMES.get(int(over[(k, "level")][0]), level) if (k, "level") in over else level for k in keys_of(subject)]
+            level = min(got, key=LEVELS.index)
+    return level, once
 
 
 # --- once a week ----------------------------------------------------------------------------------------------------

@@ -18,6 +18,8 @@ def open_db(data):
     pathlib.Path(data).mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(str(pathlib.Path(data) / "alerts.sqlite"), timeout=30)
     db.executescript(SCHEMA)
+    if "keys" not in [c[1] for c in db.execute("PRAGMA table_info(alerts)")]:
+        db.execute("ALTER TABLE alerts ADD COLUMN keys TEXT")         # the units the alert names (people.keys_of), as JSON
     db.execute("INSERT OR IGNORE INTO meta VALUES ('first', ?)", (repr(time.time()),))
     db.commit()
     return db
@@ -26,7 +28,9 @@ def open_db(data):
 def record(data, t, subject, status):
     """status: "sent", "refused: ..." or "failed: ..."."""
     db = open_db(data)
-    db.execute("INSERT INTO alerts VALUES (?,?,?)", (t, subject, status))
+    import json
+    from . import people
+    db.execute("INSERT INTO alerts (t, subject, status, keys) VALUES (?,?,?,?)", (t, str(subject), status, json.dumps(people.keys_of(subject))))
     db.commit()
     db.close()
 

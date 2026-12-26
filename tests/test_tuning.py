@@ -75,3 +75,45 @@ def test_the_question_to_the_model_keeps_every_task_within_its_size():
     assert llm.shorten("short", 100) == "short"
     text = llm.material(report, "habit\n" * 5000, [], [], [], [], size=9000)
     assert len(text) < 9000 + llm.MAX_HABITS + 6000 and "[cut]" in text
+
+
+def test_the_level_of_an_alert_that_repeats_can_be_lowered_by_a_person(tmp_path, monkeypatch):
+    import sqlite3, time
+    from suai import people
+    monkeypatch.setenv("SUAI_DATA", str(tmp_path))
+    now = time.time()
+    con = sqlite3.connect(str(tmp_path / "alerts.sqlite"))
+    con.execute("CREATE TABLE alerts(t REAL, subject TEXT, status TEXT)")
+    worse = "[SuAI] Pressure watch: TUBEW 1200W G21 WORSE: 3.1e-07 mbar"
+    con.executemany("INSERT INTO alerts VALUES (?,?,?)", [
+        (now - 9 * 86400, worse, "sent (HIGH, 2 recipients)"), (now - 86400, worse.replace("3.1e-07", "4e-07"), "sent (HIGH, 2 recipients)"),
+        (now - 9 * 86400, "[SuAI] O2 ALARM: CB", "sent"), (now - 86400, "[SuAI] O2 ALARM: CB", "sent"),      # never lowered
+        (now - 86400, "[SuAI] UPS on battery: TB_UPS1", "sent")])                                              # once: no repeat
+    con.commit()
+    con.close()
+    from suai import alertlog
+    ups = lambda *names: people.Subject("[SuAI] UPS on battery: %s" % ", ".join(names), "UPS on battery", names)
+    alertlog.record(tmp_path, now - 8 * 86400, ups("N1500_UPS1", "N1200_UPS"), "sent")           # units named: one key each
+    alertlog.record(tmp_path, now - 3600, ups("N1500_UPS1"), "sent")
+    key, unit = people.key_of(worse), "ups on battery | n1500_ups1"
+    assert sorted(tuning.repeated()) == [key, unit] and tuning.repeated()[key] == (1, 1)
+    cat = tuning.catalogue(CONFIG)
+    k = (tuning.LEVEL_FILE, key, "level")
+    assert cat[k]["value"] == 3 and key in tuning.level_material(cat) and "o2 alarm" not in tuning.level_material(cat)
+    assert tuning.check(cat, *k, 2) == "" and tuning.check(cat, *k, 1) == "" and "level" in tuning.check(cat, *k, 2.5)
+    db = tuning.open_db(tmp_path)
+    assert people.level_of(worse)[0] == "HIGH"
+    i = tuning.propose(db, *k, 2, "the same gauge, explained by note 4", cat=cat)
+    assert i and people.level_of(worse)[0] == "HIGH"                              # proposed: nothing changes yet
+    assert "HIGH -> MEDIUM" in tuning.describe(tuning.rows(db)[-1], cat) and "fewer people" in tuning.chapter(db, cat)
+    assert tuning.decide(db, i, "active", "someone")
+    assert people.level_of(worse.replace("3.1e-07", "9e-07"))[0] == "MEDIUM"      # the same alert, other figures
+    assert people.level_of("[SuAI] Pressure watch: TUBEN 1200N G21 WORSE: 3e-07 mbar")[0] == "HIGH"       # another gauge keeps its level
+    assert tuning.decide(db, i, "reverted", "someone") and people.level_of(worse)[0] == "HIGH"
+    cat = tuning.catalogue(CONFIG)
+    assert tuning.propose(db, *k, 3, "x", cat=cat) is None                        # SuAI never proposes the same or a higher level
+    high = people.level_of(ups("N1500_UPS1"))[0]
+    j = tuning.propose(db, tuning.LEVEL_FILE, unit, "level", 1, "this UPS goes on battery every week", cat=cat)
+    assert high != "LOW" and j and tuning.decide(db, j, "active", "someone")
+    assert people.level_of(ups("N1500_UPS1"))[0] == "LOW"                         # the unit alone: lowered
+    assert people.level_of(ups("N1500_UPS1", "N1200_UPS"))[0] == high             # with another unit: the highest level

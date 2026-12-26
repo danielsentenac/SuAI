@@ -86,6 +86,20 @@ def catalogue(config=None):
                 if v is not None:
                     out[("cleanroom_thresholds.csv", r["sensor"], field)] = dict(
                         value=v, label="%s: size from which a pressure %s counts, %g Pa" % (r["sensor"], what, v), less="higher", kind="size")
+    try:                                                              # the level of an alert that repeats week after week
+        rep, keys = repeated(), set()
+        db = open_db(create=False)
+        if db is not None:
+            keys = {k for k, in db.execute("SELECT DISTINCT key FROM tunings WHERE file=?", (LEVEL_FILE,))}
+            db.close()
+        from . import people
+        for key in sorted(set(rep) | keys):
+            name = people.file_level(as_subject(key))[0]
+            out[(LEVEL_FILE, key, "level")] = dict(
+                value=LEVELS[name], less="lower", kind="level", label="who receives this alert: %s in the file%s" % (
+                    name, "; raised %d times in the last 7 days and %d in the 7 days before" % rep[key] if key in rep else ""))
+    except Exception:
+        pass
     for task, key, label, unit, less in SETTINGS:
         try:
             v = float(_default(key))
@@ -180,6 +194,84 @@ def dms_text(channel):
     return dms.summary(channel)
 
 
+LEVEL_FILE = "alert_levels"     # file name of the changes of level of an alert (key: the subject without its figures)
+LEVELS = {"HIGH": 3.0, "MEDIUM": 2.0, "LOW": 1.0}
+REPEAT = 7 * 86400              # an alert repeats when it was raised in the last 7 days and in the 7 days before
+RESTORE_AFTER = 28 * 86400      # a lowered alert not raised for this long: the report says its level can be restored
+
+
+def alert_times(data=None, back=60 * 86400, now=None):
+    """{alert key: [times]} of the alerts raised (mailed or held back as already mailed) in the last weeks. An alert
+    that names its units counts once for each ("ups on battery | n1500_ups1"), another one under its subject without
+    its figures."""
+    import json
+    from . import people
+    p = pathlib.Path(data or data_dir()) / "alerts.sqlite"
+    out = {}
+    if not p.exists():
+        return out
+    db = sqlite3.connect("file:%s?mode=ro" % p, uri=True, timeout=30)
+    try:
+        keyed = "keys" in [c[1] for c in db.execute("PRAGMA table_info(alerts)")]
+        for t, subject, status, keys in db.execute("SELECT t, subject, status, %s FROM alerts WHERE t>? ORDER BY t" % ("keys" if keyed else "NULL"),
+                                                   ((now or time.time()) - back,)):
+            if not str(status).startswith("failed"):
+                for k in (json.loads(keys) if keys else old_keys(subject)):
+                    out.setdefault(k, []).append(t)
+    except (sqlite3.Error, ValueError):
+        pass
+    finally:
+        db.close()
+    return out
+
+
+FAMILIES = ("ups on battery", "ups not communicating", "ups battery low", "hvac loops")
+
+
+def old_keys(subject):
+    """The keys of an alert kept before its units were kept with it (26 Dec 2026): read from the subject for the
+    alerts that list their units, the subject without its figures for the others."""
+    from . import people
+    key = people.key_of(subject)
+    head, _, rest = key.partition(": ")
+    if head not in FAMILIES or not rest:
+        return [key]
+    items = [i.strip() for i in rest.split("; already silent")[0].replace(" and # more", "").replace(";", ",").split(",")]
+    return ["%s | %s" % (head, i) for i in items if i]
+
+
+def as_subject(key):
+    """An alert key read as a subject, to find its level in the file ("ups on battery | n1500_ups1")."""
+    return key.replace(" | ", ": ", 1)
+
+
+def repeated(data=None, now=None):
+    """{alert key: (times raised in the last 7 days, in the 7 days before)} of the alerts raised in both, the ones
+    whose level never changes (people.FIXED) left out."""
+    from . import people
+    now = now or time.time()
+    out = {}
+    for key, ts in alert_times(data, 2 * REPEAT, now).items():
+        a, b = sum(t > now - REPEAT for t in ts), sum(t <= now - REPEAT for t in ts)
+        if a and b and not people.fixed(as_subject(key)):
+            out[key] = (a, b)
+    return out
+
+
+def show(file, v):
+    """A value as shown to people: the name of the level for a change of level, the number otherwise."""
+    if file == LEVEL_FILE:
+        return {x: n for n, x in LEVELS.items()}.get(v, fmt(v))
+    return fmt(v)
+
+
+def level_material(cat):
+    """The alerts that repeat and whose level can be lowered, for the model: one line each."""
+    return "\n".join("%s | %s | %s | now %g (%s) | %s; value 2 = MEDIUM, 1 = LOW: fewer people receive it" % (
+        k[0], k[1], k[2], c["value"], show(k[0], c["value"]), c["label"]) for k, c in sorted(cat.items())
+        if k[0] == LEVEL_FILE and c["value"] > 1 and "raised" in c["label"])
+
+
 def check(cat, file, key, field, new, person=False):
     """Why a proposed value is not allowed ('' when it is). The bounds on the move (MAX_STATUS, MAX_FACTOR) hold for the
     suggestions of SuAI; a registered person may set any valid value (kept with the name and the reason, revertible)."""
@@ -195,6 +287,10 @@ def check(cat, file, key, field, new, person=False):
         return "a share between 0 and 1 is needed"
     if new == old:
         return "same value as the file"
+    if c["kind"] == "level":
+        if new not in LEVELS.values():
+            return "a level is 1 (LOW), 2 (MEDIUM) or 3 (HIGH)"
+        return "" if person or new < old else "SuAI only proposes to lower the level of an alert that repeats"
     if c["kind"] != "status" and new <= 0:
         return "a positive value is needed"
     if person:
@@ -299,8 +395,9 @@ def describe(r, cat=None):
     cat = cat if cat is not None else catalogue()
     c = cat.get((r["file"], r["key"], r["field"]))
     less = c is not None and less_sensitive(cat, r["file"], r["key"], r["field"], r["new"])
-    return "%s %s %s: %s -> %s%s%s" % (r["file"], r["key"], r["field"], fmt(r["old"]), fmt(r["new"]),
-                                       "  (alert LESS sensitive)" if less else "  (alert more sensitive)" if c else "",
+    words = ("fewer people receive it", "more people receive it") if r["file"] == LEVEL_FILE else ("alert LESS sensitive", "alert more sensitive")
+    return "%s %s %s: %s -> %s%s%s" % (r["file"], r["key"], r["field"], show(r["file"], r["old"]), show(r["file"], r["new"]),
+                                       "  (%s)" % words[0] if less else "  (%s)" % words[1] if c else "",
                                        "" if c else "  (limit no longer in the file)")
 
 
@@ -324,6 +421,14 @@ def chapter(db, cat=None):
         out += ["", "LIMIT CHANGES PROPOSED BY THE THOR, WAITING FOR YOUR DECISION (%d): accept or refuse them on the knowledge page" % len(prop)]
         for r in prop:
             out += ["  change %d  %s" % (r["id"], describe(r, cat))] + (["          drawn from: %s" % r["basis"]] if r["basis"] else [])
+    try:                                           # a lowered alert that stopped: its level can go back
+        seen, now = alert_times(), time.time()
+        quiet = [r for r in act if r["file"] == LEVEL_FILE and now - max(seen.get(r["key"], []) + [r["decided"] or 0]) > RESTORE_AFTER]
+        if quiet:
+            out += ["", "ALERTS WITH A LOWERED LEVEL NOT RAISED FOR %d WEEKS: revert the change on the knowledge page to restore the level" % (RESTORE_AFTER // 604800)]
+            out += ["  change %d  %s" % (r["id"], r["key"]) for r in quiet]
+    except Exception:
+        pass
     return "\n".join(out) + "\n"
 
 

@@ -1819,7 +1819,8 @@ def report(args):
         cat = tuning.catalogue()
         ask = lambda size, think: llm.ask(llm.material(
             text, habits, knowledge.notes(kdb, "accepted"), knowledge.notes(kdb, "proposed"), knowledge.notes(kdb, "refused"),
-            previous, tuning.material(cat, text + "\n" + habits), size=size), timeout=840, think=think)
+            previous, "\n".join(x for x in (tuning.material(cat, text + "\n" + habits), tuning.level_material(cat)) if x), size=size),
+            timeout=840, think=think)
         got = ask(llm.MAX_REPORT, None)                         # the model server cuts a question after 15 min
         if not got:                                             # cut or too long: once more, shorter and without silent reasoning
             print("language model, first try: %s; asked again with half the report" % llm.why_not())
@@ -1834,7 +1835,7 @@ def report(args):
                 new_ids += [i] if i else []
             tdb = tuning.open_db(args.data)
             for q in got[2]:
-                if q["key"] in text + habits:                   # only a limit the material names
+                if q["key"] in text + habits or q["file"] == tuning.LEVEL_FILE:     # only a limit the material names
                     tuning.propose(tdb, q["file"], q["key"], q["field"], q["value"], q.get("basis", ""), now=now, cat=cat)
             tdb.close()
             kdb.execute("INSERT OR REPLACE INTO syntheses VALUES (?,?,?,?)", (day, kind, model, synth))
