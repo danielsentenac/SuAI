@@ -11,9 +11,11 @@ Settings (site.conf): SUAI_KNOW_BIND = address:port to listen on; SUAI_KNOW_URL 
 Run:  python3 -m suai.knowweb --data /var/lib/suai
 """
 import argparse
+import collections
 import html
 import ipaddress
 import json
+import math
 import pathlib
 import re
 import subprocess
@@ -73,8 +75,88 @@ def words(text):
     return {w.strip("_") for w in re.findall(r"[A-Za-z0-9_]{3,}", text) if re.search(r"[A-Z0-9]", w)} - {""}
 
 
+NOTES_SIZE = 9000       # characters of notes given with a message: beyond it, the notes closest to the message
+FACTS_LINES = 12        # lines of one configuration table given with a message
+STOP = set("""about above after again alors also avec been before below between cette channel channels comme dans does
+              each elle from have into mail mails many means more much must note only pour quand quel quelle reads should
+              some suai than that their them then there these they this those until value values what when where which
+              while with would your""".split())
+# Tables of SuAI's configuration, quoted line by line when the message names a channel or a unit of theirs.
+FACTS = [
+    ("status_rules.csv", "status rules of SuAI: kind, label, channel, rule, limit. Rule in:1|2 = the values 1 and 2 are "
+     "not normal; ne0, ne1 = any value but 0, but 1, is not normal; lt_min, below = not normal below the limit; ge_max = "
+     "not normal at or above the limit; above = not normal above it; negative = not normal when negative; data = no "
+     "value is an anomaly, only a loss of data is told"),
+    ("dms_limits.csv", "limits of the DMS: row; flag; sub-flag; delay in s before the DMS mail; delay before its SMS; "
+     "condition the channel must fulfil to be OK ('..' in a name stands for '_'); comment; shelved; muted. SuAI mails "
+     "after half the DMS delay"),
+    ("gauges.csv", "pressure gauges: channel, status channel (0 = reading valid), volume, name on the synoptic"),
+    ("golden.csv", "golden states of the vacuum server: channel; conditions that must all hold for it to read 1 (a "
+     "speed must be at least its value, a state must equal its value)"),
+    ("shelved.csv", "status rules put aside by a person: channel; reason; since"),
+    ("hvac.csv", "HVAC loops: place; label; reading; setpoint; output; alarm; unit; tolerance around the setpoint"),
+    ("ups.csv", "UPS units: name; place; label; what it serves; what the UPS server switches off at 20 % of charge"),
+    ("o2_sensors.csv", "oxygen sensors"), ("racks.csv", "racks of the vacuum servers: rack; what it holds"),
+    ("particle_counters.csv", "fixed particle counters: station; counter; where it is"),
+    ("safe_actions.csv", "safety actions of the vacuum server: channel; group; label; inputs; how many must hold; "
+     "what the server closes; golden state; note (0 armed, 1 OFF, 2 TRIGGERED)"),
+    ("separation.csv", "valves separating the vacuum volumes: valve, volume, volume, name, value that means closed"),
+]
+
+
+def small_words(text):
+    """Ordinary words of a text, for telling which notes are about a message: 4 letters or more, lower case."""
+    return {w for w in re.findall(r"[a-zà-ÿ0-9_]{4,}", text.lower()) if w not in STOP}
+
+
+def chosen(notes, text, size=NOTES_SIZE):
+    """The notes given with a message: all of them while they fit in `size` characters; beyond it those that share
+    the rarest words with the message come first, the newest after them. Their order is kept."""
+    if sum(len(n["text"]) for n in notes) <= size:
+        return notes
+    seen = collections.Counter(w for n in notes for w in small_words(n["item"] + " " + n["text"]))
+    asked = small_words(text)
+    score = lambda n: sum(math.log(1 + len(notes) / seen[w]) for w in small_words(n["item"] + " " + n["text"]) & asked)
+    keep, used = set(), 0
+    for n in sorted(notes, key=lambda n: (-score(n), -n["id"])):
+        if used + len(n["text"]) > size:
+            continue
+        keep.add(n["id"])
+        used += len(n["text"])
+    return [n for n in notes if n["id"] in keep]
+
+
+_FACTS = {}
+
+
+def facts(text, per_table=FACTS_LINES):
+    """Lines of the configuration tables that hold a name of the message (a word with '_' or a digit, 4 characters
+    or more), a line that holds it as a whole word first. '' when none."""
+    keys = sorted({w.upper() for w in words(text) if len(w) >= 4 and re.search(r"[_0-9]", w)}, key=len, reverse=True)
+    out = []
+    for name, what in FACTS if keys else []:
+        p = ROOT / "config" / name
+        if not p.exists():
+            continue
+        m = p.stat().st_mtime
+        if _FACTS.get(name, (0,))[0] != m:
+            _FACTS[name] = (m, [l.strip() for l in p.read_text().splitlines()[1:] if l.strip() and not l.startswith("#")])
+        whole, part = [], []
+        for l in _FACTS[name][1]:
+            u = l.upper().replace("..", "_")
+            if any(re.search(r"(?<![A-Z0-9_])%s(?![A-Z0-9_])" % re.escape(k), u) for k in keys):
+                whole.append(l)
+            elif any(k in u for k in keys):
+                part.append(l)
+        got = (whole + part)[:per_table]
+        if got:
+            out.append("%s (%s)\n%s" % (name, what, "\n".join(got)))
+    return "\n\n".join(out)
+
+
 def material(db, data, task, text, channels):
-    """What the model is given besides the message: notes, channels and report lines that share a word with it."""
+    """What the model is given besides the message: notes, configuration lines, channels and report lines that share
+    a word with it."""
     keys = [w.upper() for w in words(text)]
     near = sorted(c for c in channels if any(k in c.upper() for k in keys))[:200]
     lines = []
@@ -85,7 +167,8 @@ def material(db, data, task, text, channels):
     return "\n\n".join([
         "TASK CHOSEN BY THE PERSON: %s" % task,
         "MESSAGE OF THE PERSON\n" + text,
-        "NOTES ALREADY ACCEPTED\n" + fmt(knowledge.notes(db, "accepted")),
+        "NOTES ALREADY ACCEPTED\n" + fmt(chosen(knowledge.notes(db, "accepted", reference=True), text)),
+        "LINES OF SUAI'S CONFIGURATION THAT NAME A CHANNEL OR A UNIT OF THE MESSAGE\n" + (facts(text) or "none"),
         "LAYOUT OF THE VACUUM SYSTEM (what is connected to what, in order along each line)\n" + (layout.text() or "none"),
         "CHANNEL NAMES THAT SHARE A WORD WITH THE MESSAGE\n" + ("\n".join(near) or "none"),
         "LINES OF THE LAST WEEKLY REPORT THAT SHARE A WORD WITH THE MESSAGE\n" + ("\n".join(lines) or "none")])

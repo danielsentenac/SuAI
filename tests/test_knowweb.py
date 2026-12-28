@@ -152,3 +152,35 @@ def test_a_note_and_a_decision_always_hold_the_name_of_a_person(tmp_path):
     with pytest.raises(ValueError):
         knowledge.decide(db, [i], "accepted")
     assert knowledge.decide(db, [i], "accepted", who="Ada") == 1 and knowledge.notes(db)[0]["who"] == "Ada"
+
+
+def test_material_quotes_the_configuration_and_keeps_the_notes_closest_to_the_message(tmp_path):
+    """A question that names a channel is given the lines of SuAI's configuration about it; when the notes no longer
+    fit, those that share words with the message are kept and the others left out."""
+    db = knowledge.open_db(tmp_path)
+    for i in range(60):
+        knowledge.add(db, "VACUUM", "filler %d" % i, "the cooling water of bench number %d is checked on Thursdays " % i * 4,
+                      source="person", who="A Person")
+    knowledge.add(db, "VACUUM", "turbo standby", "a turbo pump in standby turns at its standby speed, which is normal",
+                  source="person", who="A Person")
+    m = knowweb.material(db, tmp_path, "VACUUM", "Is VAC_TOWERBS_P51BERR normal at 0, and what of a turbo in standby?", set())
+    assert "standby speed, which is normal" in m and m.count("cooling water of bench number") < 60 * 4
+    assert "TurboBox,TOWERBS P51,VAC_TOWERBS_P51BERR,ne0," in m and "any value but 0" in m
+    few = knowweb.chosen([{"id": 1, "item": "a", "text": "x"}, {"id": 2, "item": "b", "text": "y"}], "nothing in common")
+    assert [n["id"] for n in few] == [1, 2]
+    assert knowweb.facts("what is a golden state?") == ""
+
+
+def test_reference_notes_reach_the_model_but_not_the_reports(tmp_path):
+    """A reference note (a rule of SuAI itself) holds a name, is given to the model with a question and is left out of
+    what the reports and the weekly reading use."""
+    db = knowledge.open_db(tmp_path)
+    knowledge.add(db, "VACUUM", "SuAI rule", "the weekly report is sent on Monday at 07:00", source="reference", who="A Person")
+    assert knowledge.notes(db, "accepted") == [] and "Monday at 07:00" not in knowledge.chapter(db)
+    assert [n["source"] for n in knowledge.notes(db, "accepted", reference=True)] == ["reference"]
+    assert "Monday at 07:00" in knowweb.material(db, tmp_path, "VACUUM", "when is the weekly report sent?", set())
+    try:
+        knowledge.add(db, "VACUUM", "x", "no name", source="reference")
+        assert False
+    except ValueError:
+        pass

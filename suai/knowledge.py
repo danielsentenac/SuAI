@@ -144,22 +144,26 @@ def habits_rows(db):
 
 # ---------------------------------------------------------------- notes
 
-def notes(db, state=None):
+def notes(db, state=None, reference=False):
+    """The notes, by state. Reference notes (source 'reference': the rules and the configuration of SuAI itself, written
+    down for the local model) are left out unless asked: they are given to the model when a question is about them and
+    shown on the knowledge page, not listed in the reports nor given to the weekly reading and the incident digest."""
     cols = ("id", "task", "item", "text", "basis", "state", "source", "created", "decided", "who")
-    q = "SELECT %s FROM notes %s ORDER BY id" % (", ".join(cols), "WHERE state=?" if state else "")
+    where = [w for w in ("state=?" if state else "", "" if reference else "source<>'reference'") if w]
+    q = "SELECT %s FROM notes %s ORDER BY id" % (", ".join(cols), "WHERE " + " AND ".join(where) if where else "")
     return [dict(zip(cols, r)) for r in db.execute(q, (state,) if state else ())]
 
 
 def add(db, task, item, text, source="person", basis="", state=None, now=None, who=None):
     """Add a note. A person's note is accepted at once and holds the name of that person (who), always; one from the language model waits for a decision.
     The same text for the same item is not proposed twice, whatever was decided the first time."""
-    if source == "person" and not (who or "").strip():
+    if source in ("person", "reference") and not (who or "").strip():
         raise ValueError("a note needs the name of the person who gives it")
     now = now or time.time()
     text = " ".join(text.split())
     if db.execute("SELECT 1 FROM notes WHERE item=? AND lower(text)=lower(?)", (item, text)).fetchone():
         return None
-    state = state or ("accepted" if source == "person" else "proposed")
+    state = state or ("accepted" if source in ("person", "reference") else "proposed")
     c = db.execute("INSERT INTO notes (task, item, text, basis, state, source, created, decided, who) VALUES (?,?,?,?,?,?,?,?,?)",
                    (task, item, text, basis, state, source, now, now if state != "proposed" else None, who))
     db.commit()
