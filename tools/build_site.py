@@ -238,7 +238,7 @@ def draft_card(d):
          "The findings of the chapter, as they are (no language model was available); "
     return ('<section class="card logdraft"><h2>Logbook entry, ready to publish: %s</h2>'
             '<p class="small">Section: <b>%s</b>. %sto be read and corrected before posting.</p>'
-            '<p><b>%s</b></p><pre class="report">%s</pre>%s'
+            '<p><b>%s</b></p><pre class="report" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0">%s</pre>%s'
             '<p><button type="button" onclick="navigator.clipboard.writeText(this.nextElementSibling.textContent);this.textContent=\'Copied\'">Copy the entry</button>'
             '<textarea hidden>%s</textarea></p></section>\n') % (
         esc(d["task"].capitalize().replace("(ups)", "(UPS)").replace("(hvac)", "(HVAC)")), esc(d["section"]), by, esc(d["title"]), body,
