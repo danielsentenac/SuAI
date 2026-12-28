@@ -209,7 +209,7 @@ def alerts_card(data, name, t0, now):
     wrap = "<style>#alerts table.list td{white-space:normal;overflow-wrap:anywhere} #alerts table.list td.d{white-space:nowrap}</style>"
     return wrap + '<section class="card" id="alerts"><h2>Alerts sent by mail, %s to %s</h2>%s%s</section>\n' % (
         stamp(t0, "%d %b"), stamp(now, "%d %b %Y"),
-        '<table class="list">%s</table>' % body if rows else "<p>None.</p>", note)
+        '<div style="overflow-x:auto"><table class="list">%s</table></div>' % body if rows else "<p>None.</p>", note)
 
 
 def unstable_card(data, name, t0, now):
@@ -332,7 +332,7 @@ def history(rows, kind, empty):
     mine = [r for r in rows if r["kind"] == kind]
     if not mine:
         return '<p class="small">%s</p>' % empty
-    out = '<table class="list"><thead><tr><th>Period</th><th>In figures</th><th>As text</th><th></th></tr></thead><tbody>'
+    out = '<div style="overflow-x:auto"><table class="list"><thead><tr><th>Period</th><th>In figures</th><th>As text</th><th></th></tr></thead><tbody>'
     for r in mine:
         flags = ""
         if "MAJOR SITE EVENT" in r["body"]:
@@ -343,7 +343,7 @@ def history(rows, kind, empty):
             flags += '<span class="flag note">not mailed</span>'
         out += '<tr><td class="d">%s</td><td class="d"><a href="reports/%s/%s/index.html">pages</a></td><td class="d"><a href="reports/%s/%s.html">text</a></td><td>%s</td></tr>' % (
             period(r), kind, r["day"], kind, r["day"], flags)
-    return out + "</tbody></table>"
+    return out + "</tbody></table></div>"
 
 
 TEACH_JS = """<script>
@@ -463,7 +463,7 @@ button.fold{padding:4px 12px;font:inherit;font-size:14px;cursor:pointer}
 .rules form.set input[name=value]{width:50px;padding:3px} .rules form.set input[name=reason]{flex:1 1 60px;min-width:0;width:60px;padding:3px}
 .rules form.set button{padding:3px 8px;margin:0}
 .rules .prop{background:rgba(200,140,0,.12);border-radius:4px;padding:4px 6px;display:block}
-nav.tasks-nav{display:flex;flex-wrap:nowrap;align-items:center;gap:6px} nav.tasks-nav a{padding:3px 9px;border:1px solid var(--line);border-radius:14px;text-decoration:none;white-space:nowrap;font-size:14px}
+nav.tasks-nav{display:flex;flex-wrap:nowrap;align-items:center;gap:6px} @media (max-width:820px){nav.tasks-nav{flex-wrap:wrap}} nav.tasks-nav a{padding:3px 9px;border:1px solid var(--line);border-radius:14px;text-decoration:none;white-space:nowrap;font-size:14px}
 nav.tasks-nav a.up{margin-left:0} #found{margin:6px 2px 0;font-size:13.5px} #found a{margin-right:2px} nav.tasks-nav input#find{margin-left:auto;padding:3px 8px;flex:0 1 190px;min-width:90px;font:inherit;font-size:13px}
 h3.part{font-size:17px;margin-top:22px;padding-top:10px;border-top:2px solid var(--line)}
 h3.part:first-of-type{border-top:0;margin-top:4px;padding-top:0}
@@ -822,7 +822,7 @@ def settings_page(out, data, now):
     rows = "".join("<tr><td>%s</td><td>%s</td><td><b>%s</b></td><td class=\"d\">%s</td></tr>" % (
         esc(p["name"]), esc(people.mask(p["email"])), p["level"], stamp(p["changed"], "%d %b %Y")) for p in ps)
     body += ('<section class="card"><h2>Registered: %d</h2>%s</section>' % (len(ps), (
-        '<table class="list"><thead><tr><th>Name</th><th>Address</th><th>Level</th><th>Since</th></tr></thead><tbody>%s</tbody></table>' % rows)
+        '<div style="overflow-x:auto"><table class="list"><thead><tr><th>Name</th><th>Address</th><th>Level</th><th>Since</th></tr></thead><tbody>%s</tbody></table></div>' % rows)
         if ps else "<p>Nobody yet: the alerts go to the address of the mail configuration of the supervisor computer, until someone registers.</p>"))
     if know:
         body += ('<section class="card teach"><h2>Register, or change your level</h2>'

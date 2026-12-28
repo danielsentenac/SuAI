@@ -54,6 +54,7 @@ ul.legend { list-style:none; margin:0; padding:0; display:grid; grid-template-co
 ul.legend li { display:flex; gap:8px; align-items:center; } ul.legend svg { flex:none; color:var(--ink); }
 ul.anomalies { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
 ul.anomalies li { display:grid; grid-template-columns:68px 1fr; gap:12px; align-items:baseline; font-size:14px; }
+ul.anomalies li > * { min-width:0; overflow-wrap:anywhere; }
 h3 { font:600 15px/1.2 var(--display); margin:18px 0 8px; padding-top:12px; border-top:1px solid var(--line); } h2 + h3 { border-top:0; padding-top:0; margin-top:6px; }
 .count { font:500 12px var(--mono); color:var(--muted); margin-left:6px; }
 .major { border-color:var(--crit); border-width:2px; } .major p { max-width:none; margin-bottom:6px; }

@@ -229,5 +229,5 @@ def card(units, t0, t1, skipped=(), title="Unstable units", common=()):
                     '<td class="n">%s</td><td class="n">%s</td><td class="d">%s</td><td class="lg">%s</td></tr>' % (
                         u["colour"], len(ch), esc(", ".join(ch)), esc(u["unit"]), what, duration(u["missing"]),
                         "&gt; 99.9 %" if 99.9 < avail < 100 else "%.1f %%" % avail, start.lstrip("0"), longest))
-    return (head + legend() + '<table class="list"><tr><th>Unit</th><th>Drops</th><th>Missing</th><th>Available</th>'
-            '<th>Longest from (UTC)</th><th>Longest</th></tr>%s</table>' % "".join(rows) + note + "</section>\n")
+    return (head + legend() + '<div style="overflow-x:auto"><table class="list"><tr><th>Unit</th><th>Drops</th><th>Missing</th><th>Available</th>'
+            '<th>Longest from (UTC)</th><th>Longest</th></tr>%s</table></div>' % "".join(rows) + note + "</section>\n")
