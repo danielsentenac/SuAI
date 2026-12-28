@@ -7,13 +7,13 @@ E = lambda i, dt, title, body="", section="Infrastructures": dict(id=i, t=T + dt
 
 def test_places_are_read_from_the_names_of_units_and_from_the_words_of_the_logbook():
     assert lc.where("UPS not communicating: N65_UPS, N50_UPS, N330_UPS, CB_UPS1") == [
-        "Squeezing input building (FCIM)", "Squeezing end building (FCEM)", "Central Building"]
-    assert lc.where("Vacuum: not communicating: rack SQZ0N (10 in all)") == ["Squeezing input building (FCIM)"]
+        "Filter cavity input (FCIB)", "Filter cavity end (FCEB)", "Central Building"]
+    assert lc.where("Vacuum: not communicating: rack SQZ0N (10 in all)") == ["Filter cavity input (FCIB)"]
     assert lc.where("UPS on battery: N1500_UPS1, RGA_N1500_UPS, N1200_UPS") == ["North arm"]
     assert lc.where("Pressure watch: TUBEW 1200W G21 rising x1.5, unexplained") == ["West arm"]
-    assert lc.where("DMS limits: SQZ300N_PR1, TOWERBS_RGAGd4_055") == ["Squeezing end building (FCEM)", "Central Building"]
-    assert lc.where("HVAC loops: FCIB Room temperature; FCIB Humidity") == ["Squeezing input building (FCIM)"]
-    assert lc.where("It's like there is power off in the FCIM building", "logbook") == ["Squeezing input building (FCIM)"]
+    assert lc.where("DMS limits: SQZ300N_PR1, TOWERBS_RGAGd4_055") == ["Filter cavity end (FCEB)", "Central Building"]
+    assert lc.where("HVAC loops: FCIB Room temperature; FCIB Humidity") == ["Filter cavity input (FCIB)"]
+    assert lc.where("It's like there is power off in the FCIM building", "logbook") == ["Filter cavity input (FCIB)"]
     assert lc.where("we went to the WE cryotrap and to 1500N", "logbook") == ["North arm", "West End building"]
     assert lc.where("the laser gives 300 W and we are happy", "logbook") == []
 
@@ -24,7 +24,7 @@ def test_alerts_of_one_place_are_one_episode_and_the_entry_of_that_place_is_pick
             A(3 * 3600, "UPS on battery: N1500_UPS1, N1200_UPS"), A(30 * 3600, "UPS on battery: N1500_UPS2"),
             A(31 * 3600, "Channel servlet frozen: no new data for 5 min")]
     eps = lc.episodes(rows)
-    assert [(len(e["alerts"]), sorted(e["places"])) for e in eps] == [(3, ["Squeezing input building (FCIM)"]), (2, ["North arm"])]
+    assert [(len(e["alerts"]), sorted(e["places"])) for e in eps] == [(3, ["Filter cavity input (FCIB)"]), (2, ["North arm"])]
     assert eps[0]["tasks"] == {"POWER SUPPLIES (UPS)", "VACUUM", "AIR CONDITIONING (HVAC)"}
     entries = [E(1, 16 * 3600, "FCIM DBoxes unreachable", "It's like there is power off in this building", "AdV-DAQ"),
                E(2, 31 * 3600, "Comment on #1: FCIM DBoxes unreachable", "the UPS was broken, we put the FCIM building under IPS"),
