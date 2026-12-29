@@ -1505,3 +1505,55 @@ def test_a_shelved_rule_is_not_judged_and_its_open_event_is_closed(tmp_path):
     tr.update(t0 + 10, rules, {"VAC_A_MG_COMST": "1", "VAC_B_MG_COMST": "1"})
     assert [k[0] for k in tr.open] == ["VAC_B_MG_COMST"]
     assert tr.db.execute("SELECT end FROM events WHERE channel='VAC_A_MG_COMST'").fetchone() == (t0 + 10,)
+
+
+def test_what_stops_in_the_same_minute_and_the_wrong_readings_of_the_place_go_in_one_mail(tmp_path):
+    """29 Dec 2026, 15:03 UTC, UPS maintenance at the squeezing input: the 65N UPS stopped, the rack SQZ0N 10 s later, and
+    the FCIB chiller read 21 degrees. Three mails went out (the chiller at 5 min, the UPS at 10 min, the rack 10 s later)."""
+    from suai import statuswatch as sw
+    rules = [dict(category="Rack", label="SQZ0N", channel="VAC_SQZ0N_RackStatus", rule="in:-1|-2", limit=""),
+             dict(category="Rack", label="65N UPS", channel="INF_N65_UPS_COM_ST", rule="in:-1|-2", limit=""),
+             dict(category="Chilled water", label="FCIB chiller 2: water out high", channel="HVAC_FCIB_CHILLER2_OUT_TE", rule="above", limit="15"),
+             dict(category="Chilled water", label="MCB chiller: water out high", channel="HVAC_MCB_CHILLER_OUT_TE", rule="above", limit="15")]
+    ok = {"VAC_SQZ0N_RackStatus": "0", "INF_N65_UPS_COM_ST": "0", "HVAC_FCIB_CHILLER2_OUT_TE": "11.3", "HVAC_MCB_CHILLER_OUT_TE": "11"}
+
+    def run(tr, t0, upto, back=None):
+        for t in range(0, upto, 10):
+            v = dict(ok)
+            if t >= 10 and not (back and t >= back):
+                v["INF_N65_UPS_COM_ST"] = "-1"
+            if t >= 20 and not (back and t >= back):
+                v["VAC_SQZ0N_RackStatus"] = "-1"
+            if t >= 20:
+                v["HVAC_FCIB_CHILLER2_OUT_TE"] = "20.9"
+            tr.update(t0 + t, rules, v)
+        return v
+
+    tr, t0 = sw.Tracker(tmp_path / "s.sqlite"), 1.8e9
+    values = run(tr, t0, 340)
+    assert tr.hvac_due(t0 + 330) == []                               # 5 min: the chiller waits for the mail of the loss
+    values = run(tr, t0, 620)
+    now = t0 + 610
+    quiet, comm = tr.ups_silent(now), tr.comm_silent(now)
+    assert [u for _, u, _ in quiet] == ["N65_UPS"] and comm == {}    # the rack is 10 s short of its 10 min
+    quiet, comm = tr.ups_silent(now, t0 + 10), tr.comm_silent(now, t0 + 10)
+    assert [e[1] for e in comm["VACUUM"][0]] == ["VAC_SQZ0N_RackStatus"]
+    wrong = tr.wrong_with(quiet, comm)
+    assert [k for _, k, _ in wrong] == [("HVAC_FCIB_CHILLER2_OUT_TE", "FCIB chiller 2: water out high")]
+    s0, more = tr.lost_together(quiet, comm, rules, wrong)
+    parts = [sw.ups_silent_mail(quiet, 20, {}, values), sw.comm_mail("VACUUM", *comm["VACUUM"], rules, values)]
+    subject, body = sw.together_mail(s0, parts, more, None, sw.hvac_lines(wrong, rules, values)[0])
+    assert subject.startswith("[SuAI] Lost at once at ") and subject.endswith(" UTC: N65_UPS, rack SQZ0N")
+    assert "Air conditioning readings out of their limits at the same place since the loss" in body and "FCIB chiller 2: water out high" in body
+    tr.mark_mailed([i for i, _, _ in quiet] + [e[0] for d, _ in comm.values() for e in d] + [i for i, _, _ in wrong], now)
+    run(tr, t0, 1300)
+    assert tr.hvac_due(t0 + 1290) == [] and tr.comm_silent(t0 + 1290) == {} and tr.ups_silent(t0 + 1290) == []
+
+    tr, t0 = sw.Tracker(tmp_path / "b.sqlite"), 1.8e9                # the units come back after 3 min, the chiller stays wrong
+    run(tr, t0, 400, back=200)
+    assert [k[0] for _, k, _ in tr.hvac_due(t0 + 390)] == ["HVAC_FCIB_CHILLER2_OUT_TE"]       # its own mail, as before
+
+    tr, t0 = sw.Tracker(tmp_path / "c.sqlite"), 1.8e9                # a chiller of another place does not wait
+    for t in range(0, 340, 10):
+        tr.update(t0 + t, rules, dict(ok, INF_N65_UPS_COM_ST="-1" if t >= 10 else "0", HVAC_MCB_CHILLER_OUT_TE="20" if t >= 20 else "11"))
+    assert [k[0] for _, k, _ in tr.hvac_due(t0 + 330)] == ["HVAC_MCB_CHILLER_OUT_TE"]

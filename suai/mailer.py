@@ -15,11 +15,13 @@ def load(path):
     return c["mail"]
 
 
-def send(cfg, subject, body, alert=True, to=None):
+def send(cfg, subject, body, alert=True, to=None, held=False):
     """alert: kept in the list of alerts that the weekly and monthly reports show (False for the reports).
     An alert goes to the people registered at its level or below (suai.people, config/alert_levels.csv), once a week or once a day;
     a report goes to everyone registered. to: these addresses only (a confirmation of registration).
-    Returns the refused recipients ({} when all accepted, or when nobody was to receive it)."""
+    An alert about a place that had another one in the last two hours is kept and mailed with the others of the place
+    (suai.pack); held: the mail of alerts kept, sent now whatever was mailed before.
+    Returns the refused recipients ({} when all accepted, or when nobody was to receive it, or when the alert is kept)."""
     import time
     from . import people, site, siteevents
     data = cfg.get("data", "/var/lib/suai")
@@ -27,7 +29,7 @@ def send(cfg, subject, body, alert=True, to=None):
     level = None
     if to is None and alert:
         level, once = people.level_of(subject)
-        if once:
+        if once and not held:
             before = people.first_this_week(data, subject, now, once)
             if before is not None:
                 _keep(cfg, alert, subject, "not resent: mailed on %s %s" % (time.strftime("%a %d %b %H:%M UTC", time.gmtime(before)),
@@ -37,6 +39,16 @@ def send(cfg, subject, body, alert=True, to=None):
     if not rcpt:
         _keep(cfg, alert, subject, "kept: nobody receives %s alerts" % level)
         return {}
+    if level and not held:                                        # one event, one mail: kept with the other alerts of its place
+        try:
+            from . import pack
+            kept = pack.keep(data, subject, body, level, now)
+        except Exception:                                         # the packing never loses an alert: mailed as before
+            kept = None
+        if kept:
+            _keep(cfg, alert, subject, "kept: one mail with the other alerts of %s, by %s UTC" % (
+                kept[0], time.strftime("%H:%M", time.gmtime(kept[1]))))
+            return {}
     if "MAJOR SITE EVENT" not in body:                            # an alert sent in the days of a general outage says so
         try:
             major = siteevents.report_section(cfg.get("data", "/var/lib/suai"), time.time() - 7 * 86400, time.time())
@@ -86,6 +98,12 @@ def send(cfg, subject, body, alert=True, to=None):
         raise
     _keep(cfg, alert, subject, "refused: %r" % (refused,) if refused else "sent" + (" (%s, %d recipients)" % (level, len(rcpt)) if level else ""))
     flush(cfg)                                                    # the network works: mails kept while it did not follow
+    if not held:                                                  # and the alerts kept for a place, when their time has come
+        try:
+            from . import pack
+            pack.flush(cfg)
+        except Exception:
+            pass
     return refused
 
 

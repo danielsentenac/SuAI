@@ -216,7 +216,7 @@ def mails():
     """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
     value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
     (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
-    from . import buffer, cleanwatch, cycles, dmsmail, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, status, statuswatch, userlimits, logcross, swing, tanks, ups, ventwatch
+    from . import buffer, cleanwatch, cycles, dmsmail, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, status, statuswatch, userlimits, logcross, pack, swing, tanks, ups, ventwatch
     comm = statuswatch.COMM_SILENT_AFTER // 60
     nod = statuswatch.NODATA_AFTER // 60
     live = "status watch, every 10 s"
@@ -320,8 +320,16 @@ def mails():
                   "one mail for the alerts of the place", "an entry that fits", "looked for during %d h after an alert" % (logcross.FOLLOW // 3600),
                   "status watch, every %d min; the logbook listing of the day is read every %d min at most" % (
                       logcross.FOLLOW_CHECK // 60, logcross.FOLLOW_EVERY // 60), "suai/logcross.py"),
+                m("More on <place>: N alerts, HH:MM to HH:MM UTC", "one event, one mail: the first alert about a place is mailed at once; an alert "
+                  "about a place that had another alert in the last %g hours is kept (marked \"kept\" in the list of alerts) and the alerts kept "
+                  "for the place go out together in this mail. A HIGH alert is never kept; an alert that names no place neither. An alert kept "
+                  "that no other one joins is mailed as itself, late" % (pack.OPEN / 3600), "two alerts or more kept for the place",
+                  "the place quiet for %d min, or %d min after the first alert kept" % (pack.QUIET // 60, pack.MAX // 60),
+                  "the mail function of every task; sent by the status watch, every 30 s", "suai/pack.py"),
                 m("Lost at once at HH:MM UTC: ...", "units of several tasks stop within one minute (one cause: network or power of an area): "
-                  "one mail for all, in place of one per task; the losses of that minute are not mailed again. Found when SuAI "
+                  "one mail for all, in place of one per task; the losses of that minute are not mailed again. A unit that stopped in that minute "
+                  "and is still short of its own delay comes with it, and so do the air-conditioning readings out of their limits at the same place "
+                  "since the loss (they wait for this mail and have none of their own). Found when SuAI "
                   "comes back from a time without readings, the mail is \"Found missing after SuAI's N min without readings\": "
                   "when they stopped is unknown",
                   "%d s apart at most" % statuswatch.LOST_TOGETHER, "%d min" % comm, live, "suai/statuswatch.py"),

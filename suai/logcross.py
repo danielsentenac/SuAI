@@ -37,7 +37,7 @@ SAME = 48 * 3600            # alerts of the same kind and place within this are 
 NEAR = 2 * 3600             # alerts of any kind at the same place within this too
 VERSION = "v2"              # of the question put to the model: the verdicts kept from an older one are asked again
 PICK = 6                    # entries shown to the model for one episode
-SKIP = ("Channel servlet", "Weekly report", "Monthly report", "Logbook:")
+SKIP = ("Channel servlet", "Weekly report", "Monthly report", "Logbook:", "More on ")
 SCHEMA = "CREATE TABLE IF NOT EXISTS cross (key TEXT PRIMARY KEY, picked TEXT, links TEXT, judged REAL, model TEXT)"
 
 SYSTEM = """A supervisor program of a gravitational-wave interferometer mailed alerts. You receive one group of alerts about one \
@@ -422,7 +422,7 @@ def follow(data, now=None, reader=None):
     groups = {}
     for t, subject, status in rows:
         s = subject.replace("[SuAI] ", "", 1)
-        if not status.startswith("sent") or s.startswith(SKIP) or _RETURN.search(s):
+        if not status.startswith(("sent", "kept: one mail")) or s.startswith(SKIP) or _RETURN.search(s):
             continue
         for place in where(s.split("; already silent")[0]):
             groups.setdefault(place, []).append((t, subject))

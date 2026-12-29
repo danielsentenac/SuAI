@@ -27,6 +27,7 @@ Air-leak watch: alarm ended*;LOW;no;
 Air-leak watch: RGA without usable data*;LOW;no;an analyser without clean data for 3 days: the leak watch is blind there
 Air-leak watch: RGA data back*;LOW;no;
 Air-leak watch*;HIGH;no;each leak mailed once by the leak watch
+More on *;MEDIUM;no;the alerts kept for a place after a first mail, sent together: its real level is the lowest of its alerts, so it goes to the people who receive all of them
 Logbook:*;LOW;no;a logbook entry written after the alerts of a place, that names it with words of power, work or the same task: one mail per place, by itself
 Lost at once*;MEDIUM;yes;units of several tasks lost in the same minute: one cause (network or power of an area)
 Found missing after SuAI's*;MEDIUM;yes;losses found when SuAI came back from a time without readings: when they stopped is unknown

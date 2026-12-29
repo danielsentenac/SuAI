@@ -248,16 +248,21 @@ class Tracker:
             told = told if told is not None else m
         return first, pre, told
 
-    def ups_silent(self, now):
+    def ups_silent(self, now, near=None):
         """UPS units without communication for long enough, not yet announced: [(event id, name, start)].
-        The start is that of the whole silence; a silence already announced is not announced again."""
+        The start is that of the whole silence; a silence already announced is not announced again.
+        near: the start of a loss that is due now; a unit that stopped within LOST_TOGETHER of it is due with it."""
         from . import ups
         rows = []
         for i, ch, _ in self._unmailed("INF_%UPS%_COM_ST"):
             first, _pre, told = self._silence(i)
             if told is None:
                 rows.append((i, ch, first))
-        return ups.silent(rows, now)
+        due = ups.silent(rows, now)
+        if near is not None:
+            have = {i for i, _, _ in due}
+            due += [u for u in ups.silent([r for r in rows if abs(r[2] - near) <= LOST_TOGETHER], now, after=0) if u[0] not in have]
+        return due
 
     def ups_silent_all(self):
         """Every UPS unit not communicating now: [(event id, name, start of the silence, preexisting, announced at)]."""
@@ -280,11 +285,13 @@ class Tracker:
                 out.append((i, ch, cat, label, kind) + self._silence(i) + (task,))
         return out
 
-    def comm_silent(self, now):
+    def comm_silent(self, now, near=None):
         """{task: [due], every: [open]} of the units not communicating. A unit is due when its communication status has said
         so for COMM_SILENT_AFTER seconds, or when its data have been missing long enough to be an event (NODATA_AFTER),
         and its silence is not announced yet. Once one unit of a task is due, the mail lists every silent unit of the task.
-        A unit already silent when SuAI started watching it is listed, never announced on its own."""
+        A unit already silent when SuAI started watching it is listed, never announced on its own.
+        near: the start of a loss that is due now; a unit that stopped within LOST_TOGETHER of it is due with it
+        (29 Dec 2026: rack SQZ0N stopped 10 s after the 65N UPS and had its own mail 10 s after the mail of the UPS)."""
         due = {}
         every = self._comm_open()
         mailed = self._mailed_ids()
@@ -303,7 +310,7 @@ class Tracker:
                 continue                  # its rack is announced: listed in the next mail, no mail of its own
             if task == "POWER SUPPLIES (UPS)" and kind == "nodata" and self.supply_cut(first, now):
                 continue                  # a meter without power in a supply cut, already mailed as UPS on battery
-            if not pre and (kind == "nodata" or now - first >= COMM_SILENT_AFTER):
+            if not pre and (kind == "nodata" or now - first >= COMM_SILENT_AFTER or (near is not None and abs(first - near) <= LOST_TOGETHER)):
                 due.setdefault(task, []).append(e)
         return {task: (d, [e for e in every if e[8] == task]) for task, d in due.items()}
 
@@ -338,14 +345,48 @@ class Tracker:
         row = self.db.execute("SELECT value FROM meta WHERE key=?", ("told:" + channel,)).fetchone()
         return row is not None and abs(float(row[0]) - start) < 1
 
-    def lost_together(self, quiet, comm, rules):
+    def losses_pending(self, now):
+        """[(start, places)] of the losses that began and are not mailed yet (UPS units, racks, instruments): open, not there
+        before SuAI watched, not announced, and younger than their delay (one never mailed on its own is not waited for)."""
+        from . import logcross
+        out = []
+        for i, ch, _ in self._unmailed("INF_%UPS%_COM_ST"):
+            first, pre, told = self._silence(i)
+            if told is None and not pre and now - first <= COMM_SILENT_AFTER + 2 * LOST_TOGETHER:
+                out.append((first, set(logcross.where(ch))))
+        mailed = self._mailed_ids()
+        for i, ch, _cat, label, kind, first, pre, told, _task in self._comm_open():
+            if told is None and not pre and i not in mailed and kind != "nodata" and now - first <= COMM_SILENT_AFTER + 2 * LOST_TOGETHER:
+                out.append((first, set(logcross.where("%s %s" % (ch, label)))))
+        return [x for x in out if x[1]]
+
+    def _hvac_open(self):
+        """Open HVAC rule breaks not mailed: [(event id, channel, label, category, start, places)]."""
+        from . import logcross
+        rows = self.db.execute(
+            "SELECT id, channel, label, category, start FROM events WHERE end IS NULL AND kind='anomaly' AND category IN (%s)"
+            " AND id NOT IN (SELECT event_id FROM mailed)" % ",".join("?" * len(HVAC_CATEGORIES)), HVAC_CATEGORIES).fetchall()
+        return [r + (set(logcross.where("%s %s" % (r[1], r[2]))),) for r in rows]
+
+    def wrong_with(self, quiet, comm):
+        """HVAC readings out of their limits at the place of the units lost, since the loss began: [(event id, (channel,
+        label), start)]. They go in the mail of the loss (a chiller reads anything while its controller loses its power)."""
+        from . import logcross
+        lost = [(s, "%s UPS" % u) for _, u, s in quiet] + [(e[5], "%s %s" % (e[1], e[3])) for d, _ in comm.values() for e in d]
+        if not lost:
+            return []
+        s0, places = min(s for s, _ in lost), set(p for _, text in lost for p in logcross.where(text))
+        return [(i, (ch, label), start) for i, ch, label, _cat, start, pl in self._hvac_open() if pl & places and start >= s0 - LOST_TOGETHER]
+
+    def lost_together(self, quiet, comm, rules, wrong=()):
         """When units of several tasks stop in the same minute: (start, the losses of that minute not due yet
-        [(channel, label, task, start)]); None otherwise. quiet: Tracker.ups_silent; comm: Tracker.comm_silent."""
+        [(channel, label, task, start)]); None otherwise. quiet: Tracker.ups_silent; comm: Tracker.comm_silent;
+        wrong: Tracker.wrong_with, readings of the air conditioning that go with the loss (they count as a task)."""
         starts = [(s, "POWER SUPPLIES (UPS)") for _, _, s in quiet] + [(e[5], t) for t, (d, _) in comm.items() for e in d]
         if not starts:
             return None
         s0 = min(s for s, _ in starts)
-        tasks = {t for s, t in starts if s - s0 <= LOST_TOGETHER}
+        tasks = {t for s, t in starts if s - s0 <= LOST_TOGETHER} | ({"AIR CONDITIONING (HVAC)"} if wrong else set())
         cat = {r["channel"]: (r["category"], r["label"]) for r in rules}
         due = {e[1] for d, _ in comm.values() for e in d}
         more = []
@@ -480,10 +521,12 @@ class Tracker:
     def hvac_due(self, now):
         """HVAC rule breaks that have lasted long enough and are not announced yet: [(event id, channel, start)].
         A channel announced in the last REMAIL_AFTER seconds is not announced again (a value hovering at its limit
-        opens and closes events). Once one break is due, the other open HVAC breaks come in the same mail."""
-        rows = self.db.execute(
-            "SELECT id, channel, label, category, start FROM events WHERE end IS NULL AND kind='anomaly' AND category IN (%s)"
-            " AND id NOT IN (SELECT event_id FROM mailed)" % ",".join("?" * len(HVAC_CATEGORIES)), HVAC_CATEGORIES).fetchall()
+        opens and closes events). Once one break is due, the other open HVAC breaks come in the same mail.
+        A break that began with or after a loss of the same place not mailed yet (a UPS, a rack that stopped) waits for
+        the mail of that loss and goes in it; when the loss ends before its mail, the break is mailed as usual."""
+        pending = self.losses_pending(now)
+        rows = [r[:5] for r in self._hvac_open()                    # a loss of the same place about to be mailed: told with it
+                if not any(r[5] & places and r[4] >= first - LOST_TOGETHER for first, places in pending)]
         recent = set(self.db.execute(
             "SELECT e.channel, e.label FROM events e JOIN mailed m ON m.event_id = e.id WHERE m.t > ?", (now - REMAIL_AFTER,)))
         rows = [r for r in rows if (r[1], r[2]) not in recent]
@@ -815,10 +858,11 @@ def blind_note(blind):
             "%s and %s UTC, not at the time given below." % (time.strftime("%H:%M", time.gmtime(a)), time.strftime("%H:%M", time.gmtime(b))), ""]
 
 
-def together_mail(s0, parts, more, blind=None):
+def together_mail(s0, parts, more, blind=None, wrong=()):
     """One mail for units of several tasks lost in the same minute. parts: [(subject, body)] of the mails each task
     would have sent; more: [(channel, label, task, start)] lost in that minute, before their NODATA_AFTER.
-    blind: (start, end) when they were found at SuAI's return from a blind spell (Tracker.blind_at)."""
+    blind: (start, end) when they were found at SuAI's return from a blind spell (Tracker.blind_at).
+    wrong: lines of the air-conditioning readings out of their limits at the same place since the loss (hvac_lines)."""
     from . import instability
     hm = lambda t: time.strftime("%H:%M:%S", time.gmtime(t))
     names = []
@@ -845,6 +889,9 @@ def together_mail(s0, parts, more, blind=None):
             unit = instability.unit_of(ch)
             lines.append("  %s: %s (%s%s) since %s UTC" % (COMM_SUBJECT.get(task, task), lab.split(" without")[0], ch,
                                                           ", process %s" % unit if unit and unit != ch else "", hm(start)))
+    if wrong:
+        lines += ["", "=" * 8 + " Air conditioning readings out of their limits at the same place since the loss (told here, no mail of their own;"
+                  " a reading may be wrong while its controller is without power):"] + list(wrong)
     from .people import Subject
     shown = ", ".join(names[:5]) + (" and %d more" % (len(names) - 5) if len(names) > 5 else "")
     head = ("[SuAI] Found missing after SuAI's %.0f min without readings: %s" % ((blind[1] - blind[0]) / 60, shown) if blind
@@ -989,8 +1036,8 @@ def ups_battery_extra(units):
     return ["INF_%s%s" % (u, k) for _, u, _ in units for k in ("_UBCL", "_RBT", "_INPUT_MAIN_ST")]
 
 
-def hvac_mail(due, rules, values):
-    """Mail for HVAC plant breaks. due: [(event id, (channel, label), start)]."""
+def hvac_lines(due, rules, values):
+    """(lines, short names) of HVAC plant breaks. due: [(event id, (channel, label), start)]."""
     by = {(r["channel"], r["label"]): r for r in rules}
     lines, short = [], []
     for _, key, start in sorted(due, key=lambda x: x[2]):
@@ -1004,6 +1051,12 @@ def hvac_mail(due, rules, values):
         lines.append("  %-44s now %-7s %s (limit), since %s UTC   [%s]" % (
             r.get("label", c), vtxt, lim, time.strftime("%d %b %H:%M", time.gmtime(start)), c))
         short.append("%s %s" % (r.get("label", c), vtxt))
+    return lines, short
+
+
+def hvac_mail(due, rules, values):
+    """Mail for HVAC plant breaks. due: [(event id, (channel, label), start)]."""
+    lines, short = hvac_lines(due, rules, values)
     from .people import Subject
     subject = Subject("[SuAI] HVAC: " + (short[0] if len(short) == 1 else "%d problems: %s" % (
         len(short), "; ".join(short[:3]) + (" ..." if len(short) > 3 else ""))), "HVAC", [k[1] for _, k, _ in due])
@@ -1279,6 +1332,12 @@ def run(args):
                     userlimits.watch(args.data, lambda ns: jchv.latest(ns)[0], t0, send)
                 except Exception as exc:
                     log.warning("limits set by people not checked: %s", str(exc)[:200])
+                if args.mail:                    # the alerts kept for a place go out together when it is quiet
+                    try:
+                        from . import mailer, pack
+                        pack.watch(mailer.load(args.mail), t0)
+                    except Exception as exc:
+                        log.warning("alerts kept not sent: %s", str(exc)[:200])
                 try:                             # a logbook entry written after the alerts of a place: mailed once
                     from . import logcross, mailer
                     logcross.watch(args.data, t0, (lambda subject, body: mailer.send(mailer.load(args.mail), subject, body)) if args.mail else None)
@@ -1308,14 +1367,20 @@ def run(args):
                 # once per episode (kept in the database, so a restart does not mail again)
                 if args.mail and t0 >= ups_retry:
                     quiet, comm = tracker.ups_silent(t0), tracker.comm_silent(t0)
-                    together = tracker.lost_together(quiet, comm, rules)
+                    wrong = []
+                    if quiet or comm:            # what stopped in the same minute comes with it, and the wrong readings of the place
+                        near = min([s for _, _, s in quiet] + [e[5] for d, _ in comm.values() for e in d])
+                        quiet, comm = tracker.ups_silent(t0, near), tracker.comm_silent(t0, near)
+                        wrong = tracker.wrong_with(quiet, comm)
+                    together = tracker.lost_together(quiet, comm, rules, wrong)
                     if together:                 # units of several tasks lost in the same minute: one mail for all
                         try:
                             from . import mailer
                             parts = ([ups_silent_mail(quiet, ups_total, ups_desc, values, tracker.ups_silent_all())] if quiet else []) + [
                                 comm_mail(task, due, every, rules, values) for task, (due, every) in comm.items()]
-                            mailer.send(mailer.load(args.mail), *together_mail(together[0], parts, together[1], tracker.blind_at(together[0])))
-                            tracker.mark_mailed([i for i, _, _ in quiet] + [e[0] for due, _ in comm.values() for e in due], t0)
+                            mailer.send(mailer.load(args.mail), *together_mail(together[0], parts, together[1], tracker.blind_at(together[0]),
+                                                                               hvac_lines(wrong, rules, values)[0]))
+                            tracker.mark_mailed([i for i, _, _ in quiet] + [e[0] for due, _ in comm.values() for e in due] + [i for i, _, _ in wrong], t0)
                             tracker.announce([(ch, start) for ch, _, _, start in together[1]])
                         except Exception as exc:
                             ups_retry = t0 + 600
