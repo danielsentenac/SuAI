@@ -78,7 +78,7 @@ def test_entries_that_name_the_unit_or_the_place_with_work_close_to_it_are_picke
                L(70481, -3600, "Site tour", "Power cut tests at NEB, WEB, MCB, FCIM, FCEB and the 1500N: UPS maintenance everywhere")]
     hvac = lc.related("[SuAI] HVAC: no data: FCIB chiller 1: water out high, process EurothermServer2", entries, NOW)
     assert [e["id"] for e, _ in hvac] == [70490]            # the work at the place; not the old entry, the idle mention, the tour of the site
-    assert "FCIM building UPS maintenance (electricians: from 15:00UTC" in hvac[0][1] and hvac[0][1].startswith("... ")
+    assert hvac[0][1] == "... FCIM building UPS maintenance (electricians: from 15:00UTC to ..."         # the item of the list, not its neighbours
     ups = lc.related("[SuAI] Lost at once at 15:03 UTC: N65_UPS, FCB compressed air", entries, NOW)
     assert [e["id"] for e, _ in ups] == [70490, 70474]      # and the entry of four days ago that names the unit itself
     assert lc.related("[SuAI] HVAC loops: OPT Cold loop", entries, NOW) == []
@@ -92,7 +92,7 @@ def test_an_alert_mail_quotes_the_logbook_read_when_it_is_sent(tmp_path, monkeyp
     monkeypatch.setattr(logbuffer, "_reader", lambda timeout: (lambda day: asked.append(day) or (listing if day == "2026-12-29" else [])))
     text = lc.live(tmp_path, "[SuAI] Vacuum: not communicating: rack SQZ0N (5 in all)", NOW)
     assert text.startswith("IN THE LOGBOOK (entries that name a unit of this alert, last 7 days, or that speak of power, of work or of the same task "
-                           "at Filter cavity input (FCIB), last 48 hours; picked by their words, not judged; logbook read at 15:33 UTC)")
+                           "at Filter cavity input (FCIB), last 48 hours; picked by their words; logbook read at 15:33 UTC)")
     assert "#70490  29 Dec 15:23 UTC, operator, Operator Report - Daily shift" in text and "FCIM building UPS maintenance" in text
     assert asked == ["2026-12-28", "2026-12-29"]
     lc.live(tmp_path, "[SuAI] UPS on battery: N65_UPS", NOW + 300)                  # within ten minutes: the logbook is not read again
@@ -153,4 +153,63 @@ def test_an_entry_written_after_the_alerts_of_a_place_is_mailed_once(tmp_path, m
 
     sent = []
     lc._asked[0] = 0.0
-    assert lc.watch(data, NOW + 6200, lambda s, b: sent.append(s)) == 0 and lc.watch(data, NOW + 6300, None) == 0 and lc._asked[0] == NOW + 6200
+    assert lc.watch(data, NOW + 6200, lambda s, b: sent.append(s), wait=True) and not lc.watch(data, NOW + 6300, None) and sent == []
+
+
+# --- the local model reads the entry against the alerts ---------------------------------------------------------------
+
+def test_what_the_model_copies_is_kept_only_when_it_is_in_the_entry():
+    assert lc.checked_extract("FCIM building  UPS maintenance (electricians: from 15:00UTC to [...] the UPS was replaced at 16:00", REPORT) == (
+        "FCIM building UPS maintenance (electricians: from 15:00UTC to")
+    assert lc.checked_extract("UPS maintenance at the FCIM building from 15:00", REPORT) == ""              # rewritten: not kept
+    e = L(70490, -600, "Operator Report - Daily shift", REPORT)
+    alerts = [(NOW - 1500, "[SuAI] Vacuum: not communicating: rack SQZ0N (5 in all)")]
+    ask = lambda q: {"relation": "explains", "extract": "FCIM building UPS maintenance (electricians: from 15:00UTC to", "reason": "UPS work from 15:00."}
+    assert lc.read_entry(alerts, {"Filter cavity input (FCIB)"}, e, ask=ask) == (
+        "explains", "FCIM building UPS maintenance (electricians: from 15:00UTC to", "UPS work from 15:00.")
+    assert lc.read_entry(alerts, {"x"}, e, ask=lambda q: None) is None and lc.read_entry(alerts, {"x"}, e) is None      # no answer, no model
+
+
+def test_the_model_reads_in_the_background_and_the_next_mail_gives_its_reading(tmp_path, monkeypatch):
+    from suai import alertlog, logbuffer
+    data = str(tmp_path)
+    listing = [{"id": 70490, "when": "29 Dec 2026 · 16:23", "section": "Detector Operation", "author": "operator", "title": "Operator Report - Daily shift", "body": REPORT},
+               {"id": 70491, "when": "29 Dec 2026 · 16:24", "section": "Vacuum", "author": "someone", "title": "SQZ0N rack",
+                "body": "The SQZ0N rack front panel was cleaned last week, nothing else to report"}]
+    monkeypatch.setattr(logbuffer, "_reader", lambda timeout: (lambda day: listing if day == "2026-12-29" else []))
+    monkeypatch.setattr(lc, "reader_name", lambda: "a-model")
+    rack = "[SuAI] Vacuum: not communicating: rack SQZ0N (5 in all)"
+    alertlog.record(data, NOW, rack, "sent (LOW, 2 recipients)")
+    first = lc.live(data, rack, NOW)                                             # the mail does not wait for the model
+    assert '"... FCIM building UPS maintenance (electricians: from 15:00UTC to ..."' in first and first.count("(not read by the local model yet") == 2
+    asked = []
+
+    def ask(q):
+        asked.append(q)
+        return ({"relation": "explains", "extract": "FCIM building UPS maintenance (electricians: from 15:00UTC to", "reason": "UPS work from 15:00 UTC."}
+                if "#70490" in q else {"relation": "not related", "extract": "", "reason": "A cleaning of last week."})
+    assert lc.read_pending(data, NOW + 60, ask=ask) == 2 and lc.read_pending(data, NOW + 70, ask=ask) == 0 and len(asked) == 2
+    assert "ALERTS (place: Filter cavity input (FCIB))" in asked[0] and "rack SQZ0N" in asked[0]
+    again = lc.live(data, "[SuAI] HVAC: no data: FCIB chiller 1: water out high", NOW + 300)
+    assert '      "FCIM building UPS maintenance (electricians: from 15:00UTC to"\n      Reading of the local model: explains. UPS work from 15:00 UTC.' in again
+    assert "not read by the local model yet" not in again
+    later = lc.live(data, rack, NOW + 400)
+    assert "  Read by the local model as not related to these alerts: #70491" in later and "front panel" not in later and "#70490" in later
+
+
+def test_an_entry_written_after_is_read_by_the_model_before_its_mail(tmp_path, monkeypatch):
+    from suai import alertlog, logbuffer
+    data = str(tmp_path)
+    listing = [{"id": 70470, "when": "29 Dec 2026 · 17:00", "section": "Detector Operation", "author": "operator", "title": "Operator Report",
+                "body": "the FCIM building was visited for a maintenance of the lights, nothing else"}]
+    monkeypatch.setattr(logbuffer, "_reader", lambda timeout: (lambda day: listing if day == "2026-12-29" else []))
+    alertlog.record(data, NOW - 600, "[SuAI] HVAC: no data: FCIB chiller 1: water out high, process EurothermServer2", "sent (MEDIUM, 2 recipients)")
+    alertlog.record(data, NOW - 500, "[SuAI] Vacuum: not communicating: rack SQZ0N (5 in all)", "kept: one mail with the other alerts of Filter cavity input (FCIB), by 15:45 UTC")
+    no = lambda q: {"relation": "not related", "extract": "", "reason": "Lights."}
+    assert lc.follow(data, NOW + 2000, ask=no) == [] and lc.follow(data, NOW + 4000, ask=lambda q: 1 / 0) == []      # not mailed, not asked again
+    listing.append({"id": 70490, "when": "29 Dec 2026 · 17:40", "section": "Detector Operation", "author": "operator", "title": "Operator Report - Daily shift", "body": REPORT})
+    yes = lambda q: {"relation": "explains", "extract": "FCIM building UPS maintenance (electricians: from 15:00UTC to", "reason": "UPS work from 15:00 UTC."}
+    (subject, body), = lc.follow(data, NOW + 6000, ask=yes)
+    assert subject == "[SuAI] Logbook: entry #70490 written after the 2 alerts on Filter cavity input (FCIB)"       # the alert kept for a pack counts
+    assert "The local model read it against the alerts" in body and "Reading of the local model: explains. UPS work from 15:00 UTC." in body
+    assert '      "FCIM building UPS maintenance (electricians: from 15:00UTC to"' in body and "chiller check" not in body

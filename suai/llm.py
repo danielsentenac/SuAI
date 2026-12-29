@@ -71,8 +71,10 @@ SCHEMA = {"type": "object", "required": ["synthesis", "proposals", "tunings"], "
         "task": {"type": "string", "enum": list(TASKS)}, "item": {"type": "string"}, "text": {"type": "string"}, "basis": {"type": "string"}}}}}}
 
 
-def available():
-    """Name of the model when the local server answers and has it; '' otherwise."""
+def available(model=None):
+    """Name of the model when the local server answers and has it; '' otherwise. model: another name than the one of
+    the environment (a task that names its own model in site.conf)."""
+    MODEL = model or globals()["MODEL"]
     if not MODEL:
         return ""
     try:
@@ -146,11 +148,12 @@ def material(report, habits, known, pending, refused, previous, limits="", size=
     return "\n\n==========\n\n".join(parts)
 
 
-def chat(system, text, schema, timeout=1800, ctx=32768, on_text=None, think=None):
+def chat(system, text, schema, timeout=1800, ctx=32768, on_text=None, think=None, model=None):
     """One question to the local model, answered as JSON following `schema`. None when it cannot answer.
     on_text: called with each piece of the answer as the model writes it (to show it while it is written).
-    think=False: no silent reasoning before the answer (it took 75 s to several minutes for a short question)."""
-    body = {"model": MODEL, "stream": on_text is not None, "format": schema, "keep_alive": KEEP,
+    think=False: no silent reasoning before the answer (it took 75 s to several minutes for a short question).
+    model: another name than the one of the environment."""
+    body = {"model": model or MODEL, "stream": on_text is not None, "format": schema, "keep_alive": KEEP,
             "options": {"temperature": 0.2, "num_ctx": ctx},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}]}
     if think is not None:

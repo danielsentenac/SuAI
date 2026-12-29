@@ -45,5 +45,10 @@ SUAI_LOGS_KEY=
 SUAI_KNOW_BIND=
 SUAI_KNOW_URL=
 
+# Optional: name of the local language model that reads the logbook entries quoted in the alert mails (it says whether an
+# entry explains the alerts and copies out the passage that does). The status watch has no model of its own: without
+# this name the mails quote the sentence that holds the name of the place. Example: SUAI_LOGBOOK_MODEL=<model name>
+SUAI_LOGBOOK_MODEL=
+
 # Address of the DMS (Detector Monitoring System) web page: its limits are read every day (suai.dms), read only.
 SUAI_DMS_URL=

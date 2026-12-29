@@ -14,11 +14,17 @@ week before that the logbook explains since.
 Every alert mail is also set against the logbook when it is sent (live): the listing of the day is read again (at most
 every ten minutes), and the entries of the last LIVE_BACK days that name a unit of the alert, or those of the last
 LIVE_PLACE hours that name its place with words of power, of work or of its task close to the name, are quoted in the
-mail with their number. Picked by their words only: the model is not asked, an alert does not wait for it.
+mail with their number, each by the sentence that holds the name. They are picked by their words: no mail waits for
+the model. The local model then reads each of them, in the background, against the alerts of the place: it says
+whether the entry explains them and copies out the passage that does (kept only when it is in the entry word for
+word). The next mail about the place gives that passage with the model's reading, and leaves out an entry read as
+not related (its number stays).
 
 People often write after the event (the operator's report at the end of the shift). The status watch therefore looks
 again for FOLLOW hours after the alerts of a place: an entry that fits them, written after them and shown in none of
-their mails, is mailed once ("Logbook: entry written after the N alerts on <place>"), one mail for the alerts of the place.
+their mails, is read by the local model against the alerts and, unless it reads it as not related, mailed once
+("Logbook: entry written after the N alerts on <place>") with the passage copied and the reading; one mail for the
+alerts of the place.
 """
 import csv
 import functools
@@ -287,7 +293,7 @@ def summary(eps):
                        "not judged": "with entries not judged yet"}[k]) for k, v in n.items()))
 
 
-# --- every alert mail against the logbook, when it is sent ---------------------------------------------------------
+# --- which entries may tell about an alert -------------------------------------------------------------------------
 
 LIVE_BACK = 7 * 86400       # an entry written in this time before an alert that names one of its units is shown in its mail
 LIVE_PLACE = 48 * 3600      # one that names only its place: in this time (the work of the day, the cut of the day before)
@@ -326,18 +332,21 @@ def mentions(text, side="logbook"):
     return out
 
 
-def _quote(text, a, b):
-    """The words around text[a:b], cut at spaces."""
-    i, j = max(0, a - QUOTE[0]), min(len(text), b + QUOTE[1])
-    i = text.find(" ", i, a) + 1 if i else 0
-    j = text.rfind(" ", b, j) if j < len(text) and text.rfind(" ", b, j) > b else j
-    return ("... " if i else "") + " ".join(text[i:j].split()) + (" ..." if j < len(text) else "")
+def _clause(text, a, b, size=220):
+    """The item of a list or the sentence around text[a:b]: cut at the nearest "; ", " - ", line end or sentence end on
+    each side, `size` characters at most."""
+    ends = re.compile(r";\s|\s-\s|\n|\.\s+(?=[A-Z0-9])")
+    i = max([m.end() for m in ends.finditer(text, max(0, a - size), a)] or [max(0, a - size // 3)])
+    m = ends.search(text, b, min(len(text), i + size))
+    j = m.start() if m else min(len(text), i + size)
+    return ("... " if i else "") + " ".join(text[i:j].split()).lstrip("-\u2013\u2022 ") + (" ..." if j < len(text) else "")
 
 
 def related(subject, entries, now=None):
     """[(entry, quote)] of the entries that may tell about an alert, the latest first: those that name one of its
     units, and those of the last LIVE_PLACE hours that name its place with words of power, of work or of its task
-    within CLOSE characters (an entry that names more than WIDE places is not about one of them)."""
+    within CLOSE characters (an entry that names more than WIDE places is not about one of them). The quote is the
+    sentence or the list item that holds the name."""
     now = now or time.time()
     s = str(subject).replace("[SuAI] ", "", 1).split("; already silent")[0]
     names, pl = units(s), set(where(s))
@@ -356,13 +365,126 @@ def related(subject, entries, now=None):
                 hit = next(((a, b) for name, spans in named.items() if name in pl for a, b in spans
                             if fits(text[max(0, a - CLOSE):b + CLOSE])), None)
         if hit:
-            out.append((e, _quote(text, *hit)))
+            out.append((e, _clause(text, *hit)))
     return out
 
 
+# --- the local model reads one entry against the alerts --------------------------------------------------------------
+
+READ_SYSTEM = """A supervisor program of a gravitational-wave interferometer mailed alerts about one place. You receive these \
+alerts and ONE logbook entry written around that time, which names the place or one of the units.
+
+Say whether the entry tells something that can explain the alerts, and copy out the part of the entry that does.
+
+relation:
+"explains": the entry describes an event or work at that place and time that produces such alerts (a power cut, a UPS \
+maintenance or a broken UPS explains units on battery, units that stop communicating, readings without data or out of their \
+limits; a repair, a restart or a refill explains a return or a change; a fault reported earlier explains alerts that repeat it);
+"probably related": place and time agree but the entry does not say enough;
+"not related": the entry is about something else, even at the same place (work on equipment that does not feed the units \
+of the alerts; another place; a pressure of the air conditioning is not a vacuum pressure).
+
+extract: the words of the entry that concern the alerts, copied exactly as they are written, without changing a word: only \
+the sentence, or the item of a list, that speaks of it, with its times and its names, and nothing of what surrounds it. \
+300 characters at most. Two separate passages are joined with " [...] ". Empty when not related.
+
+reason: one short sentence that says why, with the times. Times are UTC. Use only what you are given."""
+READ_SCHEMA = {"type": "object", "required": ["relation", "extract", "reason"], "properties": {
+    "relation": {"type": "string", "enum": ["explains", "probably related", "not related"]},
+    "extract": {"type": "string"}, "reason": {"type": "string"}}}
+READ_WAIT = 300             # s the model has for one entry (it reads in the background: no alert waits for it)
+READ_VALID = 12 * 3600      # its reading of an entry for a place holds this long for the next alerts of the place
+READ_SCHEMA_DB = """
+CREATE TABLE IF NOT EXISTS judged (entry INTEGER, place TEXT, relation TEXT, extract TEXT, reason TEXT, t REAL, model TEXT,
+                                   PRIMARY KEY (entry, place));
+CREATE TABLE IF NOT EXISTS toread (entry INTEGER, place TEXT, t REAL, PRIMARY KEY (entry, place));
+CREATE TABLE IF NOT EXISTS shown (place TEXT, entry INTEGER, t REAL, PRIMARY KEY (place, entry));
+CREATE TABLE IF NOT EXISTS followed (place TEXT PRIMARY KEY, t REAL);
+"""
+FOLLOW_SCHEMA = READ_SCHEMA_DB
+
+
+def reader_name():
+    """Name of the local model that reads the logbook entries for the mails: the one of the environment, else
+    SUAI_LOGBOOK_MODEL of site.conf (the status watch runs without a model of its own). '' = none."""
+    from . import site
+    return llm.MODEL or site.get("SUAI_LOGBOOK_MODEL")
+
+
+def reader_model():
+    """The same, when the local server answers and has it."""
+    name = reader_name()
+    return llm.available(name) if name else ""
+
+
+def _flat(text):
+    return " ".join(text.split())
+
+
+def checked_extract(extract, text):
+    """The passages of an extract that really are in the entry, word for word (the model copies, it does not rewrite)."""
+    flat, out = _flat(text), []
+    for piece in re.split(r"\s*\[\s*(?:\.\.\.|\u2026)\s*\]\s*", extract or ""):
+        piece = _flat(piece).strip(" \"'").strip(".\u2026").strip()
+        if len(piece) >= 12 and piece in flat:
+            out.append(piece)
+    return " [...] ".join(out)[:420]
+
+
+def read_entry(alerts, places, e, timeout=READ_WAIT, model=None, ask=None):
+    """The model's reading of one entry against alerts [(t, subject)]: (relation, extract, reason), or None when it does
+    not answer. The extract is kept only when it is in the entry word for word."""
+    model = model or (None if ask else reader_model())
+    if not model and not ask:
+        return None
+    text = "%s. %s" % (e["title"], e["body"] or "")
+    question = "ALERTS (place: %s)\n%s\n\n==========\n\nLOGBOOK ENTRY #%d, written %s UTC by %s, section %s\nTitle: %s\n\n%s" % (
+        ", ".join(sorted(places)) or "not named", "\n".join("  %s UTC  %s" % (_when(t), s.replace("[SuAI] ", "", 1)[:300]) for t, s in alerts[:10]),
+        e["id"], _when(e["t"]), e.get("author") or "?", e.get("section") or "?", e["title"], e["body"] or "")
+    got = ask(question) if ask else llm.chat(READ_SYSTEM, question, READ_SCHEMA, timeout=timeout, ctx=8192, think=False, model=model)
+    if not got or got.get("relation") not in ("explains", "probably related", "not related"):
+        return None
+    return got["relation"], checked_extract(got.get("extract", ""), text), _flat(str(got.get("reason", "")))[:300]
+
+
+def _readings(db, place, ids, now):
+    """{entry: (relation, extract, reason)} of the readings kept for a place that still hold."""
+    return {i: (rel, ex, why) for i, rel, ex, why in db.execute(
+        "SELECT entry, relation, extract, reason FROM judged WHERE place=? AND t>=?", (place, now - READ_VALID)) if i in ids}
+
+
+def _alerts_of(data, place, now, back=None):
+    """[(t, subject)] of the alerts about a place mailed or kept for a mail in the last `back` seconds."""
+    _, rows = alertlog.between(data, now - (back or FOLLOW), now + 1)
+    out = []
+    for t, subject, status in rows:
+        s = subject.replace("[SuAI] ", "", 1)
+        if status.startswith(("sent", "kept: one mail")) and not s.startswith(SKIP) and not _RETURN.search(s) and (
+                place in where(s.split("; already silent")[0])):
+            out.append((t, subject))
+    return out
+
+
+def _lines(e, quote, reading, asked=False):
+    """The lines of one entry in a mail: its number, and the passage the model copied with its reading, or else the
+    sentence around the name (asked: the model has been asked to read it for the next mail)."""
+    out = ["  #%d  %s UTC, %s, %s" % (e["id"], _when(e["t"]), e["author"] or e["section"], e["title"][:90])]
+    if reading:
+        rel, extract, why = reading
+        out += ['      "%s"' % (extract or quote), "      Reading of the local model: %s. %s" % (rel, why)]
+    else:
+        out += ['      "%s"' % quote] + (["      (not read by the local model yet: the sentence that holds the name)"] if asked else [])
+    return out
+
+
+# --- every alert mail against the logbook, when it is sent ---------------------------------------------------------
+
 def live(data, subject, now=None, reader=None):
     """The lines added to an alert mail: what the logbook says of the units and the place of the alert, read now.
-    '' for an alert that names neither a unit nor a place, and for SuAI's own reading chain."""
+    '' for an alert that names neither a unit nor a place, and for SuAI's own reading chain. An entry the local model
+    has read for the place is given with the passage it copied and its reading, and left out when it read it as not
+    related (its number stays); one not read yet is given by the sentence that holds the name, and asked to the model
+    for the next mail about the place: no mail waits for the model."""
     from . import logbuffer
     now = now or time.time()
     s = str(subject).replace("[SuAI] ", "", 1)
@@ -375,27 +497,61 @@ def live(data, subject, now=None, reader=None):
     try:
         read = logbuffer.fresh(db, now, reader=reader)
         found = related(subject, logbuffer.entries(db, now - LIVE_BACK, now + 3600), now)
-        db.executescript(FOLLOW_SCHEMA)                         # shown in a mail about these places: not mailed again after it
+        db.executescript(READ_SCHEMA_DB)                        # shown in a mail about these places: not mailed again after it
         db.executemany("INSERT OR IGNORE INTO shown VALUES (?,?,?)", [(place, e["id"], now) for place in pl for e, _ in found])
+        got = _readings(db, pl[0], {e["id"] for e, _ in found}, now) if pl else {}
+        asked = bool(pl and reader_name())
+        if asked:                                               # the others are read in the background, for the next mail
+            db.executemany("INSERT OR IGNORE INTO toread VALUES (?,?,?)", [(e["id"], pl[0], now) for e, _ in found if e["id"] not in got])
         db.commit()
     finally:
         db.close()
     days, hours, at = LIVE_BACK // 86400, LIVE_PLACE // 3600, ", ".join(pl)
     state = "logbook read at %s UTC" % time.strftime("%H:%M", time.gmtime(read)) if now - read < 3600 else (
         "the logbook could not be read now: entries as of %s UTC" % _when(read) if read else "the logbook could not be read")
+    apart = [e["id"] for e, _ in found if got.get(e["id"], ("",))[0] == "not related"]
+    found = [(e, q) for e, q in found if e["id"] not in apart]
+    aside = "  Read by the local model as not related to these alerts: %s" % ", ".join("#%d" % i for i in apart) if apart else ""
     if not found:
-        return "IN THE LOGBOOK: nothing found (%s; %s).\n" % ("; ".join(
+        return "IN THE LOGBOOK: nothing found (%s; %s).\n%s" % ("; ".join(
             (["no entry of the last %d days names a unit of this alert" % days] if names else []) +
-            (["no entry of the last %d hours speaks of power, of work or of the same task at %s" % (hours, at)] if pl else [])), state)
-    out = ["IN THE LOGBOOK (entries that %s; picked by their words, not judged; %s)" % (" or that ".join(
+            (["no entry of the last %d hours speaks of power, of work or of the same task at %s" % (hours, at)] if pl else [])), state,
+            aside + "\n" if aside else "")
+    out = ["IN THE LOGBOOK (entries that %s; picked by their words; %s)" % (" or that ".join(
         (["name a unit of this alert, last %d days," % days] if names else []) +
         (["speak of power, of work or of the same task at %s, last %d hours" % (at, hours)] if pl else [])).rstrip(","), state)]
     for e, quote in found[:LIVE_SHOWN]:
-        out.append("  #%d  %s UTC, %s, %s" % (e["id"], _when(e["t"]), e["author"] or e["section"], e["title"][:90]))
-        out.append('      "%s"' % quote)
+        out += _lines(e, quote, got.get(e["id"]), asked)
     if len(found) > LIVE_SHOWN:
         out.append("  and %d earlier: %s" % (len(found) - LIVE_SHOWN, ", ".join("#%d" % e["id"] for e, _ in found[LIVE_SHOWN:LIVE_SHOWN + 8])))
-    return "\n".join(out) + "\n"
+    return "\n".join(out + ([aside] if aside else [])) + "\n"
+
+
+def read_pending(data, now=None, ask=None, limit=6):
+    """The model reads the entries that a mail showed without its reading, against the alerts of their place. Run in
+    the background by the status watch. Returns the number read."""
+    from . import logbuffer
+    now = now or time.time()
+    db = logbuffer.open_db(data)
+    n = 0
+    try:
+        db.executescript(READ_SCHEMA_DB)
+        model = None if ask else reader_model()
+        if not model and not ask:
+            return 0
+        for i, place, t in db.execute("SELECT entry, place, t FROM toread ORDER BY t").fetchall()[:limit]:
+            alerts = _alerts_of(data, place, now) if now - t <= READ_VALID else []
+            row = db.execute("SELECT id, t, section, author, title, body FROM entries WHERE id=?", (i,)).fetchone()
+            got = read_entry(alerts, {place}, dict(zip(("id", "t", "section", "author", "title", "body"), row)), model=model, ask=ask) if alerts and row else None
+            if got:
+                db.execute("INSERT OR REPLACE INTO judged VALUES (?,?,?,?,?,?,?)", (i, place) + got + (now, model or "test"))
+                n += 1
+            if got or not alerts or not row:                    # no answer: asked again at the next round
+                db.execute("DELETE FROM toread WHERE entry=? AND place=?", (i, place))
+            db.commit()
+    finally:
+        db.close()
+    return n
 
 
 # --- an entry written after the alerts of a place -------------------------------------------------------------------
@@ -404,18 +560,18 @@ FOLLOW = 12 * 3600          # after an alert, the logbook is looked at again for
 FOLLOW_EVERY = 1800         # and its listing of the day read again this often at most, while alerts are that recent
 FOLLOW_CHECK = 300          # the status watch asks this often (the entries may also come with the reading of another mail)
 FOLLOW_FAMILY = "Logbook"
-FOLLOW_SCHEMA = """
-CREATE TABLE IF NOT EXISTS shown (place TEXT, entry INTEGER, t REAL, PRIMARY KEY (place, entry));
-CREATE TABLE IF NOT EXISTS followed (place TEXT PRIMARY KEY, t REAL);
-"""
 _RETURN = re.compile(r"OK again|back to usual|data back$| back$|alarm ended|measures again|communicating again")
 _asked = [0.0]
+_worker = [None]
 
 
-def follow(data, now=None, reader=None):
+def follow(data, now=None, reader=None, ask=None):
     """[(subject, body)] of the mails due for the entries written after the alerts of a place: per place, the alerts
     mailed in the last FOLLOW hours and since the last such mail, against the entries written after each of them that
-    no mail about the place has shown. One mail per place, recorded as sent when it is returned."""
+    no mail about the place has shown. The local model reads each entry against the alerts: an entry it reads as not
+    related is not mailed (it stays for the weekly report); the others are given by the passage it copied, with its
+    reading. Without the model the entries are given by the sentence that holds the name. One mail per place, recorded
+    as sent when it is returned."""
     from . import logbuffer, people
     now = now or time.time()
     _, rows = alertlog.between(data, now - FOLLOW, now + 1)
@@ -431,8 +587,9 @@ def follow(data, now=None, reader=None):
     out = []
     db = logbuffer.open_db(data)
     try:
-        db.executescript(FOLLOW_SCHEMA)
+        db.executescript(READ_SCHEMA_DB)
         read = logbuffer.fresh(db, now, age=FOLLOW_EVERY, reader=reader)
+        model = None if ask else reader_model()
         for place, alerts in groups.items():
             last = db.execute("SELECT t FROM followed WHERE place=?", (place,)).fetchone()
             alerts = [a for a in alerts if not last or a[0] > last[0]]
@@ -448,22 +605,36 @@ def follow(data, now=None, reader=None):
                 told += [(t, subject)] if got else []
             if not found:
                 continue
-            picked = sorted(found.values(), key=lambda x: x[0]["t"])
-            first = picked[0][0]
-            n = len(told)
+            readings = _readings(db, place, set(found), now)
+            for i, (e, _q) in found.items():                    # the model reads what it has not read for this place
+                if i not in readings and (model or ask):
+                    got = read_entry(told, {place}, e, model=model, ask=ask)
+                    if got:
+                        readings[i] = got
+                        db.execute("INSERT OR REPLACE INTO judged VALUES (?,?,?,?,?,?,?)", (i, place) + got + (now, model or "test"))
+                        db.commit()
+            apart = [i for i in found if readings.get(i, ("",))[0] == "not related"]
+            db.executemany("INSERT OR IGNORE INTO shown VALUES (?,?,?)", [(place, i, now) for i in apart])      # not asked again
+            db.commit()
+            picked = sorted((v for i, v in found.items() if i not in apart), key=lambda x: x[0]["t"])
+            if not picked:
+                continue
+            first, n, judged = picked[0][0], len(told), all(e["id"] in readings for e, _ in picked)
             subject = people.Subject("[SuAI] Logbook: entry #%d written after the %s on %s" % (
                 first["id"], "alert" if n == 1 else "%d alerts" % n, place), FOLLOW_FAMILY, ["#%d %s" % (first["id"], place)])
-            body = ["%s written after %s on %s. Picked by %s words, not judged: to be read to see whether %s." % (
-                "A logbook entry was" if len(picked) == 1 else "%d logbook entries were" % len(picked),
-                "this alert" if n == 1 else "these %d alerts" % n, place, "its" if len(picked) == 1 else "their",
-                "it explains " + ("it" if n == 1 else "them") if len(picked) == 1 else "they explain " + ("it" if n == 1 else "them")), "",
+            one = len(picked) == 1
+            body = ["%s written after %s on %s. %s" % (
+                "A logbook entry was" if one else "%d logbook entries were" % len(picked), "this alert" if n == 1 else "these %d alerts" % n, place,
+                "The local model read %s against the alerts: the passage it copied and its reading are below, to be checked on the entry." % (
+                    "it" if one else "them") if judged else
+                "Picked by %s words, not read by the local model: to be read to see whether %s." % (
+                    "its" if one else "their", ("it explains " if one else "they explain ") + ("it" if n == 1 else "them"))), "",
                     "ALERTS MAILED (%s, %s UTC)" % (place, _when(told[0][0]) if n == 1 else "%s to %s" % (
                         _when(told[0][0]), time.strftime("%H:%M" if told[-1][0] // 86400 == told[0][0] // 86400 else "%d %b %H:%M", time.gmtime(told[-1][0]))))]
             body += ["  %s  %s" % (time.strftime("%H:%M", time.gmtime(t)), re.sub(r"\s+", " ", s.replace("[SuAI] ", "", 1))[:150]) for t, s in told]
-            body += ["", "IN THE LOGBOOK (written since; entries that name a unit of these alerts or that speak of power, of work or of the "
-                         "same task at %s; logbook read at %s UTC)" % (place, time.strftime("%H:%M", time.gmtime(read)))]
+            body += ["", "IN THE LOGBOOK (written since; logbook read at %s UTC)" % time.strftime("%H:%M", time.gmtime(read))]
             for e, quote in picked[:LIVE_SHOWN]:
-                body += ["  #%d  %s UTC, %s, %s" % (e["id"], _when(e["t"]), e["author"] or e["section"], e["title"][:90]), '      "%s"' % quote]
+                body += _lines(e, quote, readings.get(e["id"]))
             if len(picked) > LIVE_SHOWN:
                 body.append("  and %d more: %s" % (len(picked) - LIVE_SHOWN, ", ".join("#%d" % e["id"] for e, _ in picked[LIVE_SHOWN:LIVE_SHOWN + 8])))
             db.execute("INSERT OR REPLACE INTO followed VALUES (?,?)", (place, now))
@@ -475,17 +646,30 @@ def follow(data, now=None, reader=None):
     return out
 
 
-def watch(data, now=None, send=None, reader=None):
-    """Called by the status watch each cycle; looks every FOLLOW_CHECK seconds. Returns the number of mails due."""
+def watch(data, now=None, send=None, reader=None, wait=False):
+    """Called by the status watch each cycle; every FOLLOW_CHECK seconds it starts, apart from the watch itself (the
+    model takes a minute for an entry, and no cycle waits for it), the reading of the entries shown without the
+    model's reading and the search for entries written after the alerts. wait: the tests wait for the end."""
+    import threading
     now = now or time.time()
-    if 0 <= now - _asked[0] < FOLLOW_CHECK:
-        return 0
+    if 0 <= now - _asked[0] < FOLLOW_CHECK or (_worker[0] is not None and _worker[0].is_alive()):
+        return False
     _asked[0] = now
-    due = follow(data, now, reader)
-    for subject, body in due:
-        if send:
-            send(subject, body)
-    return len(due)
+
+    def work():
+        import logging
+        try:
+            read_pending(data, now)
+            for subject, body in follow(data, now, reader):
+                if send:
+                    send(subject, body)
+        except Exception as exc:
+            logging.getLogger("suai.statuswatch").warning("logbook not looked at again: %s", str(exc)[:200])
+    _worker[0] = threading.Thread(target=work, name="logbook", daemon=True)
+    _worker[0].start()
+    if wait:
+        _worker[0].join()
+    return True
 
 
 def main():

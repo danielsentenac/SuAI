@@ -316,8 +316,9 @@ def mails():
                        "the value the person gave", "%d min" % (userlimits.HOLD // 60), live, "suai/userlimits.py"),
                 m("Logbook: entry #N written after the alerts on <place>", "a logbook entry written after the alerts mailed about a place names "
                   "one of their units, or speaks of power, of work or of the same task at that place, and no mail about the place has shown it "
-                  "(every alert mail already quotes, under IN THE LOGBOOK, the entries written before it); picked by its words, not judged; "
-                  "one mail for the alerts of the place", "an entry that fits", "looked for during %d h after an alert" % (logcross.FOLLOW // 3600),
+                  "(every alert mail already quotes, under IN THE LOGBOOK, the entries written before it). The local model reads the entry "
+                  "against the alerts: the mail gives the passage it copied (kept only when it is in the entry word for word) and its reading; "
+                  "an entry it reads as not related is not mailed. One mail for the alerts of the place", "an entry that fits", "looked for during %d h after an alert" % (logcross.FOLLOW // 3600),
                   "status watch, every %d min; the logbook listing of the day is read every %d min at most" % (
                       logcross.FOLLOW_CHECK // 60, logcross.FOLLOW_EVERY // 60), "suai/logcross.py"),
                 m("More on <place>: N alerts, HH:MM to HH:MM UTC", "one event, one mail: the first alert about a place is mailed at once; an alert "
