@@ -44,6 +44,14 @@ def send(cfg, subject, body, alert=True, to=None):
             major = ""
         if major:
             body = major + "\n" + body
+    if level:                                                     # the same behaviour told before, and people's notes
+        try:
+            from . import recurrence
+            again = recurrence.block(data, subject, now)
+        except Exception:
+            again = ""
+        if again and "SEEN BEFORE" not in body:
+            body = body.rstrip("\n") + "\n\n" + again
     refs = site.cited(body)
     if refs and "LOGBOOK ENTRIES CITED" not in body:              # every mail gives the address of the entries it names
         body = body.rstrip("\n") + "\n\n" + "\n".join(refs) + "\n"

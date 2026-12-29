@@ -1768,6 +1768,12 @@ def report(args):
     alerts, alerts_rest = alertlog.task_sections(args.data, now - days * 86400, now, [t for t, _ in TASKS], spells)
     for task, found in alerts.items():
         sections.setdefault(task, []).insert(0, ("Alerts sent by mail", found))
+    try:                                                        # the same alert for the same unit, come back
+        from . import recurrence
+        for task, found in recurrence.report(args.data, now - days * 86400, now).items():
+            sections.setdefault(task, []).insert(1, ("Alerts that repeat", found))
+    except Exception:
+        pass
     cross_line = ""
     try:                                                        # each alert against the logbook: which entry explains it
         from . import logcross
