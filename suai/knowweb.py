@@ -25,7 +25,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import layout, knowledge, llm, reportdb, site, tuning
+from . import layout, knowledge, llm, logcross, reportdb, site, tuning
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TASKS = llm.TASKS
@@ -37,14 +37,17 @@ TEACH = """You help a person in charge of the vacuum system and of the infrastru
 teach facts about the plant to a supervisor program. The person writes in their own words, in English, French or Italian.
 
 Answer with:
-"reply": one to three sentences to the person, in the language they used: what you understood, and what is unclear or missing \
+"reply": one to three sentences to the person, in the language of THEIR MESSAGE (an English message gets an English reply, \
+whatever the language of the material or of the names in it): what you understood, and what is unclear or missing \
 (for example a channel name that is not in the lists you are given). If they ask a question instead of teaching a fact, answer it \
-from the material given, or say that the material does not tell.
+from the material given, or say that the material does not tell. The reply itself holds the whole answer (the values, the names, \
+the conditions, as long as needed): never only say where the answer is found, and never leave it to a note.
 "notes": at most 3 notes of knowledge drawn only from what the person says. Each has "task" (one of the task names), "item" \
 (the exact channel name when the fact is about one channel; when the same fact holds for several channels of the same \
 kind, ONE note whose item is a pattern with * covering exactly them, for example VAC_CB*_TO*_AIRFLOW, and whose text names \
 the equipment covered; otherwise a short name of the equipment) and "text" (one sentence \
-in English, a statement of fact, not an instruction). No note when the person asked a question or when nothing is clear.
+in English, a statement of fact, not an instruction). No note when the person asked a question, even when the material \
+answers it: a note records what the person states, never what you read in the material. No note when nothing is clear.
 
 Rules: never invent a channel name, a value, a cause or a date; take channel names only from what the person wrote or from the \
 lists given. Never tell anyone to operate a valve, a pump or any equipment. Plain sentences, no markdown."""
@@ -154,6 +157,21 @@ def facts(text, per_table=FACTS_LINES):
     return "\n\n".join(out)
 
 
+def places_text(channels):
+    """The units SuAI knows (racks and stations of the vacuum channels, UPS units, air-conditioning plants), each under
+    the place the places table gives it; those of no place last."""
+    units = {m.group(1) for m in (re.match(r"VAC_([A-Z0-9]+)_", c) for c in channels) if m}
+    for name, what in (("ups.csv", ""), ("hvac.csv", " air conditioning")):
+        p = ROOT / "config" / name
+        rows = [l.split(";")[0].strip() for l in p.read_text().splitlines() if l.strip() and not l.startswith("#")] if p.exists() else []
+        units |= {r + what for r in rows[1:] if r}
+    got = collections.defaultdict(list)
+    for u in sorted(units):
+        got[(logcross.where(u) or [""])[0]].append(u)
+    out = ["%s: %s" % (name, ", ".join(got[name])) for name, _a, _l in logcross.places() if got.get(name)]
+    return "\n".join(out + (["set in no place: " + ", ".join(got[""])] if got.get("") else []))
+
+
 def material(db, data, task, text, channels):
     """What the model is given besides the message: notes, configuration lines, channels and report lines that share
     a word with it."""
@@ -169,6 +187,8 @@ def material(db, data, task, text, channels):
         "MESSAGE OF THE PERSON\n" + text,
         "NOTES ALREADY ACCEPTED\n" + fmt(chosen(knowledge.notes(db, "accepted", reference=True), text)),
         "LINES OF SUAI'S CONFIGURATION THAT NAME A CHANNEL OR A UNIT OF THE MESSAGE\n" + (facts(text) or "none"),
+        "PLACES OF THE SITE AND THE UNITS SUAI SETS IN EACH (vacuum racks and stations, UPS units, air conditioning)\n"
+        + (places_text(channels) or "none"),
         "LAYOUT OF THE VACUUM SYSTEM (what is connected to what, in order along each line)\n" + (layout.text() or "none"),
         "CHANNEL NAMES THAT SHARE A WORD WITH THE MESSAGE\n" + ("\n".join(near) or "none"),
         "LINES OF THE LAST WEEKLY REPORT THAT SHARE A WORD WITH THE MESSAGE\n" + ("\n".join(lines) or "none")])
