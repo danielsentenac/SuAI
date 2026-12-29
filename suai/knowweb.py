@@ -25,7 +25,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import layout, knowledge, llm, logcross, reportdb, site, tuning
+from . import layout, knowledge, llm, logcross, reportdb, site, tuning, userlimits
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TASKS = llm.TASKS
@@ -48,11 +48,19 @@ kind, ONE note whose item is a pattern with * covering exactly them, for example
 the equipment covered; otherwise a short name of the equipment) and "text" (one sentence \
 in English, a statement of fact, not an instruction). No note when the person asked a question, even when the material \
 answers it: a note records what the person states, never what you read in the material. No note when nothing is clear.
+"limits": only when the person states that a reading must stay above or below a NUMBER and names the level of the alert \
+(HIGH, MEDIUM or LOW, in any language); otherwise an empty list. One entry per channel, each with "channel" (an exact \
+channel name from the lists given, never a pattern, never invented), "side" ("above" when the alert is for a reading \
+at or above the value: the reading must stay below it; "below" when the alert is for a reading under the value), \
+"value" (the number, in the unit of the channel) and "level". The person checks each limit before it is set.
 
 Rules: never invent a channel name, a value, a cause or a date; take channel names only from what the person wrote or from the \
 lists given. Never tell anyone to operate a valve, a pump or any equipment. Plain sentences, no markdown."""
 
-TEACH_SCHEMA = {"type": "object", "required": ["reply", "notes"], "properties": {
+TEACH_SCHEMA = {"type": "object", "required": ["reply", "notes", "limits"], "properties": {
+    "limits": {"type": "array", "maxItems": 6, "items": {"type": "object", "required": ["channel", "side", "value", "level"], "properties": {
+        "channel": {"type": "string"}, "side": {"type": "string", "enum": ["above", "below"]}, "value": {"type": "number"},
+        "level": {"type": "string", "enum": ["HIGH", "MEDIUM", "LOW"]}}}},
     "reply": {"type": "string"},
     "notes": {"type": "array", "maxItems": 3, "items": {"type": "object", "required": ["task", "item", "text"], "properties": {
         "task": {"type": "string", "enum": list(TASKS)}, "item": {"type": "string"}, "text": {"type": "string"}}}}}}
@@ -195,8 +203,16 @@ def material(db, data, task, text, channels):
 
 
 def teach(db, data, task, text, channels, ask=None, on_text=None):
-    """The model's reading of a message: (reply, notes); notes carry 'unknown' when their item looks like a channel
-    that SuAI does not read. None when the model cannot answer. on_text: receives the answer while it is written."""
+    """The model's reading of a message: (reply, notes). None when the model cannot answer."""
+    got = read(db, data, task, text, channels, ask, on_text)
+    return got[:2] if got else None
+
+
+def read(db, data, task, text, channels, ask=None, on_text=None):
+    """The model's reading of a message: (reply, notes, limits); notes carry 'unknown' when their item looks like a
+    channel that SuAI does not read; limits are those the person states with a level ({channel, side, value, level},
+    'unknown' when SuAI does not read the channel): nothing is set before the person confirms each.
+    None when the model cannot answer. on_text: receives the answer while it is written."""
     ask = ask or (lambda m: llm.chat(TEACH, m, TEACH_SCHEMA, timeout=600, ctx=16384, on_text=on_text,
                                      think=False))     # someone waits: an answer in about 15 s instead of minutes
     got = ask(material(db, data, task, text, channels))
@@ -208,7 +224,12 @@ def teach(db, data, task, text, channels, ask=None, on_text=None):
             item = str(n["item"]).strip()
             notes.append({"task": n["task"], "item": item, "text": " ".join(str(n["text"]).split()),
                           "unknown": item.isupper() and "_" in item and not knowledge.matches(item, channels)})
-    return str(got.get("reply", "")).strip(), notes
+    limits = []
+    for l in (got.get("limits") or [])[:6]:
+        if isinstance(l, dict) and l.get("side") in userlimits.SIDES and l.get("level") in userlimits.LEVELS and isinstance(l.get("value"), (int, float)):
+            c = str(l.get("channel", "")).strip()
+            limits.append({"channel": c, "side": l["side"], "value": float(l["value"]), "level": l["level"], "unknown": c not in channels})
+    return str(got.get("reply", "")).strip(), notes, limits
 
 
 def private(addr):
@@ -265,6 +286,21 @@ def note_form(who, n, basis):
             "<label>Task</label><select name='task'>%s</select><label>Item (channel name, or equipment)</label><input name='item' value='%s'>"
             "<label>What is known (one sentence; correct it as needed)</label><textarea name='text'>%s</textarea>"
             "<button>Save this note</button></form>") % (warn, esc(who, True), esc(basis, True), opts, esc(n["item"], True), esc(n["text"]))
+
+
+def limit_form(who, l, reason):
+    """A limit read from a message (or an empty one), for the person to check and set."""
+    opt = lambda vals, now: "".join("<option%s>%s</option>" % (" selected" if v == now else "", v) for v in vals)
+    warn = "<p class='warn'>SuAI reads no channel named %s: correct the name.</p>" % esc(l["channel"]) if l.get("unknown") and l.get("channel") else ""
+    return ("<form class='card' method='post' action='limit-set'>%s<input type='hidden' name='who' value='%s'>"
+            "<label>Channel (exact name)</label><input name='channel' value='%s' required>"
+            "<label>Alert when the reading is</label><select name='side'>%s</select>"
+            "<label>this value (unit of the channel)</label><input name='value' value='%s' required>"
+            "<label>Level of the alert</label><select name='level'>%s</select>"
+            "<label>Why (kept with the limit and written in its mail)</label><textarea name='reason'>%s</textarea>"
+            "<button>Set this limit</button></form>") % (
+                warn, esc(who, True), esc(l.get("channel", ""), True), opt(userlimits.SIDES, l.get("side", "above")),
+                "%g" % l["value"] if l.get("value") is not None else "", opt(userlimits.LEVELS, l.get("level", "MEDIUM")), esc(reason))
 
 
 LIVE_CSS = "<style>pre.raw{white-space:pre-wrap;font:12.5px/1.45 monospace;color:#5b6a79;margin:0}</style>"
@@ -437,6 +473,30 @@ class Handler(BaseHTTPRequestHandler):
                     self.record(who, "threshold set: %s %s = %s (%s)" % (file, key, f.get("value", ""), reason))
                     republish(self.data)
                 return self.send(303, "", where=back_url(f, "#t-%s" % key))
+            if path == "/limit-set":                             # a person sets a limit with the level of its alert
+                channel, side, level = f.get("channel", "").strip(), f.get("side", ""), f.get("level", "")
+                why = userlimits.check(channel, side, f.get("value", ""), level, who, self.channels)
+                if why:
+                    return self.send(400, form_page("Limit not set", "<p class='card'>%s. Go back and correct it.</p>" % esc(why)))
+                ldb = userlimits.open_db(self.data)
+                try:
+                    i = userlimits.add(ldb, channel, side, float(f["value"]), level, who, f.get("reason", ""))
+                finally:
+                    ldb.close()
+                self.record(who, "limit %d set: %s %s %s, %s (%s)" % (i, channel, side, f.get("value", ""), level, f.get("reason", "")[:200]))
+                republish(self.data)
+                return self.send(303, "", where=page_url() + "#limit%d" % i)
+            if path == "/limit-withdraw":
+                i = int((re.findall(r"\d+", f.get("id", "")) or ["0"])[0])
+                ldb = userlimits.open_db(self.data)
+                try:
+                    done = userlimits.withdraw(ldb, i, who)
+                finally:
+                    ldb.close()
+                if done:
+                    self.record(who, "limit %d withdrawn" % i)
+                    republish(self.data)
+                return self.send(303, "", where=page_url() + "#limits")
             if path == "/add":
                 task, item, text = f.get("task", ""), f.get("item", "").strip() or "general", f.get("text", "")
                 if task not in TASKS or not text:
@@ -455,7 +515,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     self.record(who, "asked the model (%s): %s" % (task, text[:200]))
                     live = self.start_live("Teaching SuAI", text) if llm.available() else None
-                    got = teach(db, self.data, task, text, self.channels, on_text=live) if live else None
+                    got = read(db, self.data, task, text, self.channels, on_text=live) if live else None
                 finally:
                     MODEL_LOCK.release()
                 basis = "worded with the local model from: " + text[:400]
@@ -463,10 +523,14 @@ class Handler(BaseHTTPRequestHandler):
                     body = ("<p class='card'>The local model does not answer now. You can still save your message as a note:</p>"
                             + note_form(who, {"task": task, "item": "general", "text": text}, ""))
                 else:
-                    reply, notes = got
+                    reply, notes, limits = got
                     body = "<div class='card'><b>Your message</b><p>%s</p><b>The model</b><p>%s</p></div>" % (esc(text), esc(reply) or "(no reply)")
                     body += ("<p>Proposed notes: edit them if needed, then save the ones that are right. Nothing is kept until you save it.</p>"
                              + "".join(note_form(who, n, basis) for n in notes)) if notes else "<p>No note proposed.</p>"
+                    if limits:
+                        body += ("<p><b>Limits read from your message.</b> Check the channel, the side, the value and the level, then set "
+                                 "the ones that are right: SuAI then watches them and mails at that level. Nothing is watched until you set it.</p>"
+                                 + "".join(limit_form(who, l, text[:400]) for l in limits))
                     body += "<p>Or save your message as you wrote it:</p>" + note_form(who, {"task": task, "item": "general", "text": text}, "")
                 if live:
                     return self.end_live(body)

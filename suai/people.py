@@ -147,6 +147,9 @@ def level_of(subject, table=None):
     after week (suai.tuning, file "alert_levels"). A change of level is kept per unit (keys_of: "ups on battery |
     n1500_ups1"); a mail that names several units has the highest level among them, so it is lowered only when
     every unit it names was."""
+    given = getattr(subject, "level", None)                       # a limit set by a person carries its own level
+    if given in LEVELS:
+        return given, "week"
     level, once = file_level(subject, table)
     if table is None and not fixed(subject):
         from . import tuning

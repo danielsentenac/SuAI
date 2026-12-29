@@ -398,6 +398,42 @@ def dms_card(data):
                                                if rows else "<p>No change in the DMS in the last 30 days.</p>")
 
 
+def people_limits(data, know, day):
+    """Limits set by people with the level of their alert (suai.userlimits): in force, with a form to set one."""
+    from suai import userlimits
+    db = userlimits.open_db(data)
+    rows, old = userlimits.rows(db), userlimits.rows(db, "withdrawn")
+    db.close()
+    btn = lambda r: ('<form class="know" method="post" action="%s/limit-withdraw"><input type="hidden" name="who"><input type="hidden" name="id" value="%d">'
+                     '<button class="no">Withdraw</button></form>' % (esc(know), r["id"])) if know else ""
+    side = lambda r: "at or above" if r["side"] == "above" else "below"
+    state = lambda r: ("beyond the limit since %s%s" % (stamp(r["since"], "%d %b %H:%M UTC"), ", mailed" if r["mailed"] else "")) if r["since"] else "inside"
+    table = ""
+    if rows:
+        table = ('<div class="scroll"><table class="list"><thead><tr><th>Limit</th><th>Channel</th><th>Alert when</th><th>Level</th><th>Why</th><th>Set</th><th>Now</th>%s</tr></thead><tbody>%s</tbody></table></div>' % (
+            "<th></th>" if know else "",
+            "".join('<tr id="limit%d"><td>%d</td><td><code>%s</code></td><td>%s <b>%g</b></td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>%s</tr>' % (
+                r["id"], r["id"], esc(r["channel"]), side(r), r["value"], esc(r["level"]), esc(r["reason"] or ""),
+                esc("by %s, %s" % (r["who"], day(r["created"]))), esc(state(r)), "<td>%s</td>" % btn(r) if know else "") for r in rows)))
+    form = ""
+    if know:
+        form = ('<details><summary>Set a limit directly</summary><form class="know" method="post" action="%s/limit-set"><input type="hidden" name="who">'
+                '<label>Channel (exact name)</label><input name="channel" required>'
+                '<label>Alert when the reading is</label><select name="side"><option>above</option><option>below</option></select>'
+                '<label>this value (unit of the channel)</label><input name="value" required>'
+                '<label>Level of the alert</label><select name="level"><option>HIGH</option><option selected>MEDIUM</option><option>LOW</option></select>'
+                '<label>Why</label><textarea name="reason" required></textarea><br><button data-wait="Setting...">Set this limit</button></form></details>') % esc(know)
+    gone = ""
+    if old:
+        gone = '<details><summary>%d withdrawn or replaced</summary><pre class="report wrap">%s</pre></details>' % (len(old), esc("\n".join(
+            "limit %d  %s, %s, set by %s on %s, ended on %s by %s" % (r["id"], userlimits.describe(r), r["level"], r["who"], day(r["created"]), day(r["ended"]), r["ended_by"] or "") for r in old)))
+    return ('<section class="card" id="limits"><h2>Limits set by people: %d watched</h2><p>A limit you give with the level of its alert, in the box '
+            '"Teach SuAI" above (for example: <i>VAC_CB3_LN2_BAR must stay below 1.8 bar, MEDIUM alert</i>) or directly here. The model only reads '
+            'the limit out of your words; SuAI watches it once you have set it. A reading beyond its limit for %d minutes is mailed once, at that level. '
+            'These limits are added to SuAI\'s own rules and to the DMS; they replace none.</p>%s%s%s</section>') % (
+                len(rows), userlimits.HOLD // 60, table or "<p>None.</p>", form, gone)
+
+
 def limits_section(data, know, day):
     """Limit changes of the configuration (suai.tuning): waiting, in force, and the earlier ones."""
     from suai import tuning
@@ -903,7 +939,7 @@ def knowledge_page(out, data, now):
     body += ('<section class="card"><h2>Proposed by the Thor, waiting for a decision: %d</h2>%s<p>A proposal changes nothing in the reports until it is accepted. %s</p></section>') % (
         len(prop), table(prop, lambda n: "proposed on " + day(n["created"]), ("accept", "Accept", "yes"), ("refuse", "Refuse", "no")),
         "Accept or refuse it with the buttons." if know else 'To decide, on the supervisor computer: <code>python3 -m suai.knowledge accept N --who "Your Name"</code> or <code>refuse N</code>.')
-    body += limits_section(data, know, day) + dms_card(data)
+    body += people_limits(data, know, day) + limits_section(data, know, day) + dms_card(data)
     syn = db.execute("SELECT day, kind, model, text FROM syntheses ORDER BY day DESC LIMIT 1").fetchone()
     if syn:
         body += '<section class="card"><h2>Last synthesis by the language model</h2><p class="when">%s report of %s, model %s, running on the supervisor computer</p><pre class="report wrap">%s</pre></section>' % (

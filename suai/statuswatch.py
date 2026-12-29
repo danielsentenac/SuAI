@@ -1270,6 +1270,15 @@ def run(args):
                             values[c] = before
                     except (TypeError, ValueError):
                         pass
+                try:                             # the limits set by people, each with the level they gave
+                    from . import userlimits
+                    send = None
+                    if args.mail:
+                        from . import mailer
+                        send = lambda subject, body: mailer.send(mailer.load(args.mail), subject, body)
+                    userlimits.watch(args.data, lambda ns: jchv.latest(ns)[0], t0, send)
+                except Exception as exc:
+                    log.warning("limits set by people not checked: %s", str(exc)[:200])
                 changes = tracker.update(t0, rules, values)
                 if args.mail:                    # an analyser found not measuring (filament?), or measuring again: told once
                     try:

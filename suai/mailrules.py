@@ -216,7 +216,7 @@ def mails():
     """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
     value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
     (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
-    from . import buffer, cleanwatch, cycles, dmsmail, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, status, statuswatch, swing, tanks, ups, ventwatch
+    from . import buffer, cleanwatch, cycles, dmsmail, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, status, statuswatch, userlimits, swing, tanks, ups, ventwatch
     comm = statuswatch.COMM_SILENT_AFTER // 60
     nod = statuswatch.NODATA_AFTER // 60
     live = "status watch, every 10 s"
@@ -311,7 +311,10 @@ def mails():
                                       "%.0f %% of the last %g h away; alarm %d min" % (100 * hvac.LOOP_BAD, hvac.LOOP_WINDOW / 3600, hvac.LOOP_ALARM),
                                       "%g h window" % (hvac.LOOP_WINDOW / 3600), "status watch, every %d min; a loop mailed is not mailed again within %g h" % (
                                           hvac.LOOP_EVERY // 60, hvac.LOOP_REMAIL / 3600), "config/hvac.csv")] + com("AIR CONDITIONING (HVAC)", "")[1:],
-        "ALL": [m("Lost at once at HH:MM UTC: ...", "units of several tasks stop within one minute (one cause: network or power of an area): "
+        "ALL": [m("Limit set by a person: <channel> at or above / below <value>", "a reading passes a limit that a person set on the "
+                       "knowledge page; its level is the one that person gave (MEDIUM shown here is only the usual one); added to SuAI's own rules and to the DMS, replacing none; once per episode",
+                       "the value the person gave", "%d min" % (userlimits.HOLD // 60), live, "suai/userlimits.py"),
+                m("Lost at once at HH:MM UTC: ...", "units of several tasks stop within one minute (one cause: network or power of an area): "
                   "one mail for all, in place of one per task; the losses of that minute are not mailed again. Found when SuAI "
                   "comes back from a time without readings, the mail is \"Found missing after SuAI's N min without readings\": "
                   "when they stopped is unknown",
