@@ -21,8 +21,10 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS entries (id INTEGER PRIMARY KEY, t REAL, section TEXT, author TEXT, title TEXT, body TEXT);
 CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, fetched REAL);
 CREATE INDEX IF NOT EXISTS entries_t ON entries(t);
+CREATE TABLE IF NOT EXISTS reads (what TEXT PRIMARY KEY, t REAL);
 """
 BODY = 4000                      # characters kept of each entry
+FRESH = 600                      # the listing of today is not read again within this (an alert mail asks for it)
 
 
 def open_db(data):
@@ -38,6 +40,50 @@ def _when(text, day0):
         return local_to_utc(time.strptime(text.replace("·", "").replace("  ", " ").strip(), "%d %b %Y %H:%M"))
     except ValueError:
         return day0 + 43200 - 3600
+
+
+def _keep(db, found, d, day, now):
+    """Store the entries of one day's listing; returns how many are new."""
+    added = 0
+    for x in found:
+        added += db.execute("SELECT 1 FROM entries WHERE id=?", (x["id"],)).fetchone() is None
+        db.execute("INSERT OR REPLACE INTO entries VALUES (?,?,?,?,?,?)", (
+            x["id"], _when(x.get("when", ""), d * 86400), x.get("section", ""), html.unescape(x.get("author", "")),
+            html.unescape(x.get("title", "")), html.unescape(x.get("body", ""))[:BODY]))
+    db.execute("INSERT OR REPLACE INTO days VALUES (?,?)", (day, now))
+    db.commit()
+    return added
+
+
+def _reader(timeout):
+    """The reading of one day's listing from the logbook itself (the tests put their own in its place)."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+    import logbook
+    return lambda day: logbook.entries(day, day, timeout)
+
+
+def fresh(db, now, age=FRESH, reader=None, timeout=15):
+    """Read the listing of today again unless it was read (or tried) in the last `age` seconds, and the one of
+    yesterday when it was last read before its end. The listing of a day also holds the comments written that day on
+    older entries. One short try: an alert mail waits for it. Returns the time today's listing was last read (0: never)."""
+    d = int((now + 7200) // 86400)                              # the listing goes by the local date, up to 2 h ahead of UTC
+    today = time.strftime("%Y-%m-%d", time.gmtime(d * 86400))
+    tried = db.execute("SELECT t FROM reads WHERE what='fresh'").fetchone()
+    if not tried or not 0 <= now - tried[0] < age:
+        db.execute("INSERT OR REPLACE INTO reads VALUES ('fresh', ?)", (now,))
+        db.commit()
+        reader = reader or _reader(timeout)
+        for dd in (d - 1, d):
+            day = time.strftime("%Y-%m-%d", time.gmtime(dd * 86400))
+            got = db.execute("SELECT fetched FROM days WHERE day=?", (day,)).fetchone()
+            if dd < d and got and got[0] >= (dd + 1) * 86400:
+                continue
+            try:
+                _keep(db, reader(day), dd, day, now)
+            except Exception:                                   # the logbook being away must not hold an alert
+                break
+    got = db.execute("SELECT fetched FROM days WHERE day=?", (today,)).fetchone()
+    return got[0] if got else 0
 
 
 def refresh(db, now, days=KEEP_DAYS, reader=None, pause=1.0, log=print):
@@ -57,14 +103,7 @@ def refresh(db, now, days=KEEP_DAYS, reader=None, pause=1.0, log=print):
         except Exception as exc:                                # the logbook being away must not stop the job
             log("logbook not read for %s: %s" % (day, str(exc)[:120]))
             continue
-        for x in found:
-            new = db.execute("SELECT 1 FROM entries WHERE id=?", (x["id"],)).fetchone() is None
-            db.execute("INSERT OR REPLACE INTO entries VALUES (?,?,?,?,?,?)", (
-                x["id"], _when(x.get("when", ""), d * 86400), x.get("section", ""), html.unescape(x.get("author", "")),
-                html.unescape(x.get("title", "")), html.unescape(x.get("body", ""))[:BODY]))
-            added += new
-        db.execute("INSERT OR REPLACE INTO days VALUES (?,?)", (day, now))
-        db.commit()
+        added += _keep(db, found, d, day, now)
         if pause:
             time.sleep(pause)
     cut = now - days * 86400

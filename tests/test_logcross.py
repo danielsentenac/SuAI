@@ -51,3 +51,69 @@ def test_the_lock_state_ln2_is_not_liquid_nitrogen():
     e = E(9, 0, "Operator Report - Morning shift", "ITF left in LN2 with autorelock", "Detector Operation")
     assert logread.not_nitrogen(e) and not logread.not_nitrogen(E(8, 0, "Operator Report", "Nitrogen refill (VAC group)"))
     assert logread.for_task("NITROGEN TANKS", [e], {9: {"tasks": ["NITROGEN TANKS"]}})[0] == []
+
+
+# --- an alert mail set against the logbook when it is sent -----------------------------------------------------------
+
+NOW = 1798558380.0                                          # 29 Dec 2026 15:33 UTC
+REPORT = ("This morning I found the cavities locked; the morning was dedicated to maintenance started at 7:00UTC: - standard vacuum "
+          "refill from 7:00UTC to 11:00UTC (VAC Team); - FCIM building UPS maintenance (electricians: from 15:00UTC to - TCS: chiller "
+          "check and refill (8:00UTC); maintenance activity concluded at around 11:00UTC; then we started to relock.")
+L = lambda i, dt, title, body, author="operator": dict(id=i, t=NOW + dt, section="Detector Operation", author=author, title=title, body=body)
+
+
+def test_units_of_an_alert_are_read_from_its_subject():
+    assert list(lc.units("Lost at once at 15:03 UTC: N65_UPS, FCB compressed air")) == ["N65_UPS"]
+    assert list(lc.units("Vacuum: not communicating: rack SQZ0N (5 in all)")) == ["SQZ0N"]
+    assert list(lc.units("Limit set by a person: VAC_WE1_LN2_BAR at or above 1.8 (reads 1.9)")) == ["WE1_LN2_BAR"]
+    assert lc.units("HVAC: 2 problems: FCIB chiller 2: water out high NOTEXIST") == {}
+    assert lc.units("UPS on battery: N65_UPS")["N65_UPS"].search("the N65 UPS was replaced")
+
+
+def test_entries_that_name_the_unit_or_the_place_with_work_close_to_it_are_picked():
+    entries = [L(70490, -600, "Operator Report - Daily shift", REPORT),
+               L(70474, -4 * 86400, "Other weak points of the electrical network", "N50_UPS and N65_UPS lose their input mains " + "x " * 200),
+               L(70400, -4 * 86400, "FCIM building visit", "UPS maintenance in the FCIM building planned"),      # the place only, too old
+               L(70480, -3600, "Etalon scan", "The squeezing was not used; FCIM is quiet, the dark fringe showed an abnormal increase " * 3),
+               L(70481, -3600, "Site tour", "Power cut tests at NEB, WEB, MCB, FCIM, FCEB and the 1500N: UPS maintenance everywhere")]
+    hvac = lc.related("[SuAI] HVAC: no data: FCIB chiller 1: water out high, process EurothermServer2", entries, NOW)
+    assert [e["id"] for e, _ in hvac] == [70490]            # the work at the place; not the old entry, the idle mention, the tour of the site
+    assert "FCIM building UPS maintenance (electricians: from 15:00UTC" in hvac[0][1] and hvac[0][1].startswith("... ")
+    ups = lc.related("[SuAI] Lost at once at 15:03 UTC: N65_UPS, FCB compressed air", entries, NOW)
+    assert [e["id"] for e, _ in ups] == [70490, 70474]      # and the entry of four days ago that names the unit itself
+    assert lc.related("[SuAI] HVAC loops: OPT Cold loop", entries, NOW) == []
+
+
+def test_an_alert_mail_quotes_the_logbook_read_when_it_is_sent(tmp_path, monkeypatch):
+    from suai import logbuffer, mailer
+    asked = []
+    listing = [{"id": 70490, "when": "29 Dec 2026 · 16:23", "section": "Detector Operation", "author": "operator",
+                "title": "Operator Report - Daily shift", "body": REPORT}]
+    monkeypatch.setattr(logbuffer, "_reader", lambda timeout: (lambda day: asked.append(day) or (listing if day == "2026-12-29" else [])))
+    text = lc.live(tmp_path, "[SuAI] Vacuum: not communicating: rack SQZ0N (5 in all)", NOW)
+    assert text.startswith("IN THE LOGBOOK (entries that name a unit of this alert, last 7 days, or that speak of power, of work or of the same task "
+                           "at Filter cavity input (FCIB), last 48 hours; picked by their words, not judged; logbook read at 15:33 UTC)")
+    assert "#70490  29 Dec 15:23 UTC, operator, Operator Report - Daily shift" in text and "FCIM building UPS maintenance" in text
+    assert asked == ["2026-12-28", "2026-12-29"]
+    lc.live(tmp_path, "[SuAI] UPS on battery: N65_UPS", NOW + 300)                  # within ten minutes: the logbook is not read again
+    assert asked == ["2026-12-28", "2026-12-29"]
+    lc.live(tmp_path, "[SuAI] UPS on battery: N65_UPS", NOW + 700)                  # later: today again, yesterday only until read after its end
+    assert asked == ["2026-12-28", "2026-12-29", "2026-12-29"]
+    assert lc.live(tmp_path, "[SuAI] HVAC loops: OPT Cold loop", NOW + 800) == (
+        "IN THE LOGBOOK: nothing found (no entry of the last 48 hours speaks of power, of work or of the same task at Optics laboratory; "
+        "logbook read at 15:44 UTC).\n")
+    assert lc.live(tmp_path, "[SuAI] Channel servlet frozen: no new data for 5 min", NOW) == ""
+    assert lc.live(tmp_path, "[SuAI] Pressure watch: 1 new item", NOW) == ""        # neither unit nor place: nothing to look for
+
+    def away(day):
+        raise OSError("no route")
+    monkeypatch.setattr(logbuffer, "_reader", lambda timeout: away)                 # the logbook away: the copy is used, and said so
+    late = lc.live(tmp_path, "[SuAI] Vacuum: not communicating: rack SQZ0N (5 in all)", NOW + 3 * 3600)
+    assert "#70490" in late and "the logbook could not be read now: entries as of 29 Dec 15:44 UTC" in late
+
+    sent = []
+    monkeypatch.setattr(mailer, "_deliver", lambda cfg, msg: sent.append(msg.get_content()) or {})
+    monkeypatch.setattr("time.time", lambda: NOW + 3 * 3600 + 60)
+    mailer.send({"host": "x", "from": "suai@example.org", "to": "base@example.org", "data": str(tmp_path)},
+                "[SuAI] Vacuum: not communicating: rack SQZ0N (5 in all)", "The rack is silent.\n")
+    assert "IN THE LOGBOOK (entries" in sent[0] and "LOGBOOK ENTRIES CITED\n  #70490  " in sent[0]

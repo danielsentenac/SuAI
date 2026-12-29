@@ -10,6 +10,11 @@ said so: it is worth an entry.
 The verdicts are kept in logread.sqlite (table cross) and asked again only when the entries picked change, so an
 entry or a comment written after a report is taken at the next one: the weekly report also shows the episodes of the
 week before that the logbook explains since.
+
+Every alert mail is also set against the logbook when it is sent (live): the listing of the day is read again (at most
+every ten minutes), and the entries of the last LIVE_BACK days that name a unit of the alert, or those of the last
+LIVE_PLACE hours that name its place with words of power, of work or of its task close to the name, are quoted in the
+mail with their number. Picked by their words only: the model is not asked, an alert does not wait for it.
 """
 import csv
 import functools
@@ -276,6 +281,110 @@ def summary(eps):
     return "Alerts and the logbook: %d episodes of alerts, %s." % (len(eps), ", ".join(
         "%d %s" % (v, {"explained": "explained by an entry", "no entry": "without any entry", "probably related": "probably related to an entry",
                        "not judged": "with entries not judged yet"}[k]) for k, v in n.items()))
+
+
+# --- every alert mail against the logbook, when it is sent ---------------------------------------------------------
+
+LIVE_BACK = 7 * 86400       # an entry written in this time before an alert that names one of its units is shown in its mail
+LIVE_PLACE = 48 * 3600      # one that names only its place: in this time (the work of the day, the cut of the day before)
+LIVE_SHOWN = 3              # at most this many, the latest first
+CLOSE = 120                 # characters around the name of the place where the words below are looked for
+WIDE = 3                    # an entry that names more places than this is about the site, not about one place
+QUOTE = (140, 240)          # characters quoted before and after the name
+# what cuts, feeds or disturbs any equipment of a place: power, and work on site
+WORK = (r"\bups\b|\bips\b|power|electric|outage|blackout|mains\b|generator|maintenance|intervention|"
+        r"switch(?:ed|ing)? o(?:ff|n)|shut ?down|restart|reboot|replac|repair|broken|unreachable|tripped")
+UNIT = re.compile(r"(?<![A-Za-z0-9_])(?=[A-Z0-9_]*[A-Z])(?=[A-Z0-9_]*[0-9_])[A-Z0-9_]{4,}(?![A-Za-z0-9_])")
+PREFIX = re.compile(r"^(?:VAC|INF|HVAC|ENV|ELE)_")
+
+
+def units(subject):
+    """{name: pattern} of the units an alert names (N65_UPS, SQZ0N, TUBE900N): names in capitals with a figure or
+    an underscore, read in the logbook with a space or an underscore (N65 UPS)."""
+    out = {}
+    for u in dict.fromkeys(UNIT.findall(str(subject).replace("[SuAI] ", "", 1))):
+        name = PREFIX.sub("", u).strip("_")
+        if len(name) >= 4 and name not in out:
+            out[name] = re.compile(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(name).replace("_", "[ _]?"))
+    return out
+
+
+def mentions(text, side="logbook"):
+    """{place: [(start, end)]} of where a text names each place, a word counting for the first place that matches it."""
+    s, out = text.replace("_", " "), {}
+    for name, alert, log in places():
+        rx = alert if side == "suai" else log
+        spans = [m.span() for m in rx.finditer(s)]
+        if spans:
+            out[name] = spans
+            s = rx.sub(lambda m: " " * len(m.group(0)), s)
+    return out
+
+
+def _quote(text, a, b):
+    """The words around text[a:b], cut at spaces."""
+    i, j = max(0, a - QUOTE[0]), min(len(text), b + QUOTE[1])
+    i = text.find(" ", i, a) + 1 if i else 0
+    j = text.rfind(" ", b, j) if j < len(text) and text.rfind(" ", b, j) > b else j
+    return ("... " if i else "") + " ".join(text[i:j].split()) + (" ..." if j < len(text) else "")
+
+
+def related(subject, entries, now=None):
+    """[(entry, quote)] of the entries that may tell about an alert, the latest first: those that name one of its
+    units, and those of the last LIVE_PLACE hours that name its place with words of power, of work or of its task
+    within CLOSE characters (an entry that names more than WIDE places is not about one of them)."""
+    now = now or time.time()
+    s = str(subject).replace("[SuAI] ", "", 1).split("; already silent")[0]
+    names, pl = units(s), set(where(s))
+    tasks = [t for t in alertlog.tasks_of(str(subject)) if t]
+    words = re.compile("|".join([WORK] + [logread.WORDS[t] for t in tasks if t in logread.WORDS]), re.I)
+    out = []
+    for e in sorted(entries, key=lambda e: -e["t"]):
+        text = "%s. %s" % (e["title"], e["body"] or "")
+        hit = next((m.span() for rx in names.values() for m in [rx.search(text)] if m), None)
+        if hit is None and pl and now - e["t"] <= LIVE_PLACE:
+            named = mentions(text)
+            if len(named) <= WIDE:
+                hit = next(((a, b) for name, spans in named.items() if name in pl for a, b in spans
+                            if words.search(text[max(0, a - CLOSE):b + CLOSE])), None)
+        if hit:
+            out.append((e, _quote(text, *hit)))
+    return out
+
+
+def live(data, subject, now=None, reader=None):
+    """The lines added to an alert mail: what the logbook says of the units and the place of the alert, read now.
+    '' for an alert that names neither a unit nor a place, and for SuAI's own reading chain."""
+    from . import logbuffer
+    now = now or time.time()
+    s = str(subject).replace("[SuAI] ", "", 1)
+    if s.startswith(SKIP):
+        return ""
+    names, pl = units(s.split("; already silent")[0]), where(s.split("; already silent")[0])
+    if not names and not pl:
+        return ""
+    db = logbuffer.open_db(data)
+    try:
+        read = logbuffer.fresh(db, now, reader=reader)
+        found = related(subject, logbuffer.entries(db, now - LIVE_BACK, now + 3600), now)
+    finally:
+        db.close()
+    days, hours, at = LIVE_BACK // 86400, LIVE_PLACE // 3600, ", ".join(pl)
+    state = "logbook read at %s UTC" % time.strftime("%H:%M", time.gmtime(read)) if now - read < 3600 else (
+        "the logbook could not be read now: entries as of %s UTC" % _when(read) if read else "the logbook could not be read")
+    if not found:
+        return "IN THE LOGBOOK: nothing found (%s; %s).\n" % ("; ".join(
+            (["no entry of the last %d days names a unit of this alert" % days] if names else []) +
+            (["no entry of the last %d hours speaks of power, of work or of the same task at %s" % (hours, at)] if pl else [])), state)
+    out = ["IN THE LOGBOOK (entries that %s; picked by their words, not judged; %s)" % (" or that ".join(
+        (["name a unit of this alert, last %d days," % days] if names else []) +
+        (["speak of power, of work or of the same task at %s, last %d hours" % (at, hours)] if pl else [])).rstrip(","), state)]
+    for e, quote in found[:LIVE_SHOWN]:
+        out.append("  #%d  %s UTC, %s, %s" % (e["id"], _when(e["t"]), e["author"] or e["section"], e["title"][:90]))
+        out.append('      "%s"' % quote)
+    if len(found) > LIVE_SHOWN:
+        out.append("  and %d earlier: %s" % (len(found) - LIVE_SHOWN, ", ".join("#%d" % e["id"] for e, _ in found[LIVE_SHOWN:LIVE_SHOWN + 8])))
+    return "\n".join(out) + "\n"
 
 
 def main():

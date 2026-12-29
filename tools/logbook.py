@@ -18,10 +18,10 @@ from suai import site  # noqa: E402
 BASE = site.get("SUAI_LOGBOOK_URL")
 
 
-def fetch(params):
+def fetch(params, timeout=60):
     url = BASE + "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", "replace")
 
 
@@ -54,14 +54,14 @@ def parse(page):
     return out
 
 
-def entries(date_from, date_to):
-    first = fetch({"from": date_from, "to": date_to})
+def entries(date_from, date_to, timeout=60):
+    first = fetch({"from": date_from, "to": date_to}, timeout)
     pages = re.search(r'name="p"[^>]*max="(\d+)"', first)
     n = int(pages.group(1)) if pages else 1
     out = parse(first)
     for p in range(2, n + 1):
         time.sleep(1)
-        out += parse(fetch({"from": date_from, "to": date_to, "p": p}))
+        out += parse(fetch({"from": date_from, "to": date_to, "p": p}, timeout))
     seen, uniq = set(), []
     for e in out:
         if e["id"] not in seen:

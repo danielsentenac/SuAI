@@ -44,6 +44,14 @@ def send(cfg, subject, body, alert=True, to=None):
             major = ""
         if major:
             body = major + "\n" + body
+    if level and "IN THE LOGBOOK" not in body:                    # what the logbook says of the units and the place, read now
+        try:
+            from . import logcross
+            said = logcross.live(data, subject, now)
+        except Exception:                                         # the logbook being away never holds an alert
+            said = ""
+        if said:
+            body = body.rstrip("\n") + "\n\n" + said
     if level:                                                     # the same behaviour told before, and people's notes
         try:
             from . import recurrence
