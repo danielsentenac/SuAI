@@ -117,3 +117,40 @@ def test_an_alert_mail_quotes_the_logbook_read_when_it_is_sent(tmp_path, monkeyp
     mailer.send({"host": "x", "from": "suai@example.org", "to": "base@example.org", "data": str(tmp_path)},
                 "[SuAI] Vacuum: not communicating: rack SQZ0N (5 in all)", "The rack is silent.\n")
     assert "IN THE LOGBOOK (entries" in sent[0] and "LOGBOOK ENTRIES CITED\n  #70490  " in sent[0]
+
+
+def test_work_on_another_task_at_the_same_place_is_not_picked():
+    valve = L(70470, -600, "Operator Report", "13:00 UTC VAC extraordinary maintenance: this morning the WE cryotrap phase separator valve showed signs "
+              "of a possible malfunction, the team fixed it. Intervention ended at 13:30 UTC")
+    boxes = L(70471, -600, "DAQ boxes", "The DAQ boxes of the WE building are unreachable since this morning")
+    meter = "[SuAI] Power measurements: no data: WEB board (West End) QGBT_I1_rms, process ELE_QGBT"
+    assert [e["id"] for e, _ in lc.related(meter, [valve, boxes], NOW)] == [70471]          # the valve repair does not stop a power meter
+    assert [e["id"] for e, _ in lc.related("[SuAI] Vacuum: not communicating: rack CRYOWE", [valve, boxes], NOW)] == [70470, 70471]
+
+
+def test_an_entry_written_after_the_alerts_of_a_place_is_mailed_once(tmp_path, monkeypatch):
+    from suai import alertlog, logbuffer
+    data, listing = str(tmp_path), []
+    monkeypatch.setattr(logbuffer, "_reader", lambda timeout: (lambda day: listing if day == "2026-12-29" else []))
+    for dt, s in ((-1500, "HVAC: 2 problems: FCIB chiller 2: water out high NOTEXIST"), (-1200, "Lost at once at 15:03 UTC: N65_UPS, FCB compressed air"),
+                  (-1200, "Vacuum: not communicating: rack SQZ0N (5 in all)"), (-900, "UPS on battery: N900_UPS")):
+        alertlog.record(data, NOW + dt, "[SuAI] " + s, "sent (MEDIUM, 2 recipients)")
+    alertlog.record(data, NOW - 1000, "[SuAI] HVAC: FCIB chiller 2: water out high", "not resent: mailed on Mon 28 Dec 10:00 UTC this week")
+    assert lc.follow(data, NOW) == []                                               # no entry yet
+    listing.append({"id": 70490, "when": "29 Dec 2026 · 16:53", "section": "Detector Operation", "author": "operator",
+                    "title": "Operator Report - Daily shift", "body": REPORT})      # written at 15:53 UTC, after the alerts
+    assert lc.follow(data, NOW + 600) == []                                         # the listing is read every 30 min at most
+    (subject, body), = lc.follow(data, NOW + 1900)
+    assert subject == "[SuAI] Logbook: entry #70490 written after the 3 alerts on Filter cavity input (FCIB)"
+    assert "ALERTS MAILED (Filter cavity input (FCIB), 29 Dec 15:08 to 15:13 UTC)" in body and "  15:13  Vacuum: not communicating: rack SQZ0N" in body
+    assert '#70490  29 Dec 15:53 UTC, operator, Operator Report' in body and "FCIM building UPS maintenance" in body and "N900" not in body
+    from suai import people
+    assert people.level_of(subject)[0] == "LOW" and not people.level_of(subject)[1] and people.keys_of(subject) == ["logbook | #70490 filter cavity input (fcib)"]
+    assert lc.follow(data, NOW + 4000) == []                                        # told once
+    alertlog.record(data, NOW + 5000, "[SuAI] HVAC: no data: FCIB chiller 1: water out high, process EurothermServer2", "sent (MEDIUM, 2 recipients)")
+    assert lc.follow(data, NOW + 6000) == []                                        # a new alert, but the entry was shown and is older than it
+    assert "#70490" in lc.live(data, "[SuAI] HVAC: no data: FCIB chiller 1: water out low", NOW + 6100)        # a mail still quotes it
+
+    sent = []
+    lc._asked[0] = 0.0
+    assert lc.watch(data, NOW + 6200, lambda s, b: sent.append(s)) == 0 and lc.watch(data, NOW + 6300, None) == 0 and lc._asked[0] == NOW + 6200

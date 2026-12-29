@@ -15,6 +15,10 @@ Every alert mail is also set against the logbook when it is sent (live): the lis
 every ten minutes), and the entries of the last LIVE_BACK days that name a unit of the alert, or those of the last
 LIVE_PLACE hours that name its place with words of power, of work or of its task close to the name, are quoted in the
 mail with their number. Picked by their words only: the model is not asked, an alert does not wait for it.
+
+People often write after the event (the operator's report at the end of the shift). The status watch therefore looks
+again for FOLLOW hours after the alerts of a place: an entry that fits them, written after them and shown in none of
+their mails, is mailed once ("Logbook: entry written after the N alerts on <place>"), one mail for the alerts of the place.
 """
 import csv
 import functools
@@ -33,7 +37,7 @@ SAME = 48 * 3600            # alerts of the same kind and place within this are 
 NEAR = 2 * 3600             # alerts of any kind at the same place within this too
 VERSION = "v2"              # of the question put to the model: the verdicts kept from an older one are asked again
 PICK = 6                    # entries shown to the model for one episode
-SKIP = ("Channel servlet", "Weekly report", "Monthly report")
+SKIP = ("Channel servlet", "Weekly report", "Monthly report", "Logbook:")
 SCHEMA = "CREATE TABLE IF NOT EXISTS cross (key TEXT PRIMARY KEY, picked TEXT, links TEXT, judged REAL, model TEXT)"
 
 SYSTEM = """A supervisor program of a gravitational-wave interferometer mailed alerts. You receive one group of alerts about one \
@@ -291,9 +295,10 @@ LIVE_SHOWN = 3              # at most this many, the latest first
 CLOSE = 120                 # characters around the name of the place where the words below are looked for
 WIDE = 3                    # an entry that names more places than this is about the site, not about one place
 QUOTE = (140, 240)          # characters quoted before and after the name
-# what cuts, feeds or disturbs any equipment of a place: power, and work on site
-WORK = (r"\bups\b|\bips\b|power|electric|outage|blackout|mains\b|generator|maintenance|intervention|"
-        r"switch(?:ed|ing)? o(?:ff|n)|shut ?down|restart|reboot|replac|repair|broken|unreachable|tripped")
+# what feeds every equipment of a place: power. It counts for an alert of any task
+POWER = r"\bups\b|\bips\b|power|electric|outage|blackout|mains\b|generator|switch(?:ed|ing)? off|shut ?down|tripped"
+# work on site: it counts unless the words around are those of another task (a valve repaired does not stop a power meter)
+WORK = r"maintenance|intervention|restart|reboot|replac|repair|broken|unreachable|switch(?:ed|ing)? on"
 UNIT = re.compile(r"(?<![A-Za-z0-9_])(?=[A-Z0-9_]*[A-Z])(?=[A-Z0-9_]*[0-9_])[A-Z0-9_]{4,}(?![A-Za-z0-9_])")
 PREFIX = re.compile(r"^(?:VAC|INF|HVAC|ENV|ELE)_")
 
@@ -337,7 +342,10 @@ def related(subject, entries, now=None):
     s = str(subject).replace("[SuAI] ", "", 1).split("; already silent")[0]
     names, pl = units(s), set(where(s))
     tasks = [t for t in alertlog.tasks_of(str(subject)) if t]
-    words = re.compile("|".join([WORK] + [logread.WORDS[t] for t in tasks if t in logread.WORDS]), re.I)
+    words = re.compile("|".join([POWER] + [logread.WORDS[t] for t in tasks if t in logread.WORDS]), re.I)
+    work = re.compile(WORK, re.I)
+    other = re.compile("|".join(w for t, w in logread.WORDS.items() if t not in tasks and "UPS" not in t), re.I) if tasks else None
+    fits = lambda close: words.search(close) or (work.search(close) and not (other and other.search(close)))
     out = []
     for e in sorted(entries, key=lambda e: -e["t"]):
         text = "%s. %s" % (e["title"], e["body"] or "")
@@ -346,7 +354,7 @@ def related(subject, entries, now=None):
             named = mentions(text)
             if len(named) <= WIDE:
                 hit = next(((a, b) for name, spans in named.items() if name in pl for a, b in spans
-                            if words.search(text[max(0, a - CLOSE):b + CLOSE])), None)
+                            if fits(text[max(0, a - CLOSE):b + CLOSE])), None)
         if hit:
             out.append((e, _quote(text, *hit)))
     return out
@@ -367,6 +375,9 @@ def live(data, subject, now=None, reader=None):
     try:
         read = logbuffer.fresh(db, now, reader=reader)
         found = related(subject, logbuffer.entries(db, now - LIVE_BACK, now + 3600), now)
+        db.executescript(FOLLOW_SCHEMA)                         # shown in a mail about these places: not mailed again after it
+        db.executemany("INSERT OR IGNORE INTO shown VALUES (?,?,?)", [(place, e["id"], now) for place in pl for e, _ in found])
+        db.commit()
     finally:
         db.close()
     days, hours, at = LIVE_BACK // 86400, LIVE_PLACE // 3600, ", ".join(pl)
@@ -385,6 +396,96 @@ def live(data, subject, now=None, reader=None):
     if len(found) > LIVE_SHOWN:
         out.append("  and %d earlier: %s" % (len(found) - LIVE_SHOWN, ", ".join("#%d" % e["id"] for e, _ in found[LIVE_SHOWN:LIVE_SHOWN + 8])))
     return "\n".join(out) + "\n"
+
+
+# --- an entry written after the alerts of a place -------------------------------------------------------------------
+
+FOLLOW = 12 * 3600          # after an alert, the logbook is looked at again for this long
+FOLLOW_EVERY = 1800         # and its listing of the day read again this often at most, while alerts are that recent
+FOLLOW_CHECK = 300          # the status watch asks this often (the entries may also come with the reading of another mail)
+FOLLOW_FAMILY = "Logbook"
+FOLLOW_SCHEMA = """
+CREATE TABLE IF NOT EXISTS shown (place TEXT, entry INTEGER, t REAL, PRIMARY KEY (place, entry));
+CREATE TABLE IF NOT EXISTS followed (place TEXT PRIMARY KEY, t REAL);
+"""
+_RETURN = re.compile(r"OK again|back to usual|data back$| back$|alarm ended|measures again|communicating again")
+_asked = [0.0]
+
+
+def follow(data, now=None, reader=None):
+    """[(subject, body)] of the mails due for the entries written after the alerts of a place: per place, the alerts
+    mailed in the last FOLLOW hours and since the last such mail, against the entries written after each of them that
+    no mail about the place has shown. One mail per place, recorded as sent when it is returned."""
+    from . import logbuffer, people
+    now = now or time.time()
+    _, rows = alertlog.between(data, now - FOLLOW, now + 1)
+    groups = {}
+    for t, subject, status in rows:
+        s = subject.replace("[SuAI] ", "", 1)
+        if not status.startswith("sent") or s.startswith(SKIP) or _RETURN.search(s):
+            continue
+        for place in where(s.split("; already silent")[0]):
+            groups.setdefault(place, []).append((t, subject))
+    if not groups:
+        return []
+    out = []
+    db = logbuffer.open_db(data)
+    try:
+        db.executescript(FOLLOW_SCHEMA)
+        read = logbuffer.fresh(db, now, age=FOLLOW_EVERY, reader=reader)
+        for place, alerts in groups.items():
+            last = db.execute("SELECT t FROM followed WHERE place=?", (place,)).fetchone()
+            alerts = [a for a in alerts if not last or a[0] > last[0]]
+            if not alerts:
+                continue
+            seen = {r[0] for r in db.execute("SELECT entry FROM shown WHERE place=?", (place,))}
+            late = [e for e in logbuffer.entries(db, alerts[0][0] - logbuffer.FRESH, now + 3600) if e["id"] not in seen]
+            found, told = {}, []
+            for t, subject in alerts:                           # an entry counts for the alerts mailed before it was read
+                got = related(subject, [e for e in late if e["t"] > t - logbuffer.FRESH], now)
+                for e, quote in got:
+                    found.setdefault(e["id"], (e, quote))
+                told += [(t, subject)] if got else []
+            if not found:
+                continue
+            picked = sorted(found.values(), key=lambda x: x[0]["t"])
+            first = picked[0][0]
+            n = len(told)
+            subject = people.Subject("[SuAI] Logbook: entry #%d written after the %s on %s" % (
+                first["id"], "alert" if n == 1 else "%d alerts" % n, place), FOLLOW_FAMILY, ["#%d %s" % (first["id"], place)])
+            body = ["%s written after %s on %s. Picked by %s words, not judged: to be read to see whether %s." % (
+                "A logbook entry was" if len(picked) == 1 else "%d logbook entries were" % len(picked),
+                "this alert" if n == 1 else "these %d alerts" % n, place, "its" if len(picked) == 1 else "their",
+                "it explains " + ("it" if n == 1 else "them") if len(picked) == 1 else "they explain " + ("it" if n == 1 else "them")), "",
+                    "ALERTS MAILED (%s, %s UTC)" % (place, _when(told[0][0]) if n == 1 else "%s to %s" % (
+                        _when(told[0][0]), time.strftime("%H:%M" if told[-1][0] // 86400 == told[0][0] // 86400 else "%d %b %H:%M", time.gmtime(told[-1][0]))))]
+            body += ["  %s  %s" % (time.strftime("%H:%M", time.gmtime(t)), re.sub(r"\s+", " ", s.replace("[SuAI] ", "", 1))[:150]) for t, s in told]
+            body += ["", "IN THE LOGBOOK (written since; entries that name a unit of these alerts or that speak of power, of work or of the "
+                         "same task at %s; logbook read at %s UTC)" % (place, time.strftime("%H:%M", time.gmtime(read)))]
+            for e, quote in picked[:LIVE_SHOWN]:
+                body += ["  #%d  %s UTC, %s, %s" % (e["id"], _when(e["t"]), e["author"] or e["section"], e["title"][:90]), '      "%s"' % quote]
+            if len(picked) > LIVE_SHOWN:
+                body.append("  and %d more: %s" % (len(picked) - LIVE_SHOWN, ", ".join("#%d" % e["id"] for e, _ in picked[LIVE_SHOWN:LIVE_SHOWN + 8])))
+            db.execute("INSERT OR REPLACE INTO followed VALUES (?,?)", (place, now))
+            db.executemany("INSERT OR IGNORE INTO shown VALUES (?,?,?)", [(place, e["id"], now) for e, _ in picked])
+            db.commit()
+            out.append((subject, "\n".join(body) + "\n"))
+    finally:
+        db.close()
+    return out
+
+
+def watch(data, now=None, send=None, reader=None):
+    """Called by the status watch each cycle; looks every FOLLOW_CHECK seconds. Returns the number of mails due."""
+    now = now or time.time()
+    if 0 <= now - _asked[0] < FOLLOW_CHECK:
+        return 0
+    _asked[0] = now
+    due = follow(data, now, reader)
+    for subject, body in due:
+        if send:
+            send(subject, body)
+    return len(due)
 
 
 def main():

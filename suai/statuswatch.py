@@ -1279,6 +1279,11 @@ def run(args):
                     userlimits.watch(args.data, lambda ns: jchv.latest(ns)[0], t0, send)
                 except Exception as exc:
                     log.warning("limits set by people not checked: %s", str(exc)[:200])
+                try:                             # a logbook entry written after the alerts of a place: mailed once
+                    from . import logcross, mailer
+                    logcross.watch(args.data, t0, (lambda subject, body: mailer.send(mailer.load(args.mail), subject, body)) if args.mail else None)
+                except Exception as exc:
+                    log.warning("logbook not looked at again: %s", str(exc)[:200])
                 changes = tracker.update(t0, rules, values)
                 if args.mail:                    # an analyser found not measuring (filament?), or measuring again: told once
                     try:

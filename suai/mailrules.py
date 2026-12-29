@@ -216,7 +216,7 @@ def mails():
     """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
     value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
     (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
-    from . import buffer, cleanwatch, cycles, dmsmail, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, status, statuswatch, userlimits, swing, tanks, ups, ventwatch
+    from . import buffer, cleanwatch, cycles, dmsmail, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, status, statuswatch, userlimits, logcross, swing, tanks, ups, ventwatch
     comm = statuswatch.COMM_SILENT_AFTER // 60
     nod = statuswatch.NODATA_AFTER // 60
     live = "status watch, every 10 s"
@@ -314,6 +314,12 @@ def mails():
         "ALL": [m("Limit set by a person: <channel> at or above / below <value>", "a reading passes a limit that a person set on the "
                        "knowledge page; its level is the one that person gave (MEDIUM shown here is only the usual one); added to SuAI's own rules and to the DMS, replacing none; once per episode",
                        "the value the person gave", "%d min" % (userlimits.HOLD // 60), live, "suai/userlimits.py"),
+                m("Logbook: entry #N written after the alerts on <place>", "a logbook entry written after the alerts mailed about a place names "
+                  "one of their units, or speaks of power, of work or of the same task at that place, and no mail about the place has shown it "
+                  "(every alert mail already quotes, under IN THE LOGBOOK, the entries written before it); picked by its words, not judged; "
+                  "one mail for the alerts of the place", "an entry that fits", "looked for during %d h after an alert" % (logcross.FOLLOW // 3600),
+                  "status watch, every %d min; the logbook listing of the day is read every %d min at most" % (
+                      logcross.FOLLOW_CHECK // 60, logcross.FOLLOW_EVERY // 60), "suai/logcross.py"),
                 m("Lost at once at HH:MM UTC: ...", "units of several tasks stop within one minute (one cause: network or power of an area): "
                   "one mail for all, in place of one per task; the losses of that minute are not mailed again. Found when SuAI "
                   "comes back from a time without readings, the mail is \"Found missing after SuAI's N min without readings\": "
