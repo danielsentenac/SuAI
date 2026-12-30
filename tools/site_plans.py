@@ -235,6 +235,246 @@ class Data:
         return None
 
 
+# ------------------------------------------------------------------------------------------------ anomalies as curves
+TREND_RISE = 0.25       # rise of a gauge's daily median between the first and the last week of 90 days that is worth its long curve
+CURVES_MAX = 8          # curves drawn on a page: the most serious anomalies first, then the latest
+CURVE_BINS = 160        # points of a curve: its window is cut into this many parts (mean, lowest and highest of each)
+SUP = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def nice_ticks(lo, hi, n=4):
+    """Round values for an axis between lo and hi, about n of them."""
+    span = hi - lo
+    if not np.isfinite(span) or span <= 0:
+        return [lo]
+    raw = span / n
+    mag = 10.0 ** np.floor(np.log10(raw))
+    step = min((1, 2, 2.5, 5, 10), key=lambda k: abs(k * mag - raw)) * mag
+    first = np.ceil(lo / step - 1e-9) * step
+    return [float(first + i * step) for i in range(int((hi - first) / step + 1e-9) + 1)]
+
+
+def number(v, unit=""):
+    """A value in words for a label or a tooltip."""
+    if unit == "mbar" or (v and (abs(v) < 1e-3 or abs(v) >= 1e5)):
+        return sci(v)
+    if abs(v) >= 100:
+        return "%.0f" % v
+    return ("%.1f" % v)[:-2] if abs(v) >= 1 and ("%.1f" % v).endswith(".0") else "%.1f" % v if abs(v) >= 1 else "%.3g" % v
+
+
+def reading(v, unit):
+    return ("%s %s" % (number(v, unit), unit)).strip()
+
+
+def hour_stamp(t):
+    return time.strftime("%d %b %H:%M", time.gmtime(t)).lstrip("0")
+
+
+def stretches(times, label, gap=300):
+    """Minutes that follow each other (gap seconds apart at most) as spans for curve(): [(start, end, label)]; the
+    label is written on the first one only."""
+    out = []
+    for x in sorted(float(x) for x in times):
+        if out and x - out[-1][1] <= gap:
+            out[-1][1] = x + 60
+        else:
+            out.append([x, x + 60])
+    return [(a, b, label if i == 0 else "") for i, (a, b) in enumerate(out)]
+
+
+def curve(spec, t, mean, lo, hi):
+    """One anomaly as a curve: a reading over a window around the change. Line = mean of each part of the window, band =
+    its lowest and highest reading. spec: t0, t1, unit; spans [(start, end, label)]: the stretches the anomaly is about,
+    shaded (start = end: a moment, drawn as a line); lines [(value, label, 'limit' or 'usual')]; band (low, high, label):
+    where the reading should stay; extreme 'max' or 'min': the point to name; yrange (low, high) to fix the axis;
+    join: the values are few and far apart (one a day), the line goes through them all.
+    Returns '' when the window holds no reading."""
+    W, H, L, R, T, B = 500, 236, 62, 18, 18, 30
+    a, b = float(spec["t0"]), float(spec["t1"])
+    unit = spec.get("unit", "")
+    t, mean, lo, hi = (np.asarray(x, float) for x in (t, mean, lo, hi))
+    keep = (t >= a) & (t <= b) & np.isfinite(mean)
+    if spec.get("positive"):
+        keep &= mean > 0
+    if keep.sum() < 2 or b <= a:
+        return ""
+    t, mean = t[keep], mean[keep]
+    lo, hi = np.where(np.isfinite(lo[keep]), lo[keep], mean), np.where(np.isfinite(hi[keep]), hi[keep], mean)
+    if spec.get("positive"):
+        lo = np.where(lo > 0, lo, mean)
+    edges = np.linspace(a, b, CURVE_BINS + 1)
+    cut = np.searchsorted(t, edges)
+    pts = [(0.5 * (edges[i] + edges[i + 1]), float(mean[cut[i]:cut[i + 1]].mean()), float(lo[cut[i]:cut[i + 1]].min()), float(hi[cut[i]:cut[i + 1]].max()), i)
+           for i in range(CURVE_BINS) if cut[i + 1] > cut[i]]
+    vmin, vmax = min(p[2] for p in pts), max(p[3] for p in pts)
+    log = bool(spec.get("log")) and vmin > 0 and vmax / vmin >= 20
+    true_min, true_max = vmin, vmax
+    if not log and not spec.get("yrange") and len(pts) >= 20:   # a rare spike that is not the anomaly leaves the scale, and is named
+        q0, q1 = np.percentile([p[2] for p in pts], 2), np.percentile([p[3] for p in pts], 98)
+        room = 0.5 * max(q1 - q0, 1e-12, 0.01 * abs(q1))
+        if spec.get("extreme") != "max":
+            vmax = min(vmax, q1 + room)
+        if spec.get("extreme") != "min":
+            vmin = max(vmin, q0 - room)
+    span = max(vmax - vmin, 1e-12, 0.02 * abs(vmax))
+    for v, _l, _k in spec.get("lines", ()):            # a limit or a usual level is drawn when it is not far from the curve
+        if vmin - 3 * span <= v <= vmax + 3 * span:
+            vmin, vmax = min(vmin, v), max(vmax, v)
+    if spec.get("band"):                               # where the reading should stay is always on the scale
+        vmin, vmax = min(vmin, spec["band"][0]), max(vmax, spec["band"][1])
+    if spec.get("yrange"):
+        y0, y1 = spec["yrange"]
+    elif log:
+        y0, y1 = 10.0 ** np.floor(np.log10(vmin * 0.9)), 10.0 ** np.ceil(np.log10(vmax * 1.1))
+    else:
+        pad = 0.12 * max(vmax - vmin, 1e-12, 0.01 * abs(vmax))
+        y0, y1 = vmin - pad, vmax + 1.6 * pad
+        if vmin >= 0 and y0 < 0:
+            y0 = 0.0
+    off = (["up to %s" % reading(true_max, unit)] if true_max > y1 else []) + (["down to %s" % reading(true_min, unit)] if true_min < y0 else [])
+    X = lambda x: L + (W - L - R) * (x - a) / (b - a)
+    f = (lambda v: np.log10(max(v, y0 * 1e-3))) if log else (lambda v: v)
+    Y = lambda v: T + (H - T - B) * (f(y1) - f(v)) / (f(y1) - f(y0))
+    inside = lambda v: y0 <= v <= y1
+    g = ""
+    for s0, s1, label in spec.get("spans", ()):          # what the anomaly is about, under everything else
+        x0, x1 = X(max(a, s0)), X(min(b, s1))
+        if s1 < a or s0 > b:
+            continue
+        if s1 - s0 < 60:
+            g += '<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="3 3"/>' % (x0, T, x0, H - B)
+        else:
+            g += '<rect x="%.1f" y="%d" width="%.1f" height="%d" fill="var(--vol)"/>' % (x0, T, max(3.0, x1 - x0), H - T - B)
+        if label:
+            g += txt(min(x0 + 4, W - R - 4), H - B - 6, label, 10.5, "start" if x0 + 4 + 5.5 * len(label) < W - R else "end", False, "var(--muted)")
+    if spec.get("band") and spec["band"][0] < y1 and spec["band"][1] > y0:
+        b0, b1, label = spec["band"]
+        g += '<rect x="%d" y="%.1f" width="%d" height="%.1f" fill="var(--good)" fill-opacity="0.13"/>' % (L, Y(min(b1, y1)), W - L - R, Y(max(b0, y0)) - Y(min(b1, y1)))
+        named_band = (Y(min(b1, y1)) + 12, label)
+    else:
+        named_band = None
+    if log:
+        ticks = [10.0 ** e for e in range(int(round(np.log10(y0))), int(round(np.log10(y1))) + 1)]
+        label_of = lambda v: sci(v).replace("1.0×", "")
+    else:
+        ticks = [v for v in nice_ticks(y0, y1) if inside(v)]
+        top = max(abs(v) for v in ticks) if ticks else 0
+        e = int(np.floor(np.log10(top))) if top and (top < 1e-3 or top >= 1e5) else 0
+        label_of = (lambda v: ("%.3g" % (v / 10.0 ** e)).rstrip("0").rstrip(".") + "×10" + str(e).translate(SUP) if v else "0") if e else (lambda v: "%.*f" % (places, v))
+        places = 0                                       # as many decimals as the step between two ticks needs
+        while len(ticks) > 1 and places < 6 and abs(round(ticks[1] - ticks[0], places) - (ticks[1] - ticks[0])) > 1e-9 * max(1.0, abs(ticks[1])):
+            places += 1
+    for v in ticks:
+        g += '<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="var(--line)" stroke-width="1"/>' % (L, Y(v), W - R, Y(v))
+        g += txt(L - 7, Y(v) + 4, label_of(v), 10.5, "end", False, "var(--muted)")
+    step = next((k for k in (3600, 2 * 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 7 * 86400, 14 * 86400, 30 * 86400) if (b - a) / k <= 7), 30 * 86400)
+    x = np.ceil(a / step) * step
+    while x <= b:
+        tm = time.gmtime(x)
+        g += '<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="var(--line)" stroke-width="1"/>' % (X(x), H - B, X(x), H - B + 4)
+        if X(x) <= W - R - 14:
+            g += txt(X(x), H - B + 17, time.strftime("%d %b", tm).lstrip("0") if step >= 86400 or (tm.tm_hour == 0 and tm.tm_min == 0) else time.strftime("%H:%M", tm), 10.5, "middle", False, "var(--muted)")
+        x += step
+    g += txt(L - 7, T - 6, unit, 10.5, "end", False, "var(--muted)")
+    g += txt(L - 7, H - B + 17, "UTC", 10, "end", False, "var(--muted)")
+    used, named = [], []
+    for v, label, kind in spec.get("lines", ()):         # limits and usual levels, named on the line
+        if not inside(v):
+            continue
+        yv = Y(v)
+        g += '<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-width="1.3" stroke-dasharray="%s"/>' % (
+            L, yv, W - R, yv, "var(--crit)" if kind == "limit" else "var(--muted)", "6 4" if kind == "limit" else "2 4")
+        ty = yv - 5 if yv - T > 16 else yv + 13
+        while any(abs(ty - u) < 12 for u in used):
+            ty += 13
+        used.append(ty)
+        named.append((ty, "%s %s" % (label, reading(v, unit))))
+    seg = []
+    for k, p in enumerate(pts + [None]):                 # the reading: band of the extremes, then the mean; a gap stays open
+        if p is not None and (not seg or p[4] - seg[-1][4] <= 2 or spec.get("join")):
+            seg.append(p)
+            continue
+        if seg:
+            top = " ".join("%.1f,%.1f" % (X(q[0]), Y(min(max(q[3], y0), y1))) for q in seg)
+            bot = " ".join("%.1f,%.1f" % (X(q[0]), Y(min(max(q[2], y0), y1))) for q in reversed(seg))
+            if len(seg) > 1:
+                g += '<polygon points="%s %s" fill="var(--s1)" fill-opacity="0.2"/>' % (top, bot)
+                g += '<polyline points="%s" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' % " ".join(
+                    "%.1f,%.1f" % (X(q[0]), Y(min(max(q[1], y0), y1))) for q in seg)
+            else:
+                g += '<circle cx="%.1f" cy="%.1f" r="2" fill="var(--s1)"/>' % (X(seg[0][0]), Y(min(max(seg[0][1], y0), y1)))
+        seg = [p] if p is not None else []
+    if off:
+        named.append((T + 12 if not any(abs(T + 12 - u) < 12 for u in used) else T + 25, "off the scale: " + ", ".join(off)))
+    for ty, words in named + ([named_band] if named_band else []):      # over the curve, on a ground of their own
+        g += '<text x="%d" y="%.1f" font-size="10.5" text-anchor="end" fill="var(--muted)" stroke="var(--panel)" stroke-width="3" paint-order="stroke">%s</text>' % (W - R - 4, ty, esc(words))
+    if spec.get("extreme"):                              # the point to name: the peak or the lowest
+        spans = [(s0, s1) for s0, s1, _ in spec.get("spans", ()) if s1 - s0 >= 60]
+        wide = (b - a) / CURVE_BINS + 60
+        near = [p for p in pts if any(s0 - wide <= p[0] <= s1 + wide + spec.get("after", 0) for s0, s1 in spans)] or pts
+        q = max(near, key=lambda p: p[3]) if spec["extreme"] == "max" else min(near, key=lambda p: p[2])
+        v = q[3] if spec["extreme"] == "max" else q[2]
+        px, py = X(q[0]), Y(min(max(v, y0), y1))
+        g += '<circle cx="%.1f" cy="%.1f" r="4" fill="var(--s1)" stroke="var(--panel)" stroke-width="2"/>' % (px, py)
+        words = "%s %s, %s" % ("peak" if spec["extreme"] == "max" else "lowest", reading(v, unit), hour_stamp(q[0]))
+        ly = py - 9 if spec["extreme"] == "max" and py - T > 22 else py + 17 if py + 17 < H - B - 2 else py - 9
+        g += '<text x="%.1f" y="%.1f" font-size="11" font-weight="600" text-anchor="%s" fill="currentColor" stroke="var(--panel)" stroke-width="3" paint-order="stroke">%s</text>' % (
+            px + (-7 if px > 0.55 * W else 7), ly, "end" if px > 0.55 * W else "start", esc(words))
+    w = (W - L - R) / float(CURVE_BINS)
+    for q in pts:                                        # one hover target for each part of the window
+        g += '<rect x="%.1f" y="%d" width="%.1f" height="%d" fill="transparent"><title>%s UTC: %s (%s to %s)</title></rect>' % (
+            X(q[0]) - w / 2, T, w + 0.2, H - T - B, hour_stamp(q[0]), reading(q[1], unit), number(q[2], unit), number(q[3], unit))
+    return svg(W, H, spec.get("title", "Reading over a window around the change"), g)
+
+
+def curves_card(specs, read, now):
+    """The anomalies of a page that are about a reading, each drawn over a window around the change. specs: dicts for
+    curve(), with sev, t (to order them), title, caption, and either series = (t, mean, lowest, highest) or channel, read
+    through read(channels, t0, t1) -> Data; ok = (status channel, value when the reading can be trusted) masks the rest;
+    scale: factor from the unit of the channel to the one shown; after: seconds after a stretch in which the peak is still looked for.
+    Several anomalies of one channel are drawn together."""
+    merged = {}
+    for s in sorted(specs, key=lambda s: (s["sev"], -s["t"])):
+        k = s.get("key") or s.get("channel") or s["title"]
+        if k in merged:
+            m = merged[k]
+            m["t0"], m["t1"] = min(m["t0"], s["t0"]), max(m["t1"], s["t1"])
+            m["spans"] = sorted(m.get("spans", []) + [x for x in s.get("spans", []) if x not in m.get("spans", [])])
+            m["more"] = m.get("more", 1) + 1
+        else:
+            merged[k] = dict(s, spans=list(s.get("spans", [])))
+    figs, left = [], 0
+    for s in merged.values():
+        if len(figs) >= CURVES_MAX:
+            left += 1
+            continue
+        if s.get("series") is not None:
+            t, mean, lo, hi = s["series"]
+        else:
+            d = read([s["channel"]] + ([s["ok"][0]] if s.get("ok") else []), s["t0"], min(s["t1"], now))
+            t, mean, lo, hi = d.t, d.col(s["channel"]), d.col(s["channel"], "min"), d.col(s["channel"], "max")
+            if s.get("ok") and len(t):
+                st = d.col(s["ok"][0], "max")
+                mean = np.where(np.isfinite(st) & (st != s["ok"][1]), np.nan, mean)
+            if s.get("scale"):                           # a channel in another unit than the one shown
+                mean, lo, hi = mean * s["scale"], lo * s["scale"], hi * s["scale"]
+        chart = curve(dict(s, t1=min(s["t1"], now)), t, mean, lo, hi)
+        if not chart:
+            continue
+        spans = [x for x in s["spans"] if x[1] - x[0] >= 60]
+        if s.get("more") and len(spans) > 1:
+            s = dict(s, caption="%d stretches in this window. %s" % (len(spans), s.get("caption", "")))
+        figs.append('<figure><p style="font:600 15px/1.25 var(--display);margin:0 0 8px">%s</p>%s<figcaption>%s%s</figcaption></figure>' % (
+            esc(s["title"]), chart, esc(s.get("caption", "")), ' <code>%s</code>' % esc(s["channel"]) if s.get("channel") else ""))
+    if not figs:
+        return ""
+    return ('<section id="curves"><h2>The anomalies in curves <span class="count">%d</span></h2><div class="pair">%s</div><p class="small" style="margin-top:10px;max-width:92ch">'
+            'One curve for each anomaly above that is about a reading, over a window around the change: the line is the mean, the band the lowest and the highest reading of each '
+            'part of the window; the shaded stretch is what the anomaly is about; a red dashed line is a limit, a grey dotted one the usual level. Hover the curve for the values. Times in UTC.%s</p></section>') % (
+        len(figs), "".join(figs), " %d more anomal%s of this kind %s not drawn: the most serious and the latest come first." % (left, "y" if left == 1 else "ies", "is" if left == 1 else "are") if left else "")
+
+
 # ------------------------------------------------------------------------------------------------ vacuum
 IGNORED = "ignored"
 LEAK, PRES, VALV, INST, COMM = "Leaks (RGA)", "Pressures and gauges", "Valves", "Instrument statuses", "Communication statuses"
@@ -533,7 +773,7 @@ def vacuum(args):
     lab_w, lab_h = 990, 16 + 116 * ((len(units) + 4) // 4)
 
     # --- anomalies
-    items = []
+    items, curves = [], []
     for r in leaks:
         if r["status"] in ("alarm", "rising"):          # every analyser of the leak watch, drawn on a plan or not
             items.append((1, 0, "%s, RGA: %s" % (r["label"], r["text"]), LEAK))
@@ -543,9 +783,19 @@ def vacuum(args):
     if pfile.exists():
         pcon = sqlite3.connect(str(pfile), timeout=30)
         pcon.executescript(pressurewatch.SCHEMA)
+        dms, gauge_of = pressurewatch.dms_limits(ROOT / "config"), {g["channel"]: g for g in gauges}
         for e in pressurewatch.stored(pcon, t0):
             first_line = pressurewatch.describe(e).split("\n")
             items.append((1 if pressurewatch.important(e) else 3, e["start"], " ".join(x.strip() for x in first_line[:2]), PRES))
+            if e["kind"] == "gauge" and e.get("base"):
+                end = now if e.get("open") else e["end"]
+                pad, g = min(12 * 3600, max(3 * 3600, end - e["start"])), gauge_of.get(e["key"])
+                curves.append(dict(
+                    sev=1 if pressurewatch.important(e) else 3, t=e["start"], channel=e["key"], title="%s: pressure rise" % e["label"], t0=e["start"] - pad, t1=end + pad,
+                    unit="mbar", log=True, positive=True, extreme="max", spans=[(e["start"], end, "episode")],
+                    lines=[(e["base"], "usual level", "usual")] + ([(dms[e["key"]], "DMS limit", "limit")] if e["key"] in dms else []),
+                    ok=(g["status"], float(g.get("ok") or 0)) if g and g.get("status") else None,
+                    caption="Up to %.1f times the level of the 24 hours before%s. %s." % (e["peak"], ", still going on" if e.get("open") else "", e["verdict"].rstrip("."))))
     for v, s in vol.items():
         if s["high"] is not None and v not in ("TUBEN", "TUBEW"):
             items.append((2, 0, "%s is %s (%.2g mbar)." % (place_name(v), pressurewatch.operation(s["high"]), s["high"]), PRES))
@@ -622,21 +872,28 @@ def vacuum(args):
         svg(480, 270, "Vacuum volumes, separation valves and instruments of the West End building", we))
     body += '<figure><h2>North and West tunnels</h2>%s<figcaption>The 3 km tubes with their pumping stations, by distance from the Central Building. Under each station: the hot-cathode reading (Ga4) in mbar when it measures, otherwise the lowest cold cathode, then its instruments. At 1500 m West only the RGA on the main tube is shown; the cryogenic and small-tube experiments there, the 1500 N lab and the squeezing line along the North tunnel are left out. The 300 m stations of both tunnels and the 0 m station West are not installed: drawn dashed, nothing is reported for them.</figcaption></figure>' % (
         svg(1060, 400, "Pumping stations of the North and West tunnels with their pressures and instrument statuses", tun))
+    trend = ""
     tfile = pathlib.Path(args.data) / "gaugetrend.sqlite"
-    if tfile.exists():                                          # evolution of the link gauges over three months
+    if tfile.exists():                                          # evolution of the link gauges over three months: shown when one of them changed
         gcon, today = gaugetrend.open_db(args.data), int(now // 86400)
         lines = [(g["label"], gaugetrend.series(gcon, g["channel"], today - 90, today)) for g in gaugetrend.load(ROOT / "config" / "trend_gauges.csv")]
-        chart = trend_chart(lines, today - 90, today)
+        notes, changed = [], []
+        for label, rows in lines:
+            if len(rows) >= 14:
+                a0, a1 = np.median([r[1] for r in rows[:7]]), np.median([r[1] for r in rows[-7:]])
+                notes.append("%s: %s in the first week, %s in the last (%+.0f %%), %d days with a measurement" % (label, sci(a0), sci(a1), 100 * (a1 - a0) / a0, len(rows)))
+                if a1 >= (1 + TREND_RISE) * a0:
+                    changed.append(label)
+                    items.append((3, now, "%s: its daily median went from %s to %s mbar in 90 days (%+.0f %%); curve below." % (label, sci(a0), sci(a1), 100 * (a1 - a0) / a0), PRES))
+        chart = trend_chart(lines, today - 90, today) if changed else ""
         if chart:
-            notes = []
-            for label, rows in lines:
-                if len(rows) >= 14:
-                    a0, a1 = np.median([r[1] for r in rows[:7]]), np.median([r[1] for r in rows[-7:]])
-                    notes.append("%s: %s in the first week, %s in the last (%+.0f %%), %d days with a measurement" % (label, sci(a0), sci(a1), 100 * (a1 - a0) / a0, len(rows)))
-            body += '<figure><h2>PR and SR links: G21 pressure over 90 days</h2>%s<figcaption>One median a day of the cold-cathode gauge G21 of each link, kept only while the gauge says it is measuring; ' \
-                    'logarithmic scale; a break in a line is a stretch of days without a valid measurement. %s.</figcaption></figure>' % (chart, ". ".join(notes))
+            trend = '<figure><h2>%s: pressure over 90 days</h2>%s<figcaption>Shown because the level of %s rose by %d %% or more between the first and the last week. ' \
+                    'One median a day of each gauge, kept only while the gauge says it is measuring; logarithmic scale; a break in a line is a stretch of days without a valid measurement. ' \
+                    '%s.</figcaption></figure>' % (" and ".join(l for l, _ in lines), chart, " and ".join(changed), round(100 * TREND_RISE), ". ".join(notes))
     body += '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend
     body += anomalies_card(items, period, (LEAK, PRES, VALV, INST, COMM) + (("Elsewhere",) if elsewhere else ()), now)
+    body += curves_card(curves, lambda chans, a, b: Data(store, chans, b, (b - a) / 86400.0), now)
+    body += trend
     lead = "State on %s UTC; anomalies of the period %s. Read-only watch by the SuAI supervisor." % (stamp(now), period)
     return page("Vacuum system: buildings and tunnels", lead, body)
 
@@ -675,7 +932,7 @@ def safety(args):
     ocon = o2watch.open_db(args.data)
     aged = {a["channel"]: a for a in o2watch.ageing(ocon, sensors, int(now // 86400))}
     tcon = tanks.open_db(args.data)
-    items, figures = [], []
+    items, figures, curves = [], [], []
     statuses = [d.last("VAC_%s_O2_%s_ST" % (s["station"], s["channel"].split("_O2_")[1])) for s in sensors]
     usual = max(set(x for x in statuses if x is not None), key=statuses.count) if any(x is not None for x in statuses) else None
 
@@ -700,7 +957,18 @@ def safety(args):
         if a and abs(a["offset"]) >= o2watch.OFFSET:
             why.append((3, "%+.1f %% from the other sensors of the building" % a["offset"]))
         for sev, w in why:
-            items.append((sev, 0, "%s: %s." % (label, w), AGE if w.startswith("ageing") or "from the other sensors" in w else SENS))
+            slow = w.startswith("ageing") or "from the other sensors" in w
+            items.append((sev, 0, "%s: %s." % (label, w), AGE if slow else SENS))
+            if slow:                                    # a drift of months: one median a day, since the last step of the sensor
+                past = ocon.execute("SELECT day, median FROM daily WHERE channel=? AND day>=? ORDER BY day", (ch, int(now // 86400) - max(60, int(a["span"]) + 14))).fetchall()
+                series = tuple(np.array([r[k] for r in past], float) * (86400.0 if k == 0 else 1.0) for k in (0, 1, 1, 1))
+                curves.append(dict(sev=sev, t=now, key=ch + " ageing", channel=ch, title="%s: oxygen reading, one median a day" % label, t0=series[0][0] if len(past) else now, t1=now,
+                                   unit="% O2", series=series, join=True, lines=[(o2watch.LOW, "reported below", "limit")],
+                                   spans=[(a["since"] * 86400.0, a["since"] * 86400.0, "last step")] if a.get("since") else [],
+                                   caption=w[0].upper() + w[1:] + ". Days are missing in the older part of the record: the line joins the days that are there."))
+            else:
+                curves.append(dict(sev=sev, t=now, key=ch, channel=ch, title="%s: oxygen reading" % label, t0=t0, t1=now, unit="% O2", extreme="min",
+                                   series=(d.t, d.col(ch), d.col(ch, "min"), d.col(ch, "max")), lines=[(o2watch.LOW, "reported below", "limit")], caption=w[0].upper() + w[1:] + "."))
         state = "ok" if not why else ("bad" if min(x[0] for x in why) <= 2 else "warn")
         return state, "%.1f %%" % v, label + ": " + ("; ".join(w for _, w in why) if why else "normal, status %s" % ("%d (%s)" % (st, o2watch.status_text(st)) if st is not None else "unknown"))
 
@@ -736,6 +1004,12 @@ def safety(args):
                 out += txt(x + 32, y + 168 + 14 * i, line, 11, "middle")
             for w in tanks.warnings(m):
                 items.append((1, 0, "%s: %s." % (title, w.lower()), TANK))
+                past = tcon.execute("SELECT hour, level FROM hourly WHERE tank=? AND hour>=? ORDER BY hour", (code, int(now // 3600) - 30 * 24)).fetchall()
+                series = tuple(np.array([r[k] for r in past], float) * (3600.0 if k == 0 else 1.0) for k in (0, 1, 1, 1))
+                low = tanks.dms_limit(status.load_rules(str(ROOT / "config" / "status_rules.csv")), code)
+                curves.append(dict(sev=1, t=now, key="tank " + code, channel="VAC_%s_LN2_LEVEL" % code, title="%s: level over 30 days" % title, t0=now - 30 * 86400, t1=now, unit="m³",
+                                   series=series, join=True, lines=[(low, "DMS low limit", "limit")] if low is not None else [],
+                                   caption="One value an hour; a step up is a refill. %s." % (w[0].upper() + w[1:].lower())))
             if m["missing"] > 0.1 * days * 24:
                 items.append((3, 0, "%s: no valid level reading for %d h of the period." % (title, m["missing"]), TANK))
         else:
@@ -808,6 +1082,7 @@ def safety(args):
     seen = {}
     items = [seen.setdefault(i[2], i) for i in items if i[2] not in seen]
     body = major_card(args.data, t0, now) + "".join(figures) + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul></section>' % legend + anomalies_card(items, period, (SYST, SENS, AGE, TANK), now)
+    body += curves_card(curves, lambda chans, a, b: Data(store, chans, b, (b - a) / 86400.0), now)
     lead = ("State on %s UTC; anomalies of the period %s. Zones as on the safety synoptic; the sensors named tower left and right are placed in the "
             "tower and cryotrap zone, which is assumed. Hover a sensor for the detail." % (stamp(now), period))
     return page("O2 sensors and nitrogen tanks: Central, North End and West End buildings", lead, body)
@@ -959,7 +1234,7 @@ def power(args):
     units = load_ups()
     suffixes = ["UBCL", "RBT", "COM_ST"] + [f[0] for f in UPS_FLAGS]
     d = Data(Store(args.data), ["INF_%s_%s" % (u["name"], s) for u in units for s in suffixes], now, days)
-    items, rows = [], {}
+    items, rows, curves = [], {}, []
     brief = {}                                       # units on battery for a minute or two at the same moment
     for u in units:
         ch = lambda s: "INF_%s_%s" % (u["name"], s)
@@ -990,14 +1265,37 @@ def power(args):
         if (onb or nom) and not short:
             items.append((1, d.t[k[-1]], "%s: %d min on battery, %d min without input mains in the period, last on %s UTC%s." % (
                 where, onb, nom, stamp(d.t[k[-1]]), "; charge went down to %.0f %% on %s UTC" % (cmin, stamp(cmin_at)) if cmin is not None and cmin < ups.CHARGE_DROP else ""), MAINS))
+            spells = []                                           # one curve for each discharge: spells less than 6 h apart
+            for x0, x1, _ in stretches(d.t[k], ""):
+                if spells and x0 - spells[-1][-1][1] <= 6 * 3600:
+                    spells[-1].append((x0, x1))
+                else:
+                    spells.append([(x0, x1)])
+            for sp in spells:
+                x0, x1 = sp[0][0], sp[-1][1]
+                sel = (d.t >= x0 - 60) & (d.t <= x1 + 3600) & np.isfinite(clow)
+                if sel.any() and clow[sel].min() < ups.CHARGE_DROP:   # a charge that stayed full has no curve to show
+                    curves.append(dict(
+                        sev=1, t=x1, key="%s %d" % (ch("UBCL"), x0), channel=ch("UBCL"), title="%s: battery charge, %s" % (where, day(x0)), t0=x0 - 2 * 3600, t1=x1 + 6 * 3600, unit="%",
+                        yrange=(0, 104), extreme="min", spans=[(q0, q1, "" if i else "on battery") for i, (q0, q1) in enumerate(sp)],
+                        series=(d.t, d.col(ch("UBCL")), clow, d.col(ch("UBCL"), "max")),
+                        lines=[(ups.LOW_CHARGE, "battery low mail at", "usual")] + ([(20.0, "server switch-off at", "limit")] if u["interlock"] else []),
+                        caption="%d min on battery or without input mains; charge down to %.0f %%." % (round(sum(q1 - q0 for q0, q1 in sp) / 60.0), clow[sel].min())))
         elif cmin is not None and cmin < ups.CHARGE_DROP:         # a few points are the reading, not a discharge
             items.append((2, cmin_at, "%s: charge went down to %.0f %% on %s UTC, without the UPS saying it was on battery." % (
                 where, cmin, stamp(cmin_at)), MAINS))
+            curves.append(dict(sev=2, t=cmin_at, key=ch("UBCL"), channel=ch("UBCL"), title="%s: battery charge" % where, t0=cmin_at - 6 * 3600, t1=cmin_at + 6 * 3600, unit="%",
+                               extreme="min", spans=[(cmin_at, cmin_at, "lowest")], series=(d.t, d.col(ch("UBCL")), clow, d.col(ch("UBCL"), "max")),
+                               caption="Charge down to %.0f %% without the UPS saying it was on battery." % cmin))
         if rbt0 and rbt1 and abs(rbt1 - rbt0) / rbt0 >= 0.15:
             when = ups.change_at(np.asarray(d.t, float), y, rbt0, rbt1)
             items.append((2 if rbt1 < rbt0 else 3, when or now, "%s: remaining battery time (daily median) went from %.0f to %.0f min (%+.0f %%)%s%s." % (
                 where, rbt0, rbt1, 100 * (rbt1 - rbt0) / rbt0, " on %s UTC" % stamp(when) if when else " in the period",
                 "" if rbt1 < rbt0 else ": a longer time, as with a lower load behind the UPS; no fault"), AUTONOMY))
+            curves.append(dict(sev=2 if rbt1 < rbt0 else 3, t=when or now, key=ch("RBT"), channel=ch("RBT"), title="%s: remaining battery time" % where, t0=t0, t1=now, unit="min",
+                               positive=True, spans=[(when, when, "change")] if when else [], series=(d.t, y, d.col(ch("RBT"), "min"), d.col(ch("RBT"), "max")),
+                               lines=[(rbt0, "first days, median", "usual"), (rbt1, "last days, median", "usual")],
+                               caption="Daily median from %.0f to %.0f min (%+.0f %%); the remaining time follows the load behind the UPS." % (rbt0, rbt1, 100 * (rbt1 - rbt0) / rbt0)))
         if charge is None or (com is not None and round(com) != 0):
             since = ""
             c = d.col(ch("COM_ST"))
@@ -1097,9 +1395,16 @@ def power(args):
                 items.append((1, c["start"], "%s: voltage absent for %s, phase%s %s, on %s UTC (ENV_%s_%s_VOLT_%s_max)." % (
                     what, mains_task._dur(c["seconds"]), "" if len(c["phases"]) == 1 else "s", ", ".join(c["phases"]), stamp(c["start"]),
                     r["building"], k, c["phases"][0]), MAINS))
+                pad = max(1800.0, 2 * c["seconds"])
+                curves.append(dict(sev=1, t=c["start"], channel="ENV_%s_%s_VOLT_%s_max" % (r["building"], k, c["phases"][0]), title="%s: voltage" % what, t0=c["start"] - pad,
+                                   t1=c["start"] + c["seconds"] + pad, unit="V peak", extreme="min", spans=[(c["start"], c["start"] + max(60, c["seconds"]), "absent")],
+                                   caption="Voltage absent for %s (peak value of the probe; 325 V peak is 230 V)." % mains_task._dur(c["seconds"])))
             if np.isfinite(x["start"]) and np.isfinite(x["end"]) and x["start"] and abs(x["end"] / x["start"] - 1) >= mains_task.DRIFT:
                 items.append((2, now, "%s: level went from %s to %s V in the period (%+.1f %%)." % (
                     what, rms(x["start"]), rms(x["end"]), 100 * (x["end"] / x["start"] - 1)), MAINS))
+                curves.append(dict(sev=2, t=now, channel="ENV_%s_%s_VOLT_R_max" % (r["building"], k), title="%s: voltage level" % what, t0=t0, t1=now, unit="V peak", positive=True,
+                                   lines=[(x["start"], "start of the period", "usual"), (x["end"], "end of the period", "usual")],
+                                   caption="Level from %s to %s V (%+.1f %%) in the period (peak value of the probe)." % (rms(x["start"]), rms(x["end"]), 100 * (x["end"] / x["start"] - 1))))
     boards = mains_task.measure_boards(Store(args.data), now, days)
     for r in boards:
         x = r["data"]
@@ -1109,12 +1414,19 @@ def power(args):
         for h in x["high"]:
             items.append((1, h["start"], "%s: ENEL voltage above %.0f V for %s, up to %.0f V, from %s UTC (%s)." % (
                 r["place"], mains_task.HIGH, mains_task._dur(60 * h["minutes"]), h["peak"], stamp(h["start"]), r["channels"][0]), MAINS))
+            curves.append(dict(sev=1, t=h["start"], channel=r["channels"][0], title="%s: ENEL voltage" % r["place"], t0=h["start"] - 2 * 3600, t1=h["start"] + 60 * h["minutes"] + 2 * 3600,
+                               unit="V", positive=True, extreme="max", spans=[(h["start"], h["start"] + 60 * h["minutes"], "above the limit")], lines=[(mains_task.HIGH, "limit", "limit")],
+                               caption="Above %.0f V for %s, up to %.0f V." % (mains_task.HIGH, mains_task._dur(60 * h["minutes"]), h["peak"])))
         if x["absent"]:
             items.append((1, now, "%s: ENEL voltage reads 0 V for %d min in the period (%s): the meter or its acquisition, unless the building mains shows a cut too." % (r["place"], x["absent"], r["channels"][0]), MAINS))
         if np.isfinite(x["start"]) and np.isfinite(x["end"]) and x["start"] and abs(x["end"] / x["start"] - 1) >= mains_task.DRIFT:
             items.append((2, now, "%s: ENEL voltage went from %.0f to %.0f V in the period (%+.1f %%)." % (
                 r["place"], x["start"], x["end"], 100 * (x["end"] / x["start"] - 1)), MAINS))
+            curves.append(dict(sev=2, t=now, channel=r["channels"][0], title="%s: ENEL voltage level" % r["place"], t0=t0, t1=now, unit="V", positive=True,
+                               lines=[(x["start"], "start of the period", "usual"), (x["end"], "end of the period", "usual"), (mains_task.HIGH, "limit", "limit")],
+                               caption="From %.0f to %.0f V (%+.1f %%) in the period." % (x["start"], x["end"], 100 * (x["end"] / x["start"] - 1))))
     body += anomalies_card(items, "%s to %s" % (day(t0), day(now)), (MAINS, FAULT, COMM_UPS, AUTONOMY), now)
+    body += curves_card(curves, lambda chans, a, b: Data(Store(args.data), chans, b, (b - a) / 86400.0), now)
     trs = ""
     for r in net:
         for k, x in (("Mains (IPS)", r["IPS"]), ("UPS output", r["UPS"])):
@@ -1258,7 +1570,7 @@ def loop_chip(x, y, u, r):
     return "<g>%s<title>%s</title></g>" % (out, esc(r["tip"]))
 
 
-def plant_card(args, now, days):
+def plant_card(args, now, days, curves=None):
     """The air-conditioning plant read by the infrastructure monitoring (rules of config/status_rules.csv in the HVAC
     categories): one table per kind, now / lowest / highest of the period, the limit that sends a mail, and a mark."""
     from suai import statuswatch, cycles
@@ -1290,6 +1602,14 @@ def plant_card(args, now, days):
                     cyc["period"] / 60, cyc["bottom"], cyc["top"], judged)
             b = breaks(r["rule"], None if judged is None else str(judged), r["limit"])
             state = "none" if b is None else "bad" if b else "ok"
+            if b and curves is not None:
+                try:
+                    limit = [(float(r["limit"]), "mail limit", "limit")]
+                except (TypeError, ValueError):
+                    limit = []
+                curves.append(dict(sev=2, t=now, key=r["channel"], channel=r["channel"], title="%s: %s" % (cat, re.sub(r" (low|high)$", "", r["label"])), t0=now - days * 86400, t1=now, unit="",
+                                   series=(d.t, np.where(ok, y, np.nan), d.col(r["channel"], "min"), d.col(r["channel"], "max")), lines=limit, extreme="max" if r["rule"] in ("ge_max", "above") else "min",
+                                   caption="Beyond the limit that sends a mail now (%s)." % ("mean of its last cycle %.1f" % judged if cyc else "reading %.1f" % v)))
             mark = '<svg width="16" height="16" viewBox="0 0 16 16">%s</svg>' % loop_chip(1, 8, {"label": ""}, {"state": state, "text": "", "tip": ""})
             n = lambda x: "–" if x is None else "%.1f" % x
             trs += "<tr><td>%s</td><td>%s%s</td><td><code>%s</code></td><td class=n>%s</td><td class=n>%s</td><td class=n>%s</td></tr>" % (
@@ -1308,7 +1628,7 @@ def hvac(args):
     loops = load_hvac()
     names = [c for u in loops for c in (u["value"], u["setpoint"], u["output"], u["alarm"]) if c]
     d = ArchiveData(Store(args.data), names, now, days, getattr(args, "archive", None))
-    items, res = [], []
+    items, res, curves = [], [], []
     fmt = lambda v, unit: ("%.2f" if unit == "m/s" else "%.1f" if unit in ("degC", "rH%") or abs(v) < 100 else "%.0f") % v
     for u in loops:
         unit = UNIT[u["unit"]]
@@ -1340,6 +1660,11 @@ def hvac(args):
                             run_since(d.t, np.nan_to_num(ee) > tol, np.isfinite(ee))))
             for sev, words, since in why:
                 items.append((sev, now, "%s: %s now%s." % (where, words, since), L_TOPIC if "alarm" in words else topic))
+            loop_curve = lambda sev, caption: curves.append(dict(
+                sev=sev, t=now, key=u["value"], channel=u["value"], title="%s: reading and setpoint" % where, t0=t0, t1=now, unit=unit,
+                series=(d.t, y, d.col(u["value"], "min"), d.col(u["value"], "max")), band=(sp - tol, sp + tol, "setpoint %s ± %s %s" % (fmt(sp, u["unit"]), u["tol"], unit)), caption=caption))
+            if tol is not None and sp is not None and abs(v - sp) > tol:
+                loop_curve(2, "%s %s now for a setpoint of %s, further than %s %s." % (fmt(v, u["unit"]), unit, fmt(sp, u["unit"]), u["tol"], unit))
             state = "bad" if any(w[0] == 1 for w in why) else "warn" if why else "ok"
             if tol is not None and u["setpoint"] and n:
                 e = np.abs(y - d.col(u["setpoint"]))
@@ -1349,6 +1674,8 @@ def hvac(args):
                     k = np.where(good & (e > tol))[0]
                     items.append((3, d.t[k[-1]], "%s: further than %s %s from its setpoint for %.0f %% of the period (largest distance %.1f %s), last on %s UTC." % (
                         where, u["tol"], unit, 100 * stats["out"], float(np.nanmax(e)), unit, stamp(d.t[k[-1]])), topic))
+                    if sp is not None:
+                        loop_curve(3, "Further than %s %s from its setpoint for %.0f %% of the period, largest distance %.1f %s." % (u["tol"], unit, 100 * stats["out"], float(np.nanmax(e)), unit))
             if u["output"] and n:
                 oc = d.col(u["output"])
                 good = np.isfinite(oc)
@@ -1362,6 +1689,10 @@ def hvac(args):
                         items.append((2, now, "%s: regulator output at 100 %% for %.0f %% of the period (%s): the loop has no margin left%s." % (
                             where, 100 * stats["limit"], u["output"], since), L_TOPIC))
                     state = "warn" if state == "ok" else state
+                    if stats["limit"] < 0.98:
+                      curves.append(dict(sev=3 if since.startswith(", last") else 2, t=now, key=u["output"], channel=u["output"], title="%s: regulator output" % where, t0=t0, t1=now,
+                                         unit="%", yrange=(0, 104), series=(d.t, oc, d.col(u["output"], "min"), d.col(u["output"], "max")),
+                                         caption="At 100 %% for %.0f %% of the period: at its limit, the loop has no margin left." % (100 * stats["limit"])))
             if u["alarm"] and n:
                 stats["alarm"] = int((d.col(u["alarm"], "max") > 0).sum())
                 if stats["alarm"] and not any("alarm" in w[1] for w in why):
@@ -1410,8 +1741,9 @@ def hvac(args):
     body = major_card(args.data, t0, now) + figure + '<section class="card"><h2>Legend</h2><ul class="legend">%s</ul>' \
         '<p class="small" style="margin-top:10px">Distances reported: 0.5 °C on temperatures (0.2 °C on the TCS chillers, 1 °C on saturation temperatures), 5 Pa on room pressures, ' \
         '25 Pa on the supply pressure, 10 %%RH, 0.3 m/s. These are choices of the supervisor, to be adjusted in <code>config/hvac.csv</code>.</p></section>' % legend
-    body += plant_card(args, now, days)
+    body += plant_card(args, now, days, curves)
     body += anomalies_card(items, "%s to %s" % (day(t0), day(now)), (T_TOPIC, P_TOPIC, H_TOPIC, L_TOPIC, N_TOPIC), now)
+    body += curves_card(curves, None, now)
     num = lambda v, u="degC": "–" if v is None else fmt(v, u)
     trs = ""
     for u, r in zip(loops, res):

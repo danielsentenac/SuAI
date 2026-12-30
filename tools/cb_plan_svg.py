@@ -296,6 +296,69 @@ b = s.index("</section>", a) + len("</section>")
 s = s[:a] + block + s[b:]
 print(len(found), "anomalies listed")
 
+# ---- the anomalies that are about a reading, as curves (the drawing code of the other task pages)
+import site_plans  # noqa: E402
+room_of = {r["room"]: r for r in rooms_cfg}
+room_name = lambda room: room.split(" (PC6")[0]
+size_code = {label: code for code, label in cleanwatch.SIZES}
+levels_all = cleanwatch.room_levels(store, rooms_cfg, t0 - 86400, t1)
+curves = []
+if any(h["negative"] > 0.5 for h in cleanwatch.hall_from_store(store, t0, t1)):
+    curves.append(dict(sev=1, t=t1, channel=cleanwatch.HALL, title="Main Hall: pressure against the outside", t0=t0, t1=t1, unit="Pa", scale=cleanwatch.KPA,
+                       lines=[(0.0, "outside pressure", "limit")], caption="The hall should stay above the outside pressure."))
+latest = {}
+for d_, room, v in sorted(levels_all):
+    latest[room] = v
+for r in rooms_cfg:
+    if r["deltap"] != cleanwatch.HALL and latest.get(r["room"], cleanwatch.MIN_LEVEL) < cleanwatch.MIN_LEVEL:
+        curves.append(dict(sev=1, t=t1, channel=r["deltap"], title="%s: overpressure against the Main Hall" % room_name(r["room"]), t0=t0 - 86400, t1=t1, unit="Pa", scale=cleanwatch.KPA,
+                           lines=[(cleanwatch.MIN_LEVEL, "a clean room is above", "limit")], caption="No overpressure on the last day (daily median %+.0f Pa)." % latest[r["room"]]))
+for d_, room, before, after in cleanwatch.level_changes(levels_all):
+    if room in room_of:
+        curves.append(dict(sev=1, t=d_ * 86400.0, channel=room_of[room]["deltap"], title="%s: overpressure against the Main Hall" % room_name(room), t0=t0 - 86400, t1=t1, unit="Pa", scale=cleanwatch.KPA,
+                           spans=[(d_ * 86400.0, (d_ + 1) * 86400.0, "day of the change")], lines=[(before, "day before", "usual"), (after, "that day", "usual")],
+                           caption="Daily median from %+.0f to %+.0f Pa on %s." % (before, after, time.strftime("%d %b", time.gmtime(d_ * 86400)).lstrip("0"))))
+alone = {}
+for e in events:
+    r, on = room_of.get(e["room"]), time.strftime("%d %b", time.gmtime(e["start"])).lstrip("0")
+    if r is None:
+        continue
+    if e["kind"] == "particles alone":
+        alone.setdefault(e["room"], []).append(e)
+        continue
+    if e["kind"] == "loss of overpressure":
+        pad = max(1800.0, e["end"] - e["start"])
+        curves.append(dict(sev=1 if e["particles"] else 2, t=e["start"], key="%s %d" % (r["deltap"], e["start"] // 86400), channel=r["deltap"], title="%s: overpressure lost, %s" % (room_name(e["room"]), on),
+                           t0=e["start"] - pad, t1=e["end"] + pad, unit="Pa", scale=cleanwatch.KPA, extreme="min", spans=[(e["start"], e["end"], "lost")], lines=[(e["level"], "hour before", "usual")],
+                           caption="Overpressure from %+.0f to %+.0f Pa for %.0f min%s." % (e["level"], e["lowest"], e["seconds"] / 60.0, "; particles rose" if e["particles"] else ", no particle rise")))
+    if e["particles"]:                                           # the count that rose, with the dip of the pressure as the shaded stretch
+        pc, sizes = next(iter(e["particles"].items()))
+        size = "0.5" if "0.5" in sizes else next(iter(sizes))
+        ch = "VAC_PCOUNTERCB_%s_%s" % (pc, size_code[size])
+        curves.append(dict(sev=1 if e["kind"] == "loss of overpressure" else 2, t=e["start"], key="%s %d" % (ch, e["start"] // 86400), channel=ch,
+                           title="%s: particles of %s \u00b5m at %s, %s" % (room_name(e["room"]), size, pc, on), t0=e["start"] - 3600, t1=e["end"] + 3600, unit="counts", extreme="max", after=cleanwatch.AFTER,
+                           spans=[(e["start"], max(e["end"], e["start"] + 60), "pressure dip")], lines=[(sizes[size][0], "hour before", "usual")],
+                           caption="From %d to %s counts after the %s." % (sizes[size][0], "{:,.0f}".format(sizes[size][1]), "loss of overpressure" if e["kind"] == "loss of overpressure" else "door opening")))
+for room, ev in alone.items():                                   # rises with no pressure dip: the largest of each room
+    top = max(ev, key=lambda e: max(v[1] for sizes in e["particles"].values() for v in sizes.values()))
+    pc, sizes = next(iter(top["particles"].items()))
+    size = "0.5" if "0.5" in sizes else next(iter(sizes))
+    ch = "VAC_PCOUNTERCB_%s_%s" % (pc, size_code[size])
+    curves.append(dict(sev=3, t=top["start"], key=ch + " alone", channel=ch, title="%s: largest particle rise with no pressure dip, %s \u00b5m at %s" % (room_name(room), size, pc),
+                       t0=top["start"] - 3600, t1=top["end"] + 3600, unit="counts", extreme="max", spans=[(top["start"], max(top["end"], top["start"] + 60), "rise")],
+                       lines=[(sizes[size][0], "hour before", "usual")], caption="From %d to %s counts; %d rises of this kind in the room in the period." % (sizes[size][0], "{:,.0f}".format(sizes[size][1]), len(ev))))
+CURVES_CSS = ("<style>:root { --s1:#257de0; --vol:#e9eef3; } :root[data-theme=\"dark\"] { --s1:#338ced; --vol:#223040; } "
+              "@media (prefers-color-scheme: dark) { :root:not([data-theme=\"light\"]) { --s1:#338ced; --vol:#223040; } } "
+              "#curves .pair { display:grid; grid-template-columns:1fr 1fr; gap:24px; } @media (max-width:820px) { #curves .pair { grid-template-columns:1fr; } }</style>")
+card = site_plans.curves_card(curves, lambda chans, a_, b_: site_plans.Data(store, chans, b_, (b_ - a_) / 86400.0), t1 if (args.end or args.end_time) else time.time())
+if '<section id="curves">' in s:                                 # the one of the last drawing
+    a = s.index('<section id="curves">')
+    s = s[:a] + s[s.index("</section>", a) + len("</section>"):]
+if card:
+    a = s.index("</section>", s.index('<section class="card" id="anomalies">')) + len("</section>")
+    s = s[:a] + "\n  " + card.replace('<section id="curves">', '<section id="curves">' + CURVES_CSS, 1) + s[a:]
+print(len(curves), "anomalies with a curve")
+
 # ---- status tables: sensors OK or not, counters running or not, acquisition settings and their changes
 st_names = (["VAC_DELTAP%d_ST" % i for i in range(1, 6)]
             + ["VAC_PCOUNTERCB_PC%d_%s" % (i, c) for i in range(1, 9) for c in ("COMST", "FLOW", "SAMPLING", "HOLDING")])
