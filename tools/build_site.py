@@ -20,6 +20,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -311,19 +312,84 @@ def visual_report(out, data, r):
         (folder / "index.html").write_text(shell("SuAI " + title[0].lower() + title[1:], lead, body, "../../../"))
 
 
+def page_curves(text, chapters):
+    """The curves of a task page, by report chapter: {chapter: [figure]}, and the page's count of those not drawn."""
+    m = re.search(r'<section id="curves">(.*?)</section>', text, flags=re.S)
+    if not m:
+        return {}, 0
+    out = {}
+    for fig, chapter in re.findall(r'(<figure(?: data-chapter="([^"]*)")?>.*?</figure>)', m.group(1), flags=re.S):
+        out.setdefault(html.unescape(chapter) or chapters[0], []).append(fig)
+    more = re.search(r"(\d+) more anomal", m.group(1))
+    return out, int(more.group(1)) if more else 0
+
+
+def report_curves(out, data, r, fresh):
+    """The curves of a report, by chapter: {"figures": {chapter: [figure]}, "more": {chapter: count not drawn}}. Drawn once
+    and kept next to the report in figures (curves.json), as the history does not change afterwards. They are the curves
+    of its task pages (the anomalies of the period that are about a reading) and those of site_plans.report_figures.
+    fresh: the task pages of the report were drawn in this run; if not they date from before the curves and are drawn
+    again for the period, aside, to take their curves."""
+    folder = out / "reports" / r["kind"] / r["day"]
+    keep = folder / "curves.json"
+    if keep.exists():
+        return json.loads(keep.read_text())
+    got = {"figures": {}, "more": {}}
+    with tempfile.TemporaryDirectory() as tmp:
+        pages = folder
+        if not fresh:
+            pages = pathlib.Path(tmp)
+            task_pages(pages, data, r["t1"], (r["t1"] - r["t0"]) / 86400, skip=("architecture",))
+        for name, chapters in ALERT_TASKS.items():
+            page = pages / "tasks" / name / "index.html"
+            if page.exists():
+                figs, more = page_curves(page.read_text(), chapters)
+                for chapter, mine in figs.items():
+                    got["figures"].setdefault(chapter, []).extend(mine)
+                if more:
+                    got["more"][chapters[0]] = more
+    try:
+        for chapter, mine in site_plans.report_figures(data, r["t0"], r["t1"]).items():
+            shown = " ".join(got["figures"].get(chapter, []))
+            got["figures"].setdefault(chapter, []).extend(f for f in mine if (re.search(r"<code>([^<]+)</code>", f) or [None, "?"])[1] not in shown)
+    except Exception as e:                                      # the report is published without them
+        print("report curves of %s %s: %s" % (r["kind"], r["day"], e))
+    if folder.exists():
+        keep.write_text(json.dumps(got))
+    return got
+
+
+def with_curves(text, curves):
+    """The report text (already HTML, inside one <pre>) with the curves of each chapter under its heading."""
+    def block(m):
+        chapter = html.unescape(m.group(1))
+        figs = curves["figures"].get(chapter)
+        if not figs:
+            return m.group(0)
+        more = curves["more"].get(chapter)
+        note = ("In curves: what this chapter says of the period that is about a reading. The line is the mean, the band the lowest and the highest reading; the shaded stretch "
+                "is what the curve is about; a red dashed line is a limit, a grey dotted one the usual level. Times in UTC.%s" % (
+                    " %d more anomal%s of this chapter %s not drawn." % (more, "y" if more == 1 else "ies", "is" if more == 1 else "are") if more else ""))
+        return '%s</pre><div class="pair" style="margin:14px 0 6px">%s</div><p class="small" style="margin:0 0 14px;max-width:92ch">%s</p><pre class="report">' % (
+            m.group(0), "".join(figs), note)
+    return re.sub(r'<span id="task-\d+"></span><b>TASK \d+: ([^<\n]*)</b>\n=+\n', block, text)
+
+
 def report_pages(out, con, data):
     all_rows = reportdb.rows(con)
     for r in all_rows:
         folder = out / "reports" / r["kind"]
         folder.mkdir(parents=True, exist_ok=True)
+        fresh = not (folder / r["day"] / "index.html").exists()
         visual_report(out, data, r)
+        curves = report_curves(out, data, r, fresh)
         (folder / (r["day"] + ".txt")).write_text("\ufeff" + r["body"])     # the mark lets a browser read it as UTF-8
         chapters = re.findall(r"^TASK (\d+): (.*)$", r["body"], flags=re.M)
         toc = " ".join('<a href="#task-%s">%s. %s</a>' % (n, n, esc(re.sub(r"\((\w+)\)", lambda m: "(%s)" % m.group(1).upper(), t.capitalize()))) for n, t in chapters)
         lead = "%s report, %s. %s <a href=\"%s/index.html\">The same report in figures</a>. <a href=\"%s.txt\">Plain text file</a>." % (
             r["kind"].capitalize(), period(r),
             "Sent by mail on %s." % stamp(r["created"]) if r["mailed"] else "Stored on %s, not mailed." % stamp(r["created"]), r["day"], r["day"])
-        body = ('<nav class="top">%s</nav>' % toc if toc else "") + '<figure><pre class="report">%s</pre></figure>' % linkify(r["body"])
+        body = ('<nav class="top">%s</nav>' % toc if toc else "") + '<figure><pre class="report">%s</pre></figure>' % with_curves(linkify(r["body"]), curves)
         (folder / (r["day"] + ".html")).write_text(shell("SuAI %s report, %s" % (r["kind"], period(r)), lead, body, "../../"))
     return all_rows
 

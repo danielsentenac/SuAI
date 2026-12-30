@@ -305,7 +305,8 @@ def curve(spec, t, mean, lo, hi):
         lo = np.where(lo > 0, lo, mean)
     edges = np.linspace(a, b, CURVE_BINS + 1)
     cut = np.searchsorted(t, edges)
-    pts = [(0.5 * (edges[i] + edges[i + 1]), float(mean[cut[i]:cut[i + 1]].mean()), float(lo[cut[i]:cut[i + 1]].min()), float(hi[cut[i]:cut[i + 1]].max()), i)
+    pts = [(0.5 * (edges[i] + edges[i + 1]), float(mean[cut[i]:cut[i + 1]].mean()), float(lo[cut[i]:cut[i + 1]].min()), float(hi[cut[i]:cut[i + 1]].max()), i,
+            float(t[cut[i] + int(np.argmin(lo[cut[i]:cut[i + 1]]))]), float(t[cut[i] + int(np.argmax(hi[cut[i]:cut[i + 1]]))]))   # + when the lowest and the highest were read
            for i in range(CURVE_BINS) if cut[i + 1] > cut[i]]
     vmin, vmax = min(p[2] for p in pts), max(p[3] for p in pts)
     log = bool(spec.get("log")) and vmin > 0 and vmax / vmin >= 20
@@ -417,15 +418,63 @@ def curve(spec, t, mean, lo, hi):
         v = q[3] if spec["extreme"] == "max" else q[2]
         px, py = X(q[0]), Y(min(max(v, y0), y1))
         g += '<circle cx="%.1f" cy="%.1f" r="4" fill="var(--s1)" stroke="var(--panel)" stroke-width="2"/>' % (px, py)
-        words = "%s %s, %s" % ("peak" if spec["extreme"] == "max" else "lowest", reading(v, unit), hour_stamp(q[0]))
+        words = "%s %s, %s" % ("peak" if spec["extreme"] == "max" else "lowest", reading(v, unit), hour_stamp(q[6] if spec["extreme"] == "max" else q[5]))
         ly = py - 9 if spec["extreme"] == "max" and py - T > 22 else py + 17 if py + 17 < H - B - 2 else py - 9
         g += '<text x="%.1f" y="%.1f" font-size="11" font-weight="600" text-anchor="%s" fill="currentColor" stroke="var(--panel)" stroke-width="3" paint-order="stroke">%s</text>' % (
             px + (-7 if px > 0.55 * W else 7), ly, "end" if px > 0.55 * W else "start", esc(words))
     w = (W - L - R) / float(CURVE_BINS)
+    g += '<g fill="transparent">'
     for q in pts:                                        # one hover target for each part of the window
-        g += '<rect x="%.1f" y="%d" width="%.1f" height="%d" fill="transparent"><title>%s UTC: %s (%s to %s)</title></rect>' % (
-            X(q[0]) - w / 2, T, w + 0.2, H - T - B, hour_stamp(q[0]), reading(q[1], unit), number(q[2], unit), number(q[3], unit))
+        g += '<rect x="%.1f" y="%d" width="%.1f" height="%d"><title>%s UTC: %s%s</title></rect>' % (
+            X(q[0]) - w / 2, T, w + 0.2, H - T - B, hour_stamp(q[0]), reading(q[1], unit), " (%s to %s)" % (number(q[2], unit), number(q[3], unit)) if q[3] > q[2] else "")
+    g += '</g>'
     return svg(W, H, spec.get("title", "Reading over a window around the change"), g)
+
+
+def figure(s, chart):
+    """A curve with its title and its caption; data-chapter = the chapter of the reports it illustrates, when the page covers several."""
+    return '<figure%s><p style="font:600 15px/1.25 var(--display);margin:0 0 8px">%s</p>%s<figcaption>%s%s</figcaption></figure>' % (
+        ' data-chapter="%s"' % esc(s["chapter"]) if s.get("chapter") else "", esc(s["title"]), chart, esc(s.get("caption", "")),
+        ' <code>%s</code>' % esc(s["channel"]) if s.get("channel") else "")
+
+
+def report_figures(data, t0, t1):
+    """Curves that illustrate what a report says of its period without it being an anomaly: {chapter: [figure]}.
+    The level of each nitrogen tank with its refills, and for each building the oxygen sensor that read the lowest."""
+    out = {}
+    tcon, rules = tanks.open_db(data), status.load_rules(str(ROOT / "config" / "status_rules.csv"))
+    for code, title in tanks.TANKS:
+        m = tanks.measure(tcon, code, t0, t1)
+        past = tcon.execute("SELECT hour, level FROM hourly WHERE tank=? AND hour>=? AND hour<? ORDER BY hour", (code, int((t0 - 86400) // 3600), int(t1 // 3600))).fetchall()
+        if not m or len(past) < 6:
+            continue
+        series = tuple(np.array([r[k] for r in past], float) * (3600.0 if k == 0 else 1.0) for k in (0, 1, 1, 1))
+        low = tanks.dms_limit(rules, code)
+        fills = "; ".join("%s %.1f to %.1f m³" % (day(h * 3600.0), a, b) for h, a, b in m["fills"])
+        sp = dict(title="%s: level of the nitrogen tank" % title, channel="VAC_%s_LN2_LEVEL" % code, t0=t0 - 86400, t1=t1, unit="m³", join=True,
+                  spans=[(h * 3600.0, h * 3600.0, "" if i else "refill") for i, (h, _a, _b) in enumerate(m["fills"])], lines=[(low, "DMS low limit", "limit")] if low is not None else [],
+                  caption="%s%s One value an hour." % ("Refills: %s. " % fills if fills else "No refill in the period. ", "Use: %.2f m³ a day." % m["rate"] if m.get("rate") else ""))
+        chart = curve(sp, *series)
+        if chart:
+            out.setdefault("NITROGEN TANKS", []).append(figure(sp, chart))
+    sensors = o2watch.load_sensors(ROOT / "config/o2_sensors.csv")
+    d = Data(Store(data), [x["channel"] for x in sensors], t1, (t1 - t0) / 86400.0)
+    for code, title in o2watch.BUILDINGS:
+        lows = []
+        for x in sensors:
+            y = d.col(x["channel"], "min")
+            ok = np.isfinite(y) & (y > 1) if len(y) else np.zeros(0, bool)
+            if x["station"] == code and ok.any():
+                lows.append((float(y[ok].min()), x["channel"], x["sensor"], float(d.t[ok][np.argmin(y[ok])])))
+        if lows:
+            v, ch, name, when = min(lows)
+            y = np.where(d.col(ch) > 1, d.col(ch), np.nan)
+            sp = dict(title="%s: the sensor that read the lowest, %s" % (title, name), channel=ch, t0=t0, t1=t1, unit="% O2", extreme="min", spans=[(when - 1800, when + 1800, "")],
+                      lines=[(o2watch.LOW, "reported below", "limit")], caption="Lowest reading of the building in the period: %.1f %% on %s UTC." % (v, stamp(when)))
+            chart = curve(sp, d.t, y, np.where(d.col(ch, "min") > 1, d.col(ch, "min"), np.nan), d.col(ch, "max"))
+            if chart:
+                out.setdefault("O2 SENSORS", []).append(figure(sp, chart))
+    return out
 
 
 def curves_card(specs, read, now):
@@ -433,9 +482,10 @@ def curves_card(specs, read, now):
     curve(), with sev, t (to order them), title, caption, and either series = (t, mean, lowest, highest) or channel, read
     through read(channels, t0, t1) -> Data; ok = (status channel, value when the reading can be trusted) masks the rest;
     scale: factor from the unit of the channel to the one shown; after: seconds after a stretch in which the peak is still looked for.
+    rank: size of the anomaly among those of its severity (the largest first, then the latest).
     Several anomalies of one channel are drawn together."""
     merged = {}
-    for s in sorted(specs, key=lambda s: (s["sev"], -s["t"])):
+    for s in sorted(specs, key=lambda s: (s["sev"], -s.get("rank", 0), -s["t"])):
         k = s.get("key") or s.get("channel") or s["title"]
         if k in merged:
             m = merged[k]
@@ -465,8 +515,7 @@ def curves_card(specs, read, now):
         spans = [x for x in s["spans"] if x[1] - x[0] >= 60]
         if s.get("more") and len(spans) > 1:
             s = dict(s, caption="%d stretches in this window. %s" % (len(spans), s.get("caption", "")))
-        figs.append('<figure><p style="font:600 15px/1.25 var(--display);margin:0 0 8px">%s</p>%s<figcaption>%s%s</figcaption></figure>' % (
-            esc(s["title"]), chart, esc(s.get("caption", "")), ' <code>%s</code>' % esc(s["channel"]) if s.get("channel") else ""))
+        figs.append(figure(s, chart))
     if not figs:
         return ""
     return ('<section id="curves"><h2>The anomalies in curves <span class="count">%d</span></h2><div class="pair">%s</div><p class="small" style="margin-top:10px;max-width:92ch">'
@@ -785,13 +834,15 @@ def vacuum(args):
         pcon.executescript(pressurewatch.SCHEMA)
         dms, gauge_of = pressurewatch.dms_limits(ROOT / "config"), {g["channel"]: g for g in gauges}
         for e in pressurewatch.stored(pcon, t0):
+            if e["start"] > now:                                   # a page drawn again for a past period
+                continue
             first_line = pressurewatch.describe(e).split("\n")
             items.append((1 if pressurewatch.important(e) else 3, e["start"], " ".join(x.strip() for x in first_line[:2]), PRES))
             if e["kind"] == "gauge" and e.get("base"):
                 end = now if e.get("open") else e["end"]
                 pad, g = min(12 * 3600, max(3 * 3600, end - e["start"])), gauge_of.get(e["key"])
                 curves.append(dict(
-                    sev=1 if pressurewatch.important(e) else 3, t=e["start"], channel=e["key"], title="%s: pressure rise" % e["label"], t0=e["start"] - pad, t1=end + pad,
+                    sev=1 if pressurewatch.important(e) else 3, t=e["start"], rank=e["peak"], channel=e["key"], title="%s: pressure rise" % e["label"], t0=e["start"] - pad, t1=end + pad,
                     unit="mbar", log=True, positive=True, extreme="max", spans=[(e["start"], end, "episode")],
                     lines=[(e["base"], "usual level", "usual")] + ([(dms[e["key"]], "DMS limit", "limit")] if e["key"] in dms else []),
                     ok=(g["status"], float(g.get("ok") or 0)) if g and g.get("status") else None,
@@ -1007,7 +1058,7 @@ def safety(args):
                 past = tcon.execute("SELECT hour, level FROM hourly WHERE tank=? AND hour>=? ORDER BY hour", (code, int(now // 3600) - 30 * 24)).fetchall()
                 series = tuple(np.array([r[k] for r in past], float) * (3600.0 if k == 0 else 1.0) for k in (0, 1, 1, 1))
                 low = tanks.dms_limit(status.load_rules(str(ROOT / "config" / "status_rules.csv")), code)
-                curves.append(dict(sev=1, t=now, key="tank " + code, channel="VAC_%s_LN2_LEVEL" % code, title="%s: level over 30 days" % title, t0=now - 30 * 86400, t1=now, unit="m³",
+                curves.append(dict(sev=1, t=now, key="tank " + code, chapter="NITROGEN TANKS", channel="VAC_%s_LN2_LEVEL" % code, title="%s: level over 30 days" % title, t0=now - 30 * 86400, t1=now, unit="m³",
                                    series=series, join=True, lines=[(low, "DMS low limit", "limit")] if low is not None else [],
                                    caption="One value an hour; a step up is a refill. %s." % (w[0].upper() + w[1:].lower())))
             if m["missing"] > 0.1 * days * 24:
@@ -1276,7 +1327,7 @@ def power(args):
                 sel = (d.t >= x0 - 60) & (d.t <= x1 + 3600) & np.isfinite(clow)
                 if sel.any() and clow[sel].min() < ups.CHARGE_DROP:   # a charge that stayed full has no curve to show
                     curves.append(dict(
-                        sev=1, t=x1, key="%s %d" % (ch("UBCL"), x0), channel=ch("UBCL"), title="%s: battery charge, %s" % (where, day(x0)), t0=x0 - 2 * 3600, t1=x1 + 6 * 3600, unit="%",
+                        sev=1, t=x1, rank=100.0 - clow[sel].min(), key="%s %d" % (ch("UBCL"), x0), channel=ch("UBCL"), title="%s: battery charge, %s" % (where, day(x0)), t0=x0 - 2 * 3600, t1=x1 + 6 * 3600, unit="%",
                         yrange=(0, 104), extreme="min", spans=[(q0, q1, "" if i else "on battery") for i, (q0, q1) in enumerate(sp)],
                         series=(d.t, d.col(ch("UBCL")), clow, d.col(ch("UBCL"), "max")),
                         lines=[(ups.LOW_CHARGE, "battery low mail at", "usual")] + ([(20.0, "server switch-off at", "limit")] if u["interlock"] else []),

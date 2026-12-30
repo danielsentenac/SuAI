@@ -28,6 +28,7 @@ def test_curve_names_the_lowest_point_of_the_stretch():
     out = sp.curve(spec(extreme="min", spans=[(t[300], t[340], "on battery")], lines=[(40.0, "battery low mail at", "usual")]), t, y, y, y)
     assert "<svg" in out and "lowest 43 %" in out and "on battery" in out and "battery low mail at 40 %" in out
     assert "<title>" in out                              # values under the pointer
+    assert "lowest 43 %, " + sp.hour_stamp(t[339]) in out    # the minute it was read, not the middle of a part of the window
 
 
 def test_curve_without_reading_is_left_out():
@@ -64,6 +65,8 @@ def test_most_serious_first_then_latest():
     high_new = spec(sev=1, channel="C", title="high, later", t=t[400])
     card = sp.curves_card([low, high_old, high_new], None, t[-1])
     assert card.index("high, later") < card.index("high, older") < card.index("low one")
+    card = sp.curves_card([low, dict(high_old, rank=57.0), dict(high_new, rank=6.0)], None, t[-1])      # the largest before the latest
+    assert card.index("high, older") < card.index("high, later") < card.index("low one")
 
 
 def test_axis_labels_do_not_repeat():
@@ -77,3 +80,18 @@ def test_axis_labels_do_not_repeat():
 
 def test_stretches_join_minutes_that_follow():
     assert sp.stretches([0, 60, 120, 1000, 1060], "on battery") == [(0.0, 180.0, "on battery"), (1000.0, 1120.0, "")]
+
+
+def test_report_page_takes_the_curves_of_its_task_pages_by_chapter():
+    import build_site as bs
+    fig = lambda name, chapter="": '<figure%s><p>%s</p><svg></svg><figcaption>c <code>%s</code></figcaption></figure>' % (' data-chapter="%s"' % chapter if chapter else "", name, name)
+    page = '<main><section id="curves"><h2>x</h2><div class="pair">%s%s</div><p class="small">Times in UTC. 2 more anomalies of this kind are not drawn: x.</p></section></main>' % (
+        fig("VAC_CB_O2_ZONE_A"), fig("VAC_NE1_LN2_LEVEL", "NITROGEN TANKS"))
+    figs, more = bs.page_curves(page, ("O2 SENSORS", "NITROGEN TANKS"))
+    assert list(figs) == ["O2 SENSORS", "NITROGEN TANKS"] and more == 2 and "VAC_NE1" in figs["NITROGEN TANKS"][0]
+    assert bs.page_curves("<main>no curve</main>", ("VACUUM",)) == ({}, 0)
+    body = "head\n\n" + "=" * 20 + "\nTASK 3: O2 SENSORS\n" + "=" * 20 + "\n\ntext of the chapter\n" + "=" * 20 + "\nTASK 5: POWER SUPPLIES (UPS)\n" + "=" * 20 + "\nmore\n"
+    out = bs.with_curves(bs.linkify(body), {"figures": figs, "more": {"O2 SENSORS": more}})
+    assert out.count("<figure") == 1 and out.index("TASK 3") < out.index("<figure") < out.index("text of the chapter")
+    assert "2 more anomalies of this chapter are not drawn" in out and out.count("<pre") == out.count("</pre>") == 1   # the page opens the first and closes the last
+    assert bs.with_curves(bs.linkify(body), {"figures": {}, "more": {}}) == bs.linkify(body)
