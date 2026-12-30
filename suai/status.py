@@ -222,12 +222,20 @@ def meaning(category, channel, value, path="config/error_codes.csv"):
     if x is None or x != int(x):
         return ""
     code = str(int(x))
+    if category == "Valve" and INVERTED_VALVE.match(channel):
+        code = {"1": "2", "2": "1", "5": "6", "6": "5"}.get(code, code)
     if category in VALUES:
         return VALUES[category].get(code, VALUES[category].get("*", ""))
     table = ("TurboBoxVarian" if channel.startswith("VAC_CRYOLINK_") else "TurboBox") if channel.endswith("BERR") else \
         "Ionic" if category == "Ionic" and channel.endswith("ERRORST") else ""
     return _CODES.get((table, code), "")
 
+
+# The two valves of each cryolink read the other way round from every other valve: 2 = open, 1 = closed (said on
+# 30 Dec 2026, when both read 2 and were open; the golden state of the beam path asks 2 of the four of them and 1 of
+# the other valves; the IB tower was cut from the PR link while they read 1, 23 Apr to 5 May 2026). On the IB cryolink
+# Vs1 is on the IB tower side and Vs2 on the PR side. The codes "in fault" (5, 6) are taken as inverted the same way.
+INVERTED_VALVE = re.compile(r"^VAC_CRYOLINK(IB|DET)_Vs[12]$")
 
 # What a status is, in words, and what its values mean (texts of the Vacuum Supervisor app). "*" = any other value.
 NOUN = {"Valve": "valve", "TurboBox": "turbo pump controller", "TurboBoxTemp": "turbo controller box temperature",

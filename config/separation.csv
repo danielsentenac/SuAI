@@ -1,8 +1,8 @@
 # Valves separating vacuum volumes (from the Vacuum Supervisor app, LaserTopology.java, and D. Sentenac 2026-12).
-# valve = status channel (1 open, 2 closed); several valves in series on the same passage are joined with "+".
+# valve = status channel (1 open, 2 closed; the cryolink valves 2 open, 1 closed); several valves in series on the same passage are joined with "+".
 # a, b = the two volumes. Tower - cryotrap: VCRYO; cryotrap - tube: large valve. The cryolink valves have viewports.
-# closed = status code meaning closed (2 for most; the cryolink valves read 1 while SR was vented in Dec 2025
-# and DET stayed under vacuum, so 1 is taken as closed for them: to be confirmed).
+# closed = status code meaning closed: 2, except for the two valves of each cryolink, which read the other way round
+# (1 = closed, 2 = open: said on 30 Dec 2026). On the IB cryolink Vs1 is on the IB tower side, Vs2 on the PR side.
 valve,a,b,name,closed
 VAC_VALVECENTRAL_VLIST,IB,MC,IB-MC valve,2
 VAC_VALVECENTRAL_VPSST,PR,BS,PR-BS valve,2

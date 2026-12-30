@@ -27,3 +27,14 @@ def test_lt_min_rule_for_battery_charge():
     from suai.status import breaks
     assert breaks("lt_min", "100", "50") is False and breaks("lt_min", "49", "50") is True
     assert breaks("lt_min", "NOTEXIST", "50") is None
+
+
+def test_the_cryolink_valves_read_the_other_way_round():
+    from suai import status
+    assert status.meaning("Valve", "VAC_CRYONI_VCRYOST", "1") == "open" and status.meaning("Valve", "VAC_CRYONI_VCRYOST", "2") == "closed"
+    for ch in ("VAC_CRYOLINKIB_Vs1", "VAC_CRYOLINKIB_Vs2", "VAC_CRYOLINKDET_Vs1", "VAC_CRYOLINKDET_Vs2"):
+        assert status.meaning("Valve", ch, "2") == "open" and status.meaning("Valve", ch, "1") == "closed"
+        assert status.meaning("Valve", ch, "6") == "open, in fault" and status.meaning("Valve", ch, "5") == "closed, in fault"
+        assert status.meaning("Valve", ch, "0") == "moving, or status not connected" and status.meaning("Valve", ch, "3") == "communication error"
+    assert "closed, in fault (VAC_CRYOLINKIB_Vs1 = 5)" in status.explain("Valve", "Vs1 CRYOLINKIB", "VAC_CRYOLINKIB_Vs1", "5")
+    assert status.meaning("Valve", "VAC_CRYOLINKIB_Vs3", "1") == "open"                    # only Vs1 and Vs2
