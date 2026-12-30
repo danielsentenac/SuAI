@@ -40,7 +40,10 @@ Answer with:
 "reply": one to three sentences to the person, in the language of THEIR MESSAGE (an English message gets an English reply, \
 whatever the language of the material or of the names in it): what you understood, and what is unclear or missing \
 (for example a channel name that is not in the lists you are given). If they ask a question instead of teaching a fact, answer it \
-from the material given, or say that the material does not tell. The reply itself holds the whole answer (the values, the names, \
+from the material given, or say that the material does not tell. The task chosen only says where a note would be filed: \
+a question is answered with all that the material tells, of every task (the units of a place are all those listed under it: \
+vacuum racks and stations, UPS units and air conditioning; a list that is asked for is given whole, every name of it, \
+however long). The reply itself holds the whole answer (the values, the names, \
 the conditions, as long as needed): never only say where the answer is found, and never leave it to a note.
 "notes": at most 3 notes of knowledge drawn only from what the person says. Each has "task" (one of the task names), "item" \
 (the exact channel name when the fact is about one channel; when the same fact holds for several channels of the same \
@@ -120,13 +123,24 @@ def small_words(text):
     return {w for w in re.findall(r"[a-zà-ÿ0-9_]{4,}", text.lower()) if w not in STOP}
 
 
+def name_parts(text):
+    """The parts of the compound names of a text, lower case (VAC_DELTAP1_RackStatus: deltap1, rack, status), so that a
+    note about the 'rack status' is found for a message that names one such channel."""
+    out = set()
+    for w in re.findall(r"[A-Za-z0-9_]{6,}", text):
+        if "_" in w or re.search(r"[a-z][A-Z]", w):
+            for p in w.split("_"):
+                out |= {p.lower()} | {q.lower() for q in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", p)}
+    return {w for w in out if len(w) >= 4 and w not in STOP}
+
+
 def chosen(notes, text, size=NOTES_SIZE):
     """The notes given with a message: all of them while they fit in `size` characters; beyond it those that share
     the rarest words with the message come first, the newest after them. Their order is kept."""
     if sum(len(n["text"]) for n in notes) <= size:
         return notes
     seen = collections.Counter(w for n in notes for w in small_words(n["item"] + " " + n["text"]))
-    asked = small_words(text)
+    asked = small_words(text) | name_parts(text)
     score = lambda n: sum(math.log(1 + len(notes) / seen[w]) for w in small_words(n["item"] + " " + n["text"]) & asked)
     keep, used = set(), 0
     for n in sorted(notes, key=lambda n: (-score(n), -n["id"])):
@@ -165,6 +179,19 @@ def facts(text, per_table=FACTS_LINES):
     return "\n\n".join(out)
 
 
+ABOUT_MAILS = re.compile(r"\bmails?\b|\be-?mails?\b|\blevels?\b|\balerts?\b|\bsubject|\bHIGH\b|\bMEDIUM\b|\bLOW\b|once a (week|day)|"
+                         r"\bniveau|\balertes?\b|\bcourriel|\blivell|\ballert|\bavvis", re.I)
+
+
+def levels_text(text):
+    """The table of the levels of the alert mails, for a message that speaks of mails, of alerts or of levels: the
+    table itself, since a note that repeats one of its lines goes out of date when the line changes. '' otherwise."""
+    p = ROOT / "config" / "alert_levels.csv"
+    if not ABOUT_MAILS.search(text) or not p.exists():
+        return ""
+    return "\n".join(l.strip() for l in p.read_text().splitlines() if l.strip() and not l.startswith(("#", "pattern;")))
+
+
 def places_text(channels):
     """The units SuAI knows (racks and stations of the vacuum channels, UPS units, air-conditioning plants), each under
     the place the places table gives it; those of no place last."""
@@ -190,13 +217,20 @@ def material(db, data, task, text, channels):
     if rows and keys:
         lines = [l.strip() for l in rows[0]["body"].splitlines() if any(k in l.upper() for k in keys)][:60]
     fmt = lambda ns: "\n".join("- %s, %s: %s" % (n["task"], n["item"], n["text"]) for n in ns) or "none"
+    places = places_text(channels)
+    named = [l for l in places.splitlines() if l.split(": ")[0].lower() in text.lower()]    # a place the message names
     return "\n\n".join([
-        "TASK CHOSEN BY THE PERSON: %s" % task,
+        "TASK CHOSEN BY THE PERSON (where a note would be filed; it does not narrow a question): %s" % task,
         "MESSAGE OF THE PERSON\n" + text,
+        *(["THE PLACE NAMED IN THE MESSAGE WITH ALL ITS UNITS, OF EVERY TASK (vacuum, UPS, air conditioning)\n" + "\n".join(named)] if named else []),
         "NOTES ALREADY ACCEPTED\n" + fmt(chosen(knowledge.notes(db, "accepted", reference=True), text)),
         "LINES OF SUAI'S CONFIGURATION THAT NAME A CHANNEL OR A UNIT OF THE MESSAGE\n" + (facts(text) or "none"),
-        "PLACES OF THE SITE AND THE UNITS SUAI SETS IN EACH (vacuum racks and stations, UPS units, air conditioning)\n"
-        + (places_text(channels) or "none"),
+        "PLACES OF THE SITE AND THE UNITS SUAI SETS IN EACH (vacuum racks and stations, UPS units, air conditioning; the units "
+        "of a place are its whole line, whatever the task chosen)\n"
+        + (places or "none"),
+        "LEVELS OF THE ALERT MAILS (subject of the mail without '[SuAI] ', * = any text; level; mailed once only: yes = once a "
+        "week, day = once a day, no = each new item; what it is. The FIRST line that matches a subject gives its level; "
+        "a subject that matches none is MEDIUM)\n" + (levels_text(text) or "not given: the message does not speak of mails"),
         "LAYOUT OF THE VACUUM SYSTEM (what is connected to what, in order along each line)\n" + (layout.text() or "none"),
         "CHANNEL NAMES THAT SHARE A WORD WITH THE MESSAGE\n" + ("\n".join(near) or "none"),
         "LINES OF THE LAST WEEKLY REPORT THAT SHARE A WORD WITH THE MESSAGE\n" + ("\n".join(lines) or "none")])

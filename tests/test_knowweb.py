@@ -171,6 +171,39 @@ def test_material_quotes_the_configuration_and_keeps_the_notes_closest_to_the_me
     assert knowweb.facts("what is a golden state?") == ""
 
 
+def test_a_note_about_a_kind_of_channel_is_found_from_the_name_of_one_channel():
+    """VAC_DELTAP1_RackStatus is one word: its parts (rack, status) bring the note about the rack status, which the
+    whole name does not."""
+    assert knowweb.name_parts("VAC_DELTAP1_RackStatus reads -1, what of it?") == {"deltap1", "deltap", "rackstatus", "rack", "status"}
+    filler = [{"id": i, "item": "bench %d" % i, "text": "the cooling water of bench number %d is checked by hand every morning " % i * 3} for i in range(60)]
+    rack = {"id": 99, "item": "rack status", "text": "A rack status channel reads -1 or -2 when the rack does not communicate."}
+    got = knowweb.chosen(filler[:30] + [rack] + filler[30:], "VAC_DELTAP1_RackStatus reads -1. What does it mean?", size=1500)
+    assert 99 in [n["id"] for n in got] and len(got) < 20
+
+
+def test_a_place_named_in_the_message_comes_with_all_its_units_whatever_the_task(tmp_path):
+    """Asked under the UPS task, the units of a place were answered with its UPS only: the line of the place named is
+    given right after the message, with the units of every task."""
+    db = knowledge.open_db(tmp_path)
+    channels = {"VAC_TOWERWE_P51ST", "VAC_CRYOWE_VCRYOST", "VAC_TOWERNE_P51ST"}
+    m = knowweb.material(db, tmp_path, "POWER SUPPLIES (UPS)", 'Which units belong to the place "West End building"?', channels)
+    head = m[m.index("THE PLACE NAMED IN THE MESSAGE WITH ALL ITS UNITS, OF EVERY TASK"):m.index("NOTES ALREADY ACCEPTED")]
+    assert "West End building: CRYOWE, TOWERWE, WE_UPS1" in head.replace("WEB air conditioning, ", "") and "TOWERNE" not in head
+    assert m.startswith("TASK CHOSEN BY THE PERSON (where a note would be filed; it does not narrow a question): POWER SUPPLIES (UPS)")
+    assert "THE PLACE NAMED IN THE MESSAGE" not in knowweb.material(db, tmp_path, "VACUUM", "VAC_TOWERWE_P51ST reads 3", channels)
+
+
+def test_the_table_of_the_levels_is_given_with_a_message_about_mails(tmp_path):
+    """The level of a mail is read from the table itself, the first line that matches: a note that repeats a line of
+    the table goes out of date when the line changes."""
+    db = knowledge.open_db(tmp_path)
+    m = knowweb.material(db, tmp_path, "VACUUM", 'Which level has a mail whose subject matches "Gas analyser:*measures again"?', set())
+    assert "Gas analyser:*measures again;LOW;no;" in m and "The FIRST line that matches a subject gives its level" in m
+    assert m.index("Gas analyser:*measures again;LOW") < m.index("Gas analyser:*;MEDIUM") and "\npattern;level" not in m
+    m = knowweb.material(db, tmp_path, "VACUUM", "VAC_TOWERNI_AIRP reads 1. Is the compressed air OK?", set())
+    assert "not given: the message does not speak of mails" in m and "Gas analyser:*;MEDIUM" not in m
+
+
 def test_reference_notes_reach_the_model_but_not_the_reports(tmp_path):
     """A reference note (a rule of SuAI itself) holds a name, is given to the model with a question and is left out of
     what the reports and the weekly reading use."""
