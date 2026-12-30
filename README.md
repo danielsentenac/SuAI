@@ -17,6 +17,7 @@ SuAI watches and warns. It never sends a command to the plant.
             +--> status watch     ->  weekly and monthly report by email
             +--> leak watch       ->  daily, mail on change
             +--> pressure watch   ->  hourly, mail on new episode
+            +--> repeated dips    ->  hourly, mail once per repetition
             +--> clean-room watch ->  daily, mail on change
 ```
 
@@ -31,6 +32,7 @@ The work is organised by task; the weekly and monthly reports follow the same or
 |---|---|---|---|
 | 1. Vacuum | Leaks | `suai/leakwatch.py`, `suai/leak.py`, `suai/rga.py` | Slow rise of the air peaks (masses 28, 32 and 14) against water (mass 18) on each residual gas analyser, from daily medians. Also flags an analyser that gives no real spectrum. |
 | | Pressures | `suai/pressurewatch.py` | Any abnormal rise on a UHV gauge, set against the state of the separation valves and the logbook. A closed valve with one side vented gets special attention. |
+| | Repeated dips and peaks | `suai/repeats.py` | Any gauge of the plant that leaves its level by a small amount and comes back to it, three times alike in 72 hours: far inside every limit, so no other watch sees it. |
 | | Valves, instrument statuses, communication statuses | `suai/statuswatch.py`, `suai/status.py` | Any status channel leaving its normal value, from the rules in `config/status_rules.csv`, grouped by sub-task. |
 | 2. Clean rooms | Central building | `suai/cleanwatch.py` | Door openings seen as dips of the differential pressure between each clean room and the main hall, set against the particle counters, the logbook and the wind. Checks that the hall stays above outside pressure. |
 | | Every building | `suai/cleanwatch.py` | Mean and highest particle counts and the instrument status of each fixed counter; mobile counters when in use. |
@@ -182,6 +184,7 @@ services.
 | `channels.txt` | Channels the buffer records. |
 | `status_rules.csv` | One rule per status channel: the normal value or range, and a label. |
 | `gauges.csv` | Pressure gauges, their status channel and the volume they belong to. |
+| `gauges_more.csv` | The other gauges of the plant, followed for repeated dips and peaks only. |
 | `separation.csv` | Separation valves and the two volumes each one separates. |
 | `cleanrooms.csv` | Clean rooms: differential-pressure channel, particle counters, logbook keywords. |
 | `places.csv` | Places of the site: how each shows in the names of units and in the words of the logbook. |

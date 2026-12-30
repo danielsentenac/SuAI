@@ -216,7 +216,7 @@ def mails():
     """{task: [mail]}: every mail SuAI sends, as the code sends it. A mail: subject (as it starts), when (the condition),
     value (its threshold), after (how long before the mail), watch (what checks it and how often), level and once
     (from config/alert_levels.csv, as for the real mail), where (where the threshold is set)."""
-    from . import buffer, cleanwatch, cycles, dmsmail, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, status, statuswatch, userlimits, logcross, pack, swing, tanks, ups, ventwatch
+    from . import buffer, cleanwatch, cycles, dmsmail, forecast, hvac, leak, leakwatch, mailer, people, pressurewatch, status, statuswatch, userlimits, logcross, pack, repeats, swing, tanks, ups, ventwatch
     comm = statuswatch.COMM_SILENT_AFTER // 60
     nod = statuswatch.NODATA_AFTER // 60
     live = "status watch, every 10 s"
@@ -256,6 +256,11 @@ def mails():
                      "still inside the limit (WE cryotrap, 19-24 Dec 2026)", "%g x its usual spread in each of the last %d parts of %d h, %.0f %% of the way to the limit" % (
                          swing.RATIO, swing.PARTS, swing.PART // 3600, 100 * swing.SHARE), "%d h" % (swing.PARTS * swing.PART // 3600),
                      "status watch, every hour; told once", "suai/swing.py"),
+                   m("Repeated pressure dips / peaks: <gauges>", "a gauge of the plant, at any pressure below air, leaves its level by a small amount and comes back to it, again and again "
+                     "(IB tower, April 2026: dips of 12 % for 50 min, far inside every limit)", "%d transients of the same direction and of a similar size in %d h; "
+                     "a transient = %.0f %% and %g x the usual scatter away from the level of the %d h before, for %d min to %d h" % (
+                         repeats.N, repeats.WINDOW // 3600, 100 * repeats.MIN_REL, repeats.K_NOISE, repeats.LEVEL_H, repeats.MIN_LEN, repeats.MAX_LEN // 60),
+                     "the third transient", "status watch, every hour; told once for as long as it goes on", "suai/repeats.py"),
                    m("Forecast: pressure / temperature ... at its DMS limit in about N h",
                      "a steady trend of the last %d h meets a DMS limit; HVAC temperatures too" % forecast.WINDOW,
                      "%d h or less" % forecast.HORIZON, "next hourly check", "status watch, every hour", "suai/forecast.py"),

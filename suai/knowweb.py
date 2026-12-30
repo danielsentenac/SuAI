@@ -105,6 +105,8 @@ FACTS = [
      "condition the channel must fulfil to be OK ('..' in a name stands for '_'); comment; shelved; muted. SuAI mails "
      "after half the DMS delay"),
     ("gauges.csv", "pressure gauges: channel, status channel (0 = reading valid), volume, name on the synoptic"),
+    ("gauges_more.csv", "the other gauges of the plant, not in the pressure watch, followed for repeated dips or peaks only: "
+     "channel, status channel (0 = reading valid, empty = the gauge has none), name"),
     ("golden.csv", "golden states of the vacuum server: channel; conditions that must all hold for it to read 1 (a "
      "speed must be at least its value, a state must equal its value)"),
     ("shelved.csv", "status rules put aside by a person: channel; reason; since"),

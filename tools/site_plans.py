@@ -23,7 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from suai import gaugetrend, leakwatch, o2watch, pressurewatch, site, siteevents, tanks, ups  # noqa: E402
 from suai import hvac as hvac_task  # noqa: E402
-from suai import instability, status, statuswatch  # noqa: E402
+from suai import instability, repeats, status, statuswatch  # noqa: E402
 from suai.store import Store  # noqa: E402
 
 esc = html.escape
@@ -849,6 +849,16 @@ def vacuum(args):
                     lines=[(e["base"], "usual level", "usual")] + ([(dms[e["key"]], "DMS limit", "limit")] if e["key"] in dms else []),
                     ok=(g["status"], float(g.get("ok") or 0)) if g and g.get("status") else None,
                     caption="Up to %.1f times the level of the 24 hours before%s. %s." % (e["peak"], ", still going on" if e.get("open") else "", e["verdict"].rstrip("."))))
+    for r in repeats.over(store, t0, now, ROOT / "config"):          # a gauge that repeats the same small dip or peak
+        it, g = r["items"], next((x for x in gauges if x["channel"] == r["channel"]), None)
+        items.append((2, it[-1]["start"], repeats.line(r) + ". Each one is far inside the limits: it is the repetition that is told.", PRES))
+        a0, a1 = max(t0, it[0]["start"] - 6 * 3600), min(now, it[-1]["end"] + 6 * 3600)
+        curves.append(dict(
+            sev=2, t=it[-1]["start"], rank=len(it), channel=r["channel"], title="%s: repeated %s" % (r["label"], repeats.word(r["sign"])), t0=a0, t1=a1,
+            unit="mbar", log=True, positive=True, extreme="min" if r["sign"] < 0 else "max", spans=[(e["start"], e["end"], repeats.word(r["sign"], False) if i == 0 else "") for i, e in enumerate(it)],
+            ok=(g["status"], float(g.get("ok") or 0)) if g and g.get("status") else None,
+            caption="%d %s of about %.0f %% for about %d minutes each, the gauge back at its level in between." % (
+                len(it), repeats.word(r["sign"]), 100 * float(np.median([abs(e["depth"]) for e in it])), round(float(np.median([e["minutes"] for e in it]))))))
     for v, s in vol.items():
         if s["high"] is not None and v not in ("TUBEN", "TUBEW"):
             items.append((2, 0, "%s is %s (%.2g mbar)." % (place_name(v), pressurewatch.operation(s["high"]), s["high"]), PRES))

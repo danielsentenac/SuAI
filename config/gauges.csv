@@ -9,6 +9,9 @@
 # The bench towers (DET, IB, MC) are wired differently from the mirror towers: MG1 CH3 = Gc2, CH4 = G51, CH5 = G61; CH6 is not on their synoptic and is not followed.
 # watch = how the pressure level of the gauge is watched: empty = always; no = never; a channel = only while that gauge gives no valid reading.
 # Cryostats: state on Ge1 (Pirani); Ge2 (capacitance) and Ge3 (cold cathode) are the other gauges in use; G31e and G31i are normally off and not listed.
+# Links: G21 (cold cathode) of the PR link (passage PR - BS) and of the SR link (passage BS - SR), read on the gauge controller of the
+# links (VAC_LINK_PR3, PR4). The PR link gauge is on the PR side of the PR-BS valve: it went on seeing the dips of the IB tower with that
+# valve closed (22 Apr 2026). The SR link gauge is taken on the SR side of the BS-SR valve, by likeness: not checked.
 # Tubes stay in UHV: no in-air state. Level watched on the hot cathode Ga4, on G21 while Ga4 is off; on G31 at the ion-pump station 900N.
 channel,status,volume,label,state,ok,watch
 VAC_TOWERBS_MG1_CH1,VAC_TOWERBS_MG1_CH1ST,BS,G41,0
@@ -81,6 +84,7 @@ VAC_TOWERPR_MG2_CH4,VAC_TOWERPR_MG2_CH4ST,PR,G71,0
 VAC_TOWERPR_MG2_CH5,VAC_TOWERPR_MG2_CH5ST,PR,G81,0
 VAC_TOWERPR_GC3,VAC_TOWERPR_GC3EST,PR,Gc3,0
 VAC_TOWERPR_GD3,VAC_TOWERPR_GD3EST,PR,Gd3,0
+VAC_LINK_PR3,VAC_LINK_PR3ST,PR,PR link G21,0
 VAC_TOWERSR_MG1_CH1,VAC_TOWERSR_MG1_CH1ST,SR,G41,0
 VAC_TOWERSR_MG1_CH2,VAC_TOWERSR_MG1_CH2ST,SR,Gc1,VAC_TOWERSR_MG1_CH4
 VAC_TOWERSR_MG1_CH3,VAC_TOWERSR_MG1_CH3ST,SR,G72,0
@@ -94,6 +98,7 @@ VAC_TOWERSR_MG2_CH4,VAC_TOWERSR_MG2_CH4ST,SR,G71,0
 VAC_TOWERSR_MG2_CH5,VAC_TOWERSR_MG2_CH5ST,SR,G81,0
 VAC_TOWERSR_GC3,VAC_TOWERSR_GC3EST,SR,Gc3,0
 VAC_TOWERSR_GD3,VAC_TOWERSR_GD3EST,SR,Gd3,0
+VAC_LINK_PR4,VAC_LINK_PR4ST,SR,SR link G21,0
 VAC_TOWERWE_MG1_CH1,VAC_TOWERWE_MG1_CH1ST,WE,G41,0
 VAC_TOWERWE_MG1_CH2,VAC_TOWERWE_MG1_CH2ST,WE,Gc1,VAC_TOWERWE_MG1_CH4
 VAC_TOWERWE_MG1_CH3,VAC_TOWERWE_MG1_CH3ST,WE,G72,0

@@ -1279,6 +1279,17 @@ def run(args):
                             fcon.close()
                     except Exception as exc:
                         log.warning("unsteady readings not checked: %s", str(exc)[:200])
+                    try:                                        # a gauge that repeats the same small dip or peak
+                        from . import mailer, repeats
+                        fcon = forecast.open_db(args.data)
+                        try:
+                            for subject, body, keys in repeats.alerts(Store(args.data), fcon, t0, str(pathlib.Path(args.rules).parent)):
+                                mailer.send(mailer.load(args.mail), subject, body)
+                                forecast.remember(fcon, keys, t0)
+                        finally:
+                            fcon.close()
+                    except Exception as exc:
+                        log.warning("repeated transients not checked: %s", str(exc)[:200])
                 if args.mail and t0 - counters_at >= 600:      # instrument errors of the fixed particle counters
                     counters_at = t0
                     try:

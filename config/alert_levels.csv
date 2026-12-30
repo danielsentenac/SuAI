@@ -11,6 +11,7 @@ Gas analyser:*measures again;LOW;no;an analyser told as not measuring reads posi
 Gas analyser:*;MEDIUM;no;an analyser whose main peaks are noise around zero (filament possibly broken): told once
 DMS limits:*;MEDIUM;no;pumps, valves, cryotraps, RGA peaks outside the DMS limits: three mails a day at most, by itself
 Unsteady reading*;MEDIUM;no;a reading swinging far more than usual inside its DMS limits: each told once by itself
+Repeated pressure*;MEDIUM;no;a gauge that repeats the same small dip or peak and comes back to its level: told once for as long as it goes on
 Forecast:*;MEDIUM;no;a DMS limit about to be reached: each forecast mailed once by itself
 POWER:*on batteries*;HIGH;yes;a building on batteries, no generator
 POWER:*changeover switch*;HIGH;yes;Technical Building switch did not transfer
