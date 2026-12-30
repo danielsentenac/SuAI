@@ -1,6 +1,10 @@
 # UPS units followed by the UPS server, from its configuration (comments of the DEVICE lines and INTERLOCK lines).
 # place: where the unit is drawn on the site figure; serves: what the configuration says it feeds;
 # interlock: what the server switches off by itself when the charge falls to 20 % (this watch only reads).
+# Squeezing line, N50_UPS to N330_UPS: 'serves' as said by the person in charge of the vacuum on 30 Dec 2026, not as the
+# comments of the server configuration say (65N: SQZDET2, 130N: SQZ0N, 180N: SQZ100N, 230N: SQZ200N, 330N: SQZ300N; nothing
+# for 50N). Their interlock is given as the server holds it, with the rack it acts on. The racks SQZDET1 and SQZDET2 are
+# fed by one of CB_UPS1, CB_UPS2, CB_UPS3: which one is not known, so nothing is written on these three rows.
 name;place;label;serves;interlock
 WE_UPS1;WE;UPS11;;
 WE_UPS2;WE;UPS12;;
@@ -29,12 +33,12 @@ CB_UPS1;CB;UPS24;;
 CB_UPS2;CB;UPS32;;
 CB_UPS3;CB;UPS33;;
 RCP_UPS;RCP;UPS25;;
-N50_UPS;N50;UPS26;;
-N65_UPS;N65;UPS27;SQZDET2;P21 V21 G21
-N130_UPS;N130;UPS28;SQZ0N;P21 V21 G21
-N180_UPS;N180;UPS29;SQZ100N;P21 V21 G21
-N230_UPS;N230;UPS30;SQZ200N;P21 V21 G21
-N330_UPS;N330;UPS31;SQZ300N;P21 V21 G21
+N50_UPS;N50;UPS26;SQZ0N pumping rack;
+N65_UPS;N65;UPS27;electronics (optics) of the SQZ0N minitower;P21 V21 G21 of SQZDET2 (as the server is set)
+N130_UPS;N130;UPS28;SQZ100N pumping rack;P21 V21 G21 of SQZ0N (as the server is set)
+N180_UPS;N180;UPS29;SQZ200N pumping rack;P21 V21 G21 of SQZ100N (as the server is set)
+N230_UPS;N230;UPS30;SQZ300N pumping rack;P21 V21 G21 of SQZ200N (as the server is set)
+N330_UPS;N330;UPS31;electronics (optics) of the SQZ300N minitower;P21 V21 G21 of SQZ300N (as the server is set)
 N900_UPS;N900;;ion-pump station;
 RGA_N1500_UPS;N1500;;RGA;RGARU RGAOP
 RGA_W1500_UPS;W1500;;RGA;RGARU RGAOP
