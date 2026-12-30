@@ -490,7 +490,9 @@ def curves_card(specs, read, now):
         if k in merged:
             m = merged[k]
             m["t0"], m["t1"] = min(m["t0"], s["t0"]), max(m["t1"], s["t1"])
-            m["spans"] = sorted(m.get("spans", []) + [x for x in s.get("spans", []) if x not in m.get("spans", [])])
+            have = {x[:2] for x in m["spans"]}
+            named = {x[2] for x in m["spans"]}                 # a word is written once in a figure: on the first stretch that has it
+            m["spans"] = sorted(m["spans"] + [(x[0], x[1], "" if x[2] in named else x[2]) for x in s.get("spans", []) if x[:2] not in have])
             m["more"] = m.get("more", 1) + 1
         else:
             merged[k] = dict(s, spans=list(s.get("spans", [])))

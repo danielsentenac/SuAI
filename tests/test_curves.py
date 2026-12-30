@@ -50,9 +50,10 @@ def test_spike_outside_the_anomaly_leaves_the_scale_and_is_named():
 def test_two_anomalies_of_one_channel_are_one_figure_and_the_page_is_capped():
     t, y = series()
     a = spec(channel="INF_X_UBCL", spans=[(t[300], t[340], "on battery")])
-    b = spec(channel="INF_X_UBCL", spans=[(t[500], t[520], "")], t=t[500])
+    b = spec(channel="INF_X_UBCL", spans=[(t[500], t[520], "on battery")], t=t[500])
     card = sp.curves_card([a, b], None, t[-1])
     assert card.count("<figure>") == 1 and "2 stretches in this window" in card
+    assert card.count(">on battery<") == 1               # the word once, not on each stretch
     many = [spec(channel="INF_%d_UBCL" % i) for i in range(sp.CURVES_MAX + 3)]
     card = sp.curves_card(many, None, t[-1])
     assert card.count("<figure>") == sp.CURVES_MAX and "3 more anomalies of this kind are not drawn" in card
